@@ -56,9 +56,10 @@ they contain instructions. Policy is enforced in application code at execution t
 | Secret scan | The final diff is scanned for credential shapes | `test_secret_scan_reports_a_credential` |
 | Context minimisation | Approval, policy, audit, sandbox, credential and configuration source are never carried to a provider; the prompt is capped | `build_prompt()` in `selfdev/prompts.py` |
 | Workspace isolation | The worktree lives outside the running source tree | `test_the_workspace_lives_outside_the_source_tree`, `test_a_workspace_inside_the_source_tree_is_refused` |
-| Sandbox allowlist | Only test commands may run | `test_a_command_outside_the_allowlist_is_not_executed` |
+| Sandbox allowlist | Test-command shapes are recognised; generated execution remains blocked | `test_a_command_outside_the_allowlist_is_not_executed` |
 | Sandbox worktree | A run outside an isolated worktree is refused | `test_a_run_outside_an_isolated_worktree_is_refused` |
-| Credential scrubbing | No credential reaches a generated test | `test_the_sandbox_scrubs_credentials` |
+| Credential scrubbing | Unapproved environment variable names are rejected; no generated test is launched | `test_the_sandbox_scrubs_credentials` |
+| Fail-closed execution | No generated test starts without a verified isolation backend | `test_generated_tests_are_refused_without_os_isolation` |
 | Traceability honesty | A claim of "implemented" with no test file is downgraded | `test_the_traceability_map_is_cross_checked_against_the_filesystem` |
 | No self-activation | The bundle is never activated and never merged | `test_the_pipeline_never_activates_or_merges` |
 | Provider authorisation | An unauthorised provider blocks the run | `test_an_unauthorised_provider_blocks_the_run` |
@@ -68,7 +69,7 @@ they contain instructions. Policy is enforced in application code at execution t
 
 - The audit chain **detects** tampering; it does not prevent it.
 - Path checks are defence in depth, not a race-proof sandbox.
-- The sandbox does not enforce OS-level network isolation.
+- The sandbox does not provide verified OS-level filesystem, process or network isolation. Generated-code execution fails closed before subprocess launch. Ordinary trusted CI is unchanged.
 - The CLI trusts the local OS user and is not a network security boundary.
 - No provider is authorised, so no live AI integration is claimed.
 
