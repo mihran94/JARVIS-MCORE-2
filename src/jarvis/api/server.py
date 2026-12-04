@@ -38,6 +38,16 @@ HUD_ROOT = Path(__file__).resolve().parents[3] / 'apps' / 'hud'
 
 STATE_CHANGING_METHODS = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
 
+#: FastAPI's native OpenTelemetry integration is switched off in every respect. See the
+#: comment in :func:`create_app` for why.
+TELEMETRY_DISABLED: dict[str, bool] = {
+    'tracing': False,
+    'metrics': False,
+    'logs': False,
+    'operation_spans': False,
+    'auto_configure': False,
+}
+
 #: Most specific first.
 ERROR_STATUS: tuple[tuple[type[JarvisError], int], ...] = (
     (NotFound, 404),
@@ -69,6 +79,13 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         docs_url=None,  # no unauthenticated HTML explorer
         redoc_url=None,
         openapi_url='/api/openapi.json',  # still generated, still session-protected
+        # Telemetry is deliberately off. This is a loopback-only local API that exports
+        # nothing, and FastAPI's optional OpenTelemetry hooks would otherwise make the
+        # runtime depend on whichever opentelemetry version happens to be installed: a
+        # freshly resolved SDK with a different `get_logger` signature breaks every
+        # request. Turning it off removes an unused dependency surface and makes the
+        # server deterministic.
+        telemetry=TELEMETRY_DISABLED,
     )
     api.state.auth = auth
     api.state.hub = hub
