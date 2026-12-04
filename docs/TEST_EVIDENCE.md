@@ -117,11 +117,39 @@ and disabled, and a missing session or unreachable backend produces the right no
 There is no Playwright end-to-end test; the live browser verification above is the
 equivalent evidence for this phase.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` has three jobs, all `contents: read`:
+
+| Job | What it runs |
+|---|---|
+| `secret scan` | A dependency-free high-signal credential grep over the checked-out tree. `tests/unit/test_redaction.py` and `docs/legacy` are excluded because they deliberately contain synthetic fixtures. |
+| `backend` | Matrix of `windows-latest` and `ubuntu-latest` × Python 3.12 and 3.13. Installs the pinned extras, builds the HUD so `test_hud_is_served` runs instead of skipping, then lints, tests and runs `scripts/doctor.py`. |
+| `hud` | `npm ci` from the lockfile, then typecheck, vitest and `vite build`. Uploads `apps/hud/dist` as an artifact. |
+
+### What hosted CI caught that the local Windows run could not
+
+The first three CI runs failed on both `ubuntu-latest` jobs and passed on both
+`windows-latest` jobs. Cause: `test_system_reports_real_measurements` asserted
+`body['os'] == 'Windows'`, so it failed on Linux with `assert 'Linux' == 'Windows'`.
+
+A local run on Windows cannot verify the fix, because `'Windows'` remains inside the
+accepted set. Only the ubuntu jobs prove the assertion is platform-agnostic, and they
+pass since that change.
+
+### Scope limit of the secret-scan job
+
+The job greps the **checked-out tree**, not the Git history. A credential that existed
+in an earlier commit and was later removed would not be caught by it.
+
+The pre-publication scan was stronger in one respect: `5bf588e` was this repository's
+first commit, so there was no prior history to miss and the whole tree was covered.
+GitHub's own secret scanning is additionally enabled for public repositories.
+
 ## Not tested
 
 - No real AI call, network action, credential, microphone, browser automation or Windows
   UI Automation.
-- No hosted CI. `.github/workflows/ci.yml` is the starter's file and has never run.
 - No performance benchmark, soak test or language-accuracy test. Those are Phase 2 and 7.
 - The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
   recognises a few French keywords and no Tamil script.
