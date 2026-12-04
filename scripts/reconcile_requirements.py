@@ -58,8 +58,11 @@ _REQUIREMENT_PREFIXES = (
     'MOB',
     'EXT',
 )
+#: A real requirement id always ends in a two-digit number (``PA-01``, ``DEV-SELF-01``).
+#: Requiring that shape stops a legend row such as ``| **PARTIAL** | ... |`` from being
+#: mistaken for a requirement.
 _ACCEPTANCE_ROW = re.compile(
-    r'^\|\s*\**((?:' + '|'.join(_REQUIREMENT_PREFIXES) + r')[A-Z0-9\-]*)\b[^|]*\|\s*([^|]+?)\s*\|',
+    r'^\|\s*\**((?:' + '|'.join(_REQUIREMENT_PREFIXES) + r')(?:-[A-Z]+)?-\d{2})\b[^|]*\|\s*([^|]+?)\s*\|',
     re.MULTILINE,
 )
 

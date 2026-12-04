@@ -186,19 +186,41 @@ could cross, and prints the measured values:
 | hud (typecheck, test, build) | **pass** |
 | backend (ubuntu-latest, py3.12) | **pass** |
 | backend (ubuntu-latest, py3.13) | **pass** |
-| backend (windows-latest, py3.12) | 1245 passed, **12 failed** |
-| backend (windows-latest, py3.13) | 1245 passed, **12 failed** |
+| backend (windows-latest, py3.12) | Lint **pass**, Test **fail** |
+| backend (windows-latest, py3.13) | Lint **pass**, Test **fail** |
 
-Every one of the twelve Windows failures is the same assertion: `Refused: Unknown timezone`.
-Windows has no system timezone database, so `zoneinfo` needs the `tzdata` package; it is now a
-pinned dependency and is present in `requirements.lock`. **The workflow that is currently running
-does not install the lockfile** — it installs a hard-coded list of pins that predates `tzdata`.
-Applying `ci/ci-workflow.patch` installs `--require-hashes -r requirements.lock` and resolves all
-twelve. The tests were deliberately **not** weakened or skipped to make the job green.
+### What is known, and what is not
 
-Two genuine cross-platform defects were found by those Windows legs and are fixed: the office
+* **Known from the job steps** (readable): on Windows the `Lint` step succeeds and the `Test`
+  step fails. Ubuntu and the HUD are green.
+* **Not known:** the exact list of failing Windows tests for the current head. The Windows job
+  log archive returns **HTTP 404** through the only GitHub identity available here, while
+  Ubuntu logs download normally. The last Windows log that could be read (run `4a6f493`, one
+  commit earlier) showed **12 failures, all `Refused: Unknown timezone`**, with 1289 passing.
+* **Demonstrated mechanism, not a guess:** `scripts/reproduce_windows_timezone_condition.py`
+  reproduces the Windows condition on any machine — no `tzdata` importable and no timezone
+  search path — and in that state exactly the **12 scheduler tests fail** with
+  `Refused: Unknown timezone`. With `tzdata` available every zone resolves. Run it twice:
+
+  ```cmd
+  python scripts\reproduce_windows_timezone_condition.py          :: the failure
+  python scripts\reproduce_windows_timezone_condition.py --fixed  :: the fixed state
+  ```
+
+* **Why it happens:** the workflow currently on the branch installs a hard-coded list of pins
+  that predates `tzdata`. Windows has no system timezone database, so `zoneinfo` needs that
+  package. `tzdata` is pinned in `requirements.lock` and in `pyproject.toml`.
+* **The fix:** install the pinned dependencies. `ci/ci-workflow-minimal.patch` adds
+  `tzdata==2026.6` to the existing inline install; `ci/ci-workflow.patch` replaces the inline
+  list with `pip install --require-hashes -r requirements.lock`.
+* **Why it is not applied here:** writing `.github/workflows/*` is refused
+  (`403 Resource not accessible by integration`), and `workflow_dispatch` is refused for the
+  same reason. The tests were deliberately **not** weakened or skipped to make the job green.
+
+Two genuine cross-platform defects were found by the Windows legs and are fixed: the office
 reader kept a stray carriage return from a CRLF document, and the secret scan could not read the
-history of a shallow checkout.
+history of a shallow checkout. A third, found on Ubuntu, was FastAPI's optional OpenTelemetry
+hook breaking every request when a freshly resolved SDK changed its `get_logger` signature.
 
 ## Honest gaps
 

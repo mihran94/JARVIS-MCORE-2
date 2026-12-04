@@ -25,11 +25,12 @@ authorised AI provider for code, apply it in an isolated Git worktree and prepar
 reviewable change bundle. Generated-code tests are blocked until a verified OS isolation
 backend exists. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
 
-**Not in this release:** no live AI provider of any kind, no microphone, no Windows UI
-Automation acceptance, no authorised Google, weather, news, YouTube, creative or broker
-integration, and no model download. The `mock` provider label means exactly that — a
-deterministic rule-based planner, no inference. The single system report uses real local
-measurements.
+**Not in this release:** no live AI provider of any kind, no live microphone or speaker
+hardware, no Windows UI Automation acceptance, no authorised Google, weather, news, YouTube,
+creative or broker integration, and no model download. Every transport in the tree is
+unreachable without an injected credential **and** an explicit authorisation flag. The
+`mock` provider label means exactly that — a deterministic rule-based planner, no inference.
+The single system report uses real local measurements.
 
 No installer, no EXE, no automatic installation.
 
@@ -203,12 +204,18 @@ Prior recorded baseline: 344 backend tests (117 unit, 71 integration, 156 securi
 - **No owner-observed live desktop workflow.** The control engine is proven against the
   simulator and against the real UI Automation and Playwright code paths; the live desktop
   acceptance run is outstanding, as is one authorised real browser submission.
-- `WIN-01` is partial: app launch and semantic UI Automation acceptance are Phase 3.
-- Approval is per-action only; narrowly scoped session permission for R1 is not implemented.
-- The self-development sandbox does not provide verified OS-level isolation; it refuses to launch generated tests until a reviewed backend exists. Trusted developer and CI tests are unaffected.
-- No backup, restore or retention workflow yet.
-- No Python lockfile; versions are pinned in `pyproject.toml` extras. The HUD has a real
-  lockfile.
+- `WIN-01` is partial: an owner-observed live desktop workflow is still outstanding, and it
+  is additionally blocked by a missing `mfc140u.dll` runtime on the owner's machine.
+- Approval is per-action, with one narrow exception: an owner-approved, time-limited control
+  session grants **R1 only**, inside its declared application, origin and operation-category
+  scope. R2 consequences are never satisfiable by a session grant.
+- Generated-code execution is **fail-closed**: with no isolation backend selected nothing is
+  launched. A Linux backend proves its isolation with a probe; the Windows AppContainer backend
+  is implemented but has not been verified on a Windows runner, so Windows stays blocked.
+- Backup, restore and retention exist (`jarvis backup`, `verify-backup`, `restore`,
+  `prune-backups`).
+- Python dependencies are hash-pinned in `requirements.lock` and `requirements-dev.lock`, and
+  `docs/SBOM.cdx.json` is the generated CycloneDX SBOM for that set.
 - `.github/workflows/ci.yml` still uses Node-20-era actions; they are not pinned to
   immutable SHAs.
 - No Playwright end-to-end test for the HUD.

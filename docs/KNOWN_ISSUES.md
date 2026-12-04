@@ -6,7 +6,7 @@ Open defects and limitations, most severe first. Nothing here is a simulated suc
 
 ## Security
 
-### 1. Generated-code execution is refused by default, and cannot be verified on Windows
+### 1. Generated-code execution is refused by default; the Windows backend is unverified
 
 The executor still fails closed: with no isolation backend configured it does not launch a
 subprocess and returns `isolation_ok=False`. That default has not changed.
@@ -21,8 +21,15 @@ repository, run as PID 1, show applied resource limits and show a scrubbed envir
 explicitly selects the backend gets a verified, isolated test run. On Windows, execution stays
 blocked: a job object bounds processes and resources but does **not** isolate the filesystem or
 the network, so the Windows backend never reports itself verified.
-*Next:* a reviewed Windows isolation backend (AppContainer or equivalent) with the same probe.
-Until then Windows must stay blocked. Coverage: `tests/security/test_isolation_backend.py`.
+*Update:* a Windows backend now exists (`src/jarvis/selfdev/isolation_windows.py` and its
+trusted launcher): an AppContainer with **no network capability**, a Job Object with
+kill-on-close, memory, active-process and CPU limits, a scrubbed environment and an
+allowlisted argv with no shell. Its probe must demonstrate the same properties as the Linux
+one. **It has never run on Windows from this environment**, so its kernel-facing behaviour is
+**NOT TESTED**; the three Windows-only contract tests are written to assert the contract
+(verified implies every property demonstrated; otherwise a reason and a refusal).
+Until a Windows runner demonstrates the probe, generated-code execution stays blocked there.
+Coverage: `tests/security/test_isolation_backend.py`, `tests/security/test_isolation_windows.py`.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
 
@@ -139,7 +146,8 @@ defects and they pass on the CI matrix.
 20. No local model runtime is present here, and no model is ever downloaded automatically.
 21. No `LICENSE` file; the repository is unlicensed until the owner chooses one.
 22. No soak, performance or battery evidence on a real profile.
-23. No Windows isolation backend, so generated-code execution stays blocked there.
+23. The Windows AppContainer isolation backend is implemented but **not verified on a Windows
+    runner**, so generated-code execution stays blocked there.
 
 ## Resolved this session
 
