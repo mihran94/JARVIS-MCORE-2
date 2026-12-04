@@ -180,6 +180,20 @@ def find_interpreter() -> str:
     )
 
 
+def announce(title: str, text: str) -> None:
+    """Leave a note on the CI job, so a passing test still leaves evidence.
+
+    A workflow command in the step output becomes an annotation on the check run. The
+    text is flattened and escaped, because the command format is a single line. On a
+    developer machine nothing is printed: this exists for the runner.
+    """
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        return
+    flat = ' '.join(str(text).split())
+    flat = flat.replace('%', '%25').replace(':', '%3A').replace(',', '%2C')
+    print(f'::notice title={title}::{flat[:1800]}')
+
+
 def run_python(code: str, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run a snippet in a fresh interpreter of the same Python.
 

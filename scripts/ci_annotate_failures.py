@@ -167,7 +167,10 @@ def build_annotations(report: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     if report:
         numbers = counts(report)
-        title = f"pytest: {numbers['failed']} failed, {numbers['error']} error, {numbers['passed']} passed"
+        # The title carries no colon: the runner has been seen to drop an
+        # annotation whose title contains one, and a dropped annotation is a
+        # verdict nobody can read.
+        title = f"pytest {numbers['failed']} failed, {numbers['error']} error, {numbers['passed']} passed"
         if not numbers['failed'] and not numbers['error']:
             # A green run must not paint an error on the commit.
             lines.append(annotation(summary_message(report), title=title, level='notice'))

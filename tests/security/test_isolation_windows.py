@@ -15,6 +15,7 @@ Object and the real probe.
 from __future__ import annotations
 
 import codecs
+import inspect
 import json
 import os
 import subprocess
@@ -35,6 +36,7 @@ from jarvis.selfdev.isolation_windows import (
     capability_report,
 )
 from jarvis.selfdev.sandbox import run_in_sandbox
+from support import announce
 
 WINDOWS = sys.platform == 'win32'
 
@@ -546,14 +548,21 @@ def test_the_restore_puts_the_access_control_list_back_as_it_was() -> None:
     ``SetFileSecurityW`` needs a full security descriptor, and the descriptor the
     launcher read carries the access-control list alone, so it is restored with
     ``SetNamedSecurityInfoW`` on the list that was read before the change. Both calls
-    answer with a boolean: one means the restore worked and zero means it did not.
+    The two calls answer in different ways, and the restore has to read them
+    differently too. `GetSecurityDescriptorDacl` answers with a boolean - true
+    when it read the list. `SetNamedSecurityInfoW` answers with an error code
+    whose zero means the write succeeded. Reading that zero as a failure reports
+    every restore as broken, and a launcher that calls its own restore broken is a
+    launcher nobody can trust.
     """
     source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
     assert 'advapi32.SetFileSecurityW' not in source
     assert 'advapi32.SetNamedSecurityInfoW' in source
     assert 'GetSecurityDescriptorDacl' in source
-    assert 'if not restored:' in source
-    assert 'if not extracted:' in source
+    revert = inspect.getsource(isolation_windows_bootstrap._Grants.revert)
+    assert 'if not extracted:' in revert
+    assert 'if code != 0:' in revert
+    assert 'if not restored:' not in revert
 
 
 def test_the_launcher_checks_the_host_after_the_restore() -> None:
@@ -597,6 +606,12 @@ def test_the_launcher_refuses_to_run_off_windows() -> None:
 def test_the_windows_probe_demonstrates_every_isolation_property(tmp_path: Path) -> None:
     """Runs the real AppContainer, the real Job Object and the real probe."""
     report = WindowsAppContainerIsolation().probe(_worktree(tmp_path))
+    # Whether the probe verified or refused, the evidence belongs in the job log.
+    # A test that passes in silence teaches nobody what the runner actually proved.
+    announce(
+        'Windows isolation probe',
+        json.dumps({'verified': report.verified, 'reason': report.reason, 'evidence': report.evidence}, default=str),
+    )
     if not report.verified:
         # An honest refusal is an acceptable outcome; a false claim is not.
         assert report.reason
@@ -625,6 +640,10 @@ def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_
     worktree = _worktree(tmp_path)
     backend = WindowsAppContainerIsolation()
     report = backend.probe(worktree)
+    announce(
+        'Windows sandboxed run',
+        json.dumps({'verified': report.verified, 'reason': report.reason}, default=str),
+    )
     if not report.verified:
         pytest.skip(
             f'this Windows host did not demonstrate the isolation, so the sandboxed run '

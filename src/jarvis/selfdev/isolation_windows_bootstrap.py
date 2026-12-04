@@ -46,6 +46,7 @@ import contextlib
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -79,6 +80,21 @@ FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 ACCESS_ALLOWED_ACE_TYPE = 0x00
 ACCESS_ALLOWED_ACE_FIXED_SIZE = 8
+
+#: The argument types of ``SetNamedSecurityInfoW``. The call takes eight parameters,
+#: the last one being the security descriptor. A shorter list leaves that argument
+#: undefined, and the system then applies a descriptor nobody chose - which is how a
+#: sandbox leaves the host unable to execute its own interpreter.
+SET_NAMED_SECURITY_INFO_ARGTYPES: list[Any] = [
+    ctypes.c_wchar_p,
+    ctypes.c_int,
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+]
 
 FILE_GENERIC_READ = 0x00120089
 FILE_GENERIC_WRITE = 0x00120116
@@ -321,15 +337,7 @@ class _Api:
             ctypes.POINTER(ctypes.c_void_p),
         ]
         advapi32.GetNamedSecurityInfoW.restype = ctypes.c_uint32
-        advapi32.SetNamedSecurityInfoW.argtypes = [
-            ctypes.c_wchar_p,
-            ctypes.c_int,
-            ctypes.c_uint32,
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-        ]
+        advapi32.SetNamedSecurityInfoW.argtypes = list(SET_NAMED_SECURITY_INFO_ARGTYPES)
         advapi32.SetNamedSecurityInfoW.restype = ctypes.c_uint32
         advapi32.SetEntriesInAclW.argtypes = [
             ctypes.c_uint32,
@@ -373,7 +381,8 @@ def _describe_error(code: int) -> str:
     """A human-readable Win32 error, without pulling in the Win32 exception tables."""
     try:
         message = ctypes.FormatError(code)
-    except (ValueError, OSError):
+    except (AttributeError, ValueError, OSError):
+        # FormatError only exists on Windows; the number is still worth reporting.
         message = ''
     return f'Win32 error {code}' + (f': {message.strip()}' if message else '')
 
@@ -444,6 +453,28 @@ def build_environment_block(env: dict[str, str]) -> ctypes.Array:
 # --------------------------------------------------------------- access control
 
 
+def set_named_security_info(api: _Api, path: str, dacl: int) -> int:
+    """Apply an access-control list to a path, with every argument Win32 expects.
+
+    ``SetNamedSecurityInfoW`` takes eight parameters: the path, the object type, the
+    security information, the owner, the group, the discretionary access-control
+    list, the system access-control list and the security descriptor. Calling it
+    with seven arguments leaves the last one undefined, and the system then applies
+    a descriptor that nobody chose - which is how a sandbox can leave the host it
+    runs on unable to execute its own interpreter.
+    """
+    return api.advapi32.SetNamedSecurityInfoW(
+        path,
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION,
+        None,  # pOwner
+        None,  # pGroup
+        dacl,  # pDacl
+        None,  # pSacl
+        None,  # pSecurityDescriptor
+    )
+
+
 def iter_tree(root: Path) -> list[str]:
     """Every real path under ``root``, junctions and symbolic links excluded.
 
@@ -469,6 +500,29 @@ def iter_tree(root: Path) -> list[str]:
             if entry.is_dir(follow_symlinks=False):
                 pending.append(entry.path)
     return found
+
+
+def interpreter_is_usable(python: str) -> tuple[bool, str]:
+    """Check that the interpreter still starts after the access-control work.
+
+    A sandbox that leaves the host unable to run its own interpreter has damaged the
+    host. That has to be reported here, where the damage was done, instead of
+    surfacing later as an unrelated failure somewhere else.
+    """
+    probe = 'import sys; print(sys.version_info[0])'
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [python, '-c', probe],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f'{type(exc).__name__}: {exc}'
+    if completed.returncode != 0:
+        return False, f'the interpreter exited with {completed.returncode}'
+    return True, ''
 
 
 class _Grants:
@@ -516,15 +570,7 @@ class _Grants:
                 self.failures.append(f'{path}: {_describe_error(api.last_error())}')
                 return
             try:
-                code = api.advapi32.SetNamedSecurityInfoW(
-                    path,
-                    SE_FILE_OBJECT,
-                    DACL_SECURITY_INFORMATION,
-                    None,
-                    None,
-                    merged,
-                    None,
-                )
+                code = set_named_security_info(api, path, merged.value or 0)
                 if code != 0:
                     self.failures.append(f'{path}: {_describe_error(code)}')
                     return
@@ -560,8 +606,12 @@ class _Grants:
         a full security descriptor, and the descriptor that was read carries the
         access-control list alone.
 
-        Both calls return a boolean, not an error code: a restore that worked returns
-        one, and a restore that failed returns zero with the reason in the last error.
+        The two calls answer in two different ways, and the difference matters.
+        ``GetSecurityDescriptorDacl`` answers with a boolean - true when it read
+        the list. ``SetNamedSecurityInfoW`` answers with an error code, and zero
+        means the write succeeded. Reading a zero as a failure would report every
+        restore as broken, and a launcher that claims its own restore failed is a
+        launcher nobody can trust.
         """
         failures: list[str] = []
         for path, descriptor in reversed(self._saved):
@@ -578,17 +628,9 @@ class _Grants:
                 failures.append(f'{path}: {_describe_error(self._api.last_error())}')
                 self._api.kernel32.LocalFree(ctypes.c_void_p(descriptor))
                 continue
-            restored = self._api.advapi32.SetNamedSecurityInfoW(
-                path,
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
-                None,
-                None,
-                dacl,
-                None,
-            )
-            if not restored:
-                failures.append(f'{path}: {_describe_error(self._api.last_error())}')
+            code = set_named_security_info(self._api, path, dacl.value or 0)
+            if code != 0:
+                failures.append(f'{path}: {_describe_error(code)}')
             self._api.kernel32.LocalFree(ctypes.c_void_p(descriptor))
         self._saved = []
         return failures
@@ -1070,7 +1112,10 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
         if api is not None and job:
             api.kernel32.CloseHandle(job)
         if grants is not None:
-            failures = grants.revert()
+            try:
+                failures = grants.revert()
+            except Exception as exc:  # a restore failure is reported, never raised
+                failures = [f'the access-control entries could not be reverted: {type(exc).__name__}: {exc}']
             result['restore'] = {'ok': not failures, 'paths': grants.granted, 'failures': failures[:5]}
             if failures and not result['reason']:
                 result['reason'] = f'{len(failures)} access-control entries could not be reverted'
@@ -1083,6 +1128,16 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
                 result['restore']['failures'] = [*result['restore']['failures'], damaged][:5]
                 if not result['reason']:
                     result['reason'] = damaged
+            elif interpreter:
+                # The restore is only a claim until the host proves it: the
+                # interpreter has to start again, with the same libraries it needs.
+                started, detail = interpreter_is_usable(interpreter)
+                if not started:
+                    damaged = f'the interpreter is no longer usable after the restore: {detail}'
+                    result['restore'] = {**result['restore'], 'ok': False}
+                    result['restore']['failures'] = [*result['restore']['failures'], damaged][:5]
+                    if not result['reason']:
+                        result['reason'] = damaged
         if api is not None and sid and profile_created:
             api.userenv.DeleteAppContainerProfile(config['app_container']['name'])
     if result['status'] == 'ok' and not result['restore']['ok']:
