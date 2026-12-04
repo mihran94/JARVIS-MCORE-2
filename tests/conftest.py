@@ -244,9 +244,32 @@ def _notes() -> list[dict[str, str]]:
     return [{'title': title, 'text': body} for title, body in NOTES]
 
 
+def _record_host_health(when: str) -> None:
+    """Remember what this host could do, so a later observation can be compared with it.
+
+    The Windows isolation launcher rewrites the access-control list of the
+    interpreter installation while a sandbox runs and takes it back afterwards. If
+    that write or its restore is wrong, the host loses the ability to start its own
+    Python, and every later test that starts a child is refused with "Access is
+    denied" - a failure that looks like anything but the sandbox that caused it.
+
+    The observations are kept in the shared support module, so the test that runs
+    before the isolation suite and the test that runs after it can be compared with
+    this one, and with each other.
+    """
+    try:
+        from support import HOST_HEALTH, host_health
+    except ImportError:  # pragma: no cover - the support module is always present
+        return
+    report = host_health()
+    report['when'] = when
+    HOST_HEALTH[when] = report
+
+
 def pytest_sessionstart(session: Any) -> None:
     """Prepare the environment the tests run in."""
     provision_timezone_database()
+    _record_host_health('session start')
 
 
 # --------------------------------------------------------------------------------------

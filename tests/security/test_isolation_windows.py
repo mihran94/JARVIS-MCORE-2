@@ -701,7 +701,8 @@ def test_the_isolation_work_leaves_the_host_unchanged(tmp_path: Path) -> None:
     backend = WindowsAppContainerIsolation()
     report = backend.probe(_worktree(tmp_path))
     after = host_health()
-    before = HOST_HEALTH.get('before') or {}
+    HOST_HEALTH['after isolation'] = after
+    before = HOST_HEALTH.get('before isolation') or {}
     announce(
         'Windows host after isolation',
         json.dumps(

@@ -21,6 +21,6 @@ from support import HOST_HEALTH, announce, host_health
 def test_the_host_can_start_its_own_interpreter_before_the_isolation_work() -> None:
     """Record what the host can do, before anything has changed it."""
     report = host_health()
-    HOST_HEALTH['before'] = report
+    HOST_HEALTH['before isolation'] = report
     announce('Windows host before isolation', json.dumps(report, default=str))
     assert report['exists'] is True
