@@ -36,7 +36,7 @@ from jarvis.selfdev.isolation_windows import (
     capability_report,
 )
 from jarvis.selfdev.sandbox import run_in_sandbox
-from support import announce
+from support import HOST_HEALTH, announce, host_health
 
 WINDOWS = sys.platform == 'win32'
 
@@ -661,6 +661,7 @@ def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_
     assert result.exit_code in (0, 5), f'{result.stdout}\n{result.stderr}'
 
 
+
 @needs_windows
 def test_the_windows_backend_refuses_when_its_probe_fails(tmp_path: Path) -> None:
     def fail(config: dict[str, Any]) -> dict[str, Any]:
@@ -680,3 +681,43 @@ def test_the_windows_backend_refuses_when_its_probe_fails(tmp_path: Path) -> Non
     assert result.isolation_ok is False
     assert result.isolation['execution_started'] is False
     assert 'execution refused' in result.stderr
+
+
+@needs_windows
+def test_the_isolation_work_leaves_the_host_unchanged(tmp_path: Path) -> None:
+    """A sandbox that damages the host has to be caught by the host, not by luck.
+
+    The launcher rewrites the access-control list of the interpreter installation
+    while the sandbox runs and takes it back afterwards. If the write or the restore
+    is wrong, every later process that starts Python on this machine is refused
+    with "Access is denied" - and the failure then looks like anything but the
+    sandbox that caused it.
+
+    The host was observed before the isolation work, so the two observations can be
+    compared. A host that was already unable to start its own interpreter is
+    reported, not blamed on the sandbox; a host that *was* able to and no longer
+    is, is a defect.
+    """
+    backend = WindowsAppContainerIsolation()
+    report = backend.probe(_worktree(tmp_path))
+    after = host_health()
+    before = HOST_HEALTH.get('before') or {}
+    announce(
+        'Windows host after isolation',
+        json.dumps(
+            {
+                'before': before,
+                'after': after,
+                'probe_verified': report.verified,
+                'probe_reason': report.reason,
+            },
+            default=str,
+        ),
+    )
+    healthy_before = str(before.get('start') or '').startswith('exit 0')
+    healthy_after = str(after.get('start') or '').startswith('exit 0')
+    assert after['exists'] is True
+    if healthy_before and not healthy_after:
+        pytest.fail(f'the isolation work left the host unable to start its own interpreter: {after.get("start")}')
+    if not healthy_before:
+        pytest.skip(f'this host could not start its own interpreter before the isolation work either: {before.get("start")}')

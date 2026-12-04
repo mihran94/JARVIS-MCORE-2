@@ -180,18 +180,69 @@ def find_interpreter() -> str:
     )
 
 
-def announce(title: str, text: str) -> None:
-    """Leave a note on the CI job, so a passing test still leaves evidence.
+def host_health() -> dict[str, Any]:
+    """What this host can still do with its own interpreter.
 
-    A workflow command in the step output becomes an annotation on the check run. The
-    text is flattened and escaped, because the command format is a single line. On a
-    developer machine nothing is printed: this exists for the runner.
+    The Windows launcher rewrites the access-control list of the interpreter
+    installation while a sandbox runs and takes it back afterwards. If that write or
+    its restore is wrong, the host loses the ability to read or start its own
+    Python, and every later test that starts a child fails with "Access is denied" -
+    a failure that looks like anything but the sandbox that caused it. This records
+    what still works, so the damage is caught where it happens instead of surfacing
+    somewhere else entirely.
     """
-    if os.environ.get('GITHUB_ACTIONS') != 'true':
-        return
-    flat = ' '.join(str(text).split())
-    flat = flat.replace('%', '%25').replace(':', '%3A').replace(',', '%2C')
-    print(f'::notice title={title}::{flat[:1800]}')
+    report: dict[str, Any] = {
+        'executable': sys.executable,
+        'exists': os.path.exists(sys.executable),
+    }
+    try:
+        with open(sys.executable, 'rb') as handle:
+            report['readable'] = bool(handle.read(16))
+    except OSError as exc:
+        report['readable'] = f'{type(exc).__name__}: {exc}'
+    try:
+        report['directory_entries'] = len(os.listdir(str(Path(sys.executable).parent)))
+    except OSError as exc:
+        report['directory_entries'] = f'{type(exc).__name__}: {exc}'
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [sys.executable, '-c', 'import sys; print(sys.version_info[0])'],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        report['start'] = f'exit {completed.returncode}: {((completed.stdout or completed.stderr or "").strip())[:160]}'
+    except (OSError, subprocess.SubprocessError) as exc:
+        report['start'] = f'{type(exc).__name__}: {exc}'
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ['cmd', '/c', 'echo ready'],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        report['any_process'] = f'exit {completed.returncode}'
+    except (OSError, subprocess.SubprocessError) as exc:
+        report['any_process'] = f'{type(exc).__name__}: {exc}'
+    return report
+
+
+#: The state of the host, as observed before and after the isolation work.
+HOST_HEALTH: dict[str, Any] = {}
+
+
+#: Evidence that a test wants to leave behind. The session publishes it as CI
+#: annotations. A test that prints while pytest captures its output never reaches
+#: the runner's log: the captured text is thrown away when the test passes, so a
+#: passing test that proves something leaves no trace at all.
+NOTES: list[tuple[str, str]] = []
+
+
+def announce(title: str, text: str) -> None:
+    """Leave a note for the job log, so a passing test still leaves evidence."""
+    NOTES.append((str(title), str(text)))
 
 
 def run_python(code: str, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:

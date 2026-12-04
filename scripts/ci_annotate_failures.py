@@ -192,6 +192,19 @@ def build_annotations(report: dict[str, Any]) -> list[str]:
                         line=int(entry.get('line') or 0),
                     )
                 )
+        # Notes carry the evidence of tests that passed. A test that proves
+        # something and says nothing leaves the reader with nothing.
+        notes = report.get('notes')
+        if isinstance(notes, list):
+            for entry in notes[:8]:
+                if isinstance(entry, dict):
+                    title = str(entry.get('title') or 'pytest note')
+                    message = str(entry.get('text') or '')
+                elif isinstance(entry, (list, tuple)) and len(entry) == 2:
+                    title, message = str(entry[0]), str(entry[1])
+                else:
+                    continue
+                lines.append(annotation(message[:1800], title=title, level='notice'))
         # The runner keeps a bounded number of annotations per step, so the skips that
         # carry a reason are the ones that are published individually.
         skips = report.get('skips')

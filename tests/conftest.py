@@ -231,6 +231,19 @@ def provision_timezone_database() -> str:
     return _PROVISIONING['timezone_database']
 
 
+def _notes() -> list[dict[str, str]]:
+    """The evidence that passing tests left behind.
+
+    The list lives in the shared support module, because a test module cannot
+    import this one directly and the session has to publish the notes it collected.
+    """
+    try:
+        from support import NOTES
+    except ImportError:  # pragma: no cover - the support module is always present
+        return []
+    return [{'title': title, 'text': body} for title, body in NOTES]
+
+
 def pytest_sessionstart(session: Any) -> None:
     """Prepare the environment the tests run in."""
     provision_timezone_database()
@@ -316,6 +329,7 @@ def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
         'xpassed': count('xpassed'),
         'failures': list(_FAILURE_REPORT),
         'skips': list(_SKIP_REPORT),
+        'notes': _notes(),
         'environment': dict(_PROVISIONING),
         'platform': sys.platform,
         'python': '.'.join(str(part) for part in sys.version_info[:3]),
