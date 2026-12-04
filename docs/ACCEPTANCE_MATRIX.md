@@ -21,7 +21,7 @@ not a pass, and a mock is not a live integration.
 | MCP-01 Tool integration | Not started | Phase 4 |
 | PA-01 Personal assistant | Not started | Phase 4 |
 | DEV-01 Developer studio | Not started | Phase 5 |
-| **DEV-SELF-01 Autonomous self-development** | **Partial — engine implemented, live provider unverified** | Gap detection cross-checked against the filesystem, prompt minimisation, six provider adapters, response sanitisation, isolated worktree, sandboxed tests, bounded retry, reviewable bundle, never activated or merged. `tests/security/test_selfdev_isolation.py`. **Outstanding:** one authorised real AI request and response |
+| **DEV-SELF-01 Autonomous self-development** | **Partial — engine implemented, live provider unverified** | Gap detection cross-checked against the filesystem, prompt minimisation, six provider adapters, response sanitisation, isolated worktree, bounded retry and review bundle logic; generated tests are blocked without verified OS isolation; never activated or merged. `tests/security/test_selfdev_isolation.py`. **Outstanding:** one authorised real AI request and response, and a verified isolated executor |
 | CRE-01 Creative studio | Not started | Phase 5 |
 | YT-01 YouTube workflow | Not started | Phase 5 |
 | OFF-01 Offline fallback | Not started | Phase 6 |
@@ -59,7 +59,7 @@ not a pass, and a mock is not a live integration.
 | Second reviewer when available; independent deterministic tests remain mandatory | **Partial** — the deterministic suite is mandatory; a second AI reviewer is not wired |
 | Per-task isolated workspace/worktree outside the running app and owner data, with the prescribed layout | **Met** — `selfdev/workspace.py` |
 | Scoped file editing, not blind paste-and-run | **Met** — patches are applied with `git apply --check` first, into the worktree only |
-| Execute only in an isolated environment with limited filesystem, network, CPU, time and credentials; stop if isolation is unavailable | **Partial** — the environment is scrubbed, the command is allowlisted and the time is bounded, but OS-level network isolation is **not** enforced. Recorded in `docs/KNOWN_ISSUES.md` |
+| Execute only in an isolated environment with limited filesystem, network, CPU, time and credentials; stop if isolation is unavailable | **Partial** — fail-closed refusal implemented; no generated subprocess is launched. The OS isolation backend remains unimplemented. See `docs/KNOWN_ISSUES.md` and the new regression test. |
 | Apply only to allowed paths; test, inspect failures, ask for a targeted correction, retest under bounded retries | **Met** — one bounded retry after a worktree reset |
 | Record commands, exit codes, evidence, diff, dependency/license/SBOM and secret/security scan results | **Partial** — commands, exit codes, diff and the secret scan are recorded; SBOM is not generated |
 | Produce a verified bundle with a rollback plan; owner reviews and approves; never self-merge or self-activate | **Met** — `activated: false`, `merged: false`, a written rollback plan |
@@ -73,7 +73,7 @@ not a pass, and a mock is not a live integration.
 | Gate item | Result |
 |---|---|
 | Mock end-to-end task | **Pass** — live in the HUD, task SUCCEEDED, file verified |
-| Negative and security tests | **Pass** — 344 backend tests + 25 HUD tests, 0 failed, 0 skipped |
+| Negative and security tests | **Prior baseline pass** — 344 backend tests + 25 HUD tests, 0 failed, 0 skipped. New sandbox regressions require latest branch CI. |
 | Restart proven | **Pass** — QUEUED survives; in-flight reconciles |
 | Stop proven | **Pass** — blocks dispatch; releases held input |
 | Audit integrity | **Pass** — chain intact |
