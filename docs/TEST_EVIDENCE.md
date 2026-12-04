@@ -140,10 +140,11 @@ equivalent evidence for this phase.
   inside the worktree, a diff, a secret scan and a rollback plan, with
   `activated: false` and `merged: false`.
 
-  The base commit of that worktree was the published baseline, whose HUD test predates the
-  fix that skips when the HUD has not been built, so the sandbox run reported that one
-  failure. The worktree base is the repository's HEAD, so this is expected for a change that
-  is not yet committed; the recorded result is reported as it was observed.
+  The base commit of that worktree was `af508f0`, the `dev/master-development` commit the
+  worktree branched from. The sandboxed run finished with **exit 0** and one skip: the
+  isolated worktree has no built HUD `dist/`, so `test_hud_is_served` skips there exactly
+  as it does in a fresh checkout. Nothing failed. The CI backend job builds the HUD first,
+  so that test runs there.
 
   The requirement the mock provider selected is a roadmap bookkeeping task (F0-01). The mock
   generates a placeholder module that records the requirement it was made for. It
