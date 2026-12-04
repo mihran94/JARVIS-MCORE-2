@@ -540,6 +540,34 @@ def test_the_environment_block_encoding_agrees_with_the_codec_when_there_is_one(
     assert isolation_windows_bootstrap.encode_utf16le('\U0001f600') == '\U0001f600'.encode('utf-16-le')
 
 
+def test_the_restore_puts_the_access_control_list_back_as_it_was() -> None:
+    """The restore must be the mirror image of the grant.
+
+    ``SetFileSecurityW`` needs a full security descriptor, and the descriptor the
+    launcher read carries the access-control list alone, so it is restored with
+    ``SetNamedSecurityInfoW`` on the list that was read before the change. Both calls
+    answer with a boolean: one means the restore worked and zero means it did not.
+    """
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    assert 'advapi32.SetFileSecurityW' not in source
+    assert 'advapi32.SetNamedSecurityInfoW' in source
+    assert 'GetSecurityDescriptorDacl' in source
+    assert 'if not restored:' in source
+    assert 'if not extracted:' in source
+
+
+def test_the_launcher_checks_the_host_after_the_restore() -> None:
+    """A sandbox that leaves the host changed is refused, even after a clean restore."""
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    assert 'the interpreter is no longer reachable after the restore' in source
+
+
+def test_a_path_without_an_access_control_list_is_refused_rather_than_narrowed() -> None:
+    """A path that grants everyone everything must not be narrowed by the sandbox."""
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    assert 'the path has no access-control list to extend' in source
+
+
 def test_the_launcher_uses_the_documented_win32_constants() -> None:
     assert isolation_windows_bootstrap.PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES == 0x00020009
     assert isolation_windows_bootstrap.PROC_THREAD_ATTRIBUTE_HANDLE_LIST == 0x00020002

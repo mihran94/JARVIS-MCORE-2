@@ -338,8 +338,13 @@ class _Api:
             ctypes.POINTER(ctypes.c_void_p),
         ]
         advapi32.SetEntriesInAclW.restype = ctypes.c_int
-        advapi32.SetFileSecurityW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p]
-        advapi32.SetFileSecurityW.restype = ctypes.c_int
+        advapi32.GetSecurityDescriptorDacl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_int),
+        ]
+        advapi32.GetSecurityDescriptorDacl.restype = ctypes.c_int
         advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
         advapi32.GetLengthSid.restype = ctypes.c_uint32
 
@@ -492,6 +497,12 @@ class _Grants:
         if code != 0:
             self.failures.append(f'{path}: {_describe_error(code)}')
             return
+        if not dacl.value:
+            # The path has no access-control list at all, which means everyone may do
+            # anything with it. Adding one would narrow it, and a sandbox has no
+            # business narrowing the host. The path is refused instead.
+            self.failures.append(f'{path}: the path has no access-control list to extend')
+            return
         try:
             ace = self._build_ace(sid_bytes, mask)
             merged = ctypes.c_void_p()
@@ -541,13 +552,44 @@ class _Grants:
         return buffer
 
     def revert(self) -> list[str]:
-        """Put every original access-control list back. Returns the paths that failed."""
+        """Put every original access-control list back. Returns the paths that failed.
+
+        The restore uses the same API as the grant, on the access-control list that was
+        read before the change, because that is the only pairing that is guaranteed to
+        put the host back exactly as it was. ``SetFileSecurityW`` is not used: it needs
+        a full security descriptor, and the descriptor that was read carries the
+        access-control list alone.
+
+        Both calls return a boolean, not an error code: a restore that worked returns
+        one, and a restore that failed returns zero with the reason in the last error.
+        """
         failures: list[str] = []
         for path, descriptor in reversed(self._saved):
-            code = self._api.advapi32.SetFileSecurityW(path, DACL_SECURITY_INFORMATION, descriptor)
-            if code != 0:
-                failures.append(f'{path}: {_describe_error(code)}')
-            self._api.kernel32.LocalFree(descriptor)
+            present = ctypes.c_int(0)
+            dacl = ctypes.c_void_p()
+            defaulted = ctypes.c_int(0)
+            extracted = self._api.advapi32.GetSecurityDescriptorDacl(
+                ctypes.c_void_p(descriptor),
+                ctypes.byref(present),
+                ctypes.byref(dacl),
+                ctypes.byref(defaulted),
+            )
+            if not extracted:
+                failures.append(f'{path}: {_describe_error(self._api.last_error())}')
+                self._api.kernel32.LocalFree(ctypes.c_void_p(descriptor))
+                continue
+            restored = self._api.advapi32.SetNamedSecurityInfoW(
+                path,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                dacl,
+                None,
+            )
+            if not restored:
+                failures.append(f'{path}: {_describe_error(self._api.last_error())}')
+            self._api.kernel32.LocalFree(ctypes.c_void_p(descriptor))
         self._saved = []
         return failures
 
@@ -1032,6 +1074,15 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
             result['restore'] = {'ok': not failures, 'paths': grants.granted, 'failures': failures[:5]}
             if failures and not result['reason']:
                 result['reason'] = f'{len(failures)} access-control entries could not be reverted'
+            # The host must be exactly as it was. If the interpreter cannot be reached
+            # any more, the sandbox is refused even when the restore reported success.
+            interpreter = str(config.get('python') or '')
+            if interpreter and not os.path.exists(interpreter):
+                damaged = 'the interpreter is no longer reachable after the restore'
+                result['restore'] = {**result['restore'], 'ok': False}
+                result['restore']['failures'] = [*result['restore']['failures'], damaged][:5]
+                if not result['reason']:
+                    result['reason'] = damaged
         if api is not None and sid and profile_created:
             api.userenv.DeleteAppContainerProfile(config['app_container']['name'])
     if result['status'] == 'ok' and not result['restore']['ok']:
