@@ -1,0 +1,211 @@
+import { useEffect, useRef, useState } from 'react';
+
+import type { Capabilities, StatusResponse } from '../types';
+import { formatBytes } from '../derive';
+
+interface BottomBarProps {
+  stopped: boolean;
+  busy: boolean;
+  onSubmit: (text: string) => void;
+  onStop: () => void;
+  onResume: () => void;
+  onOpenSettings: () => void;
+}
+
+export function BottomBar({
+  stopped,
+  busy,
+  onSubmit,
+  onStop,
+  onResume,
+  onOpenSettings,
+}: BottomBarProps) {
+  const [value, setValue] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && document.activeElement === document.body) {
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <footer className="bottombar">
+      <button
+        type="button"
+        className="btn"
+        disabled
+        aria-disabled="true"
+        title="Microphone is not configured in Phase 1"
+      >
+        Mic: not configured
+      </button>
+      <button
+        type="button"
+        className="btn"
+        disabled
+        aria-disabled="true"
+        title="Voice barge-in is not configured in Phase 1"
+      >
+        Interrupt: not configured
+      </button>
+
+      {stopped ? (
+        <button type="button" className="btn primary" disabled={busy} onClick={onResume}>
+          Resume execution
+        </button>
+      ) : (
+        <button type="button" className="btn danger" disabled={busy} onClick={onStop}>
+          Emergency stop
+        </button>
+      )}
+
+      <form
+        className="command"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const text = value;
+          setValue('');
+          onSubmit(text);
+        }}
+      >
+        <label className="visually-hidden" htmlFor="command-input">
+          Command or goal
+        </label>
+        <input
+          id="command-input"
+          ref={inputRef}
+          name="command"
+          type="text"
+          maxLength={2000}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder="Type a goal, e.g. check my PC and create a system report"
+        />
+        <button type="submit" className="btn primary" disabled={busy || value.trim().length === 0}>
+          Send
+        </button>
+      </form>
+
+      <button
+        type="button"
+        className="btn"
+        disabled
+        aria-disabled="true"
+        title="File staging is not configured in Phase 1"
+      >
+        Stage files: not configured
+      </button>
+      <button type="button" className="btn" onClick={onOpenSettings}>
+        Settings
+      </button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          if (document.fullscreenElement) {
+            void document.exitFullscreen();
+          } else {
+            void document.documentElement.requestFullscreen().catch(() => undefined);
+          }
+        }}
+      >
+        Fullscreen
+      </button>
+    </footer>
+  );
+}
+
+interface SettingsDialogProps {
+  open: boolean;
+  capabilities: Capabilities | null;
+  status: StatusResponse | null;
+  onClose: () => void;
+}
+
+export function SettingsDialog({ open, capabilities, status, onClose }: SettingsDialogProps) {
+  if (!open) return null;
+  const limits = capabilities?.limits;
+
+  return (
+    <dialog open className="settings-dialog">
+      <h2>Settings</h2>
+      <dl className="metrics compact">
+        <div>
+          <dt>Phase</dt>
+          <dd>{capabilities?.phase ?? '--'}</dd>
+        </div>
+        <div>
+          <dt>Profile</dt>
+          <dd>{capabilities?.profile ?? '--'}</dd>
+        </div>
+        <div>
+          <dt>Locales</dt>
+          <dd>{capabilities?.locales.join(', ') ?? '--'}</dd>
+        </div>
+        <div>
+          <dt>Max actions / task</dt>
+          <dd>{limits?.max_actions ?? '--'}</dd>
+        </div>
+        <div>
+          <dt>Max tool calls / task</dt>
+          <dd>{limits?.max_tool_calls ?? '--'}</dd>
+        </div>
+        <div>
+          <dt>Max runtime / task</dt>
+          <dd>{limits ? `${limits.max_runtime_seconds} s` : '--'}</dd>
+        </div>
+        <div>
+          <dt>Max cost / task</dt>
+          <dd>{limits?.max_cost ?? '--'}</dd>
+        </div>
+        <div>
+          <dt>Max output</dt>
+          <dd>{limits ? formatBytes(limits.max_output_bytes) : '--'}</dd>
+        </div>
+        <div>
+          <dt>Workspace</dt>
+          <dd>{status?.workspace ?? '-'}</dd>
+        </div>
+      </dl>
+
+      <h3>Registered tools</h3>
+      <ul className="list">
+        {(capabilities?.tools ?? []).map((tool) => (
+          <li key={tool.tool_id}>
+            <div className="row-head">
+              <span>
+                {tool.tool_id} v{tool.version}
+              </span>
+              <span className="badge" data-s="RUNNING">
+                {tool.risk}
+              </span>
+            </div>
+            <div className="muted">{tool.title}</div>
+            <div className="task-id">effects: {tool.effects.join(', ')}</div>
+          </li>
+        ))}
+      </ul>
+
+      <h3>Not configured in Phase 1</h3>
+      <ul className="list">
+        {(capabilities?.not_configured ?? []).map((name) => (
+          <li key={name} className="muted">
+            {name}
+          </li>
+        ))}
+      </ul>
+
+      <div className="btn-row">
+        <button type="button" className="btn primary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </dialog>
+  );
+}

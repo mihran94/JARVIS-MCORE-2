@@ -1,0 +1,17 @@
+# Normalise to LF in the repository; check out with the platform's native endings.
+# This keeps the Windows and Linux CI jobs from seeing spurious whole-file diffs.
+* text=auto
+
+# Windows launchers must stay CRLF on every platform.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets must never be line-ending converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary

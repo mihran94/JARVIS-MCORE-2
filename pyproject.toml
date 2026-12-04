@@ -1,0 +1,36 @@
+[project]
+name = "jarvis-mcore-2"
+version = "0.2.0"
+description = "JARVIS M-CORE 2.0 - local-first personal AI and agent operating platform (Phase 1: safe core + HUD)"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+# Real CPU/RAM/disk/VRAM measurements. Without it /system reports nulls and says so.
+metrics = ["psutil==7.2.2"]
+# Loopback-only local API. Not required by the CLI.
+api = ["fastapi==0.162.0", "uvicorn==0.54.0", "pydantic==2.14.2", "websockets==17.4"]
+test = ["pytest==9.2.0", "pytest-asyncio==1.4.1.post1", "httpx==0.28.1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "error::DeprecationWarning:jarvis.*",
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]

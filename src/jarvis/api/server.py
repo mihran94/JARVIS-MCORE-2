@@ -1,0 +1,322 @@
+"""Loopback-only FastAPI application hosting the local API and the HUD.
+
+Every ``/api/*`` request must carry a valid session cookie, and every state change must
+also carry the CSRF header. ``Host`` and ``Origin`` are checked on every request. There
+is no code path that binds a non-loopback address.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from .. import __version__
+from ..app import App
+from ..core.clock import now
+from ..core.errors import InvalidState, JarvisError, NotFound, Refused, UnsafePath, ValidationFailed
+from ..diagnostics.system_stats import collect
+from .auth import CSRF_HEADER, SESSION_COOKIE, SESSION_TTL_SECONDS, SessionAuth, assert_loopback
+from .events import EventHub
+from .schemas import ApproveActionRequest, SubmitTaskRequest
+
+#: ``src/jarvis/api/server.py`` -> project root -> ``apps/hud``.
+HUD_ROOT = Path(__file__).resolve().parents[3] / 'apps' / 'hud'
+
+STATE_CHANGING_METHODS = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
+
+#: Most specific first.
+ERROR_STATUS: tuple[tuple[type[JarvisError], int], ...] = (
+    (NotFound, 404),
+    (UnsafePath, 403),
+    (InvalidState, 409),
+    (ValidationFailed, 400),
+    (Refused, 403),
+)
+
+
+def _status_for(exc: JarvisError) -> int:
+    for error_type, status in ERROR_STATUS:
+        if isinstance(exc, error_type):
+            return status
+    return 400
+
+
+def _error(error_code: str, message: str, status: int) -> JSONResponse:
+    return JSONResponse({'error_code': error_code, 'message': message}, status_code=status)
+
+
+def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI:
+    auth = SessionAuth(app.repos, port=port, owner_id=app.orchestrator.owner_id)
+    hub = EventHub()
+
+    api = FastAPI(
+        title='JARVIS M-CORE 2.0 local API',
+        version=__version__,
+        docs_url=None,  # no unauthenticated HTML explorer
+        redoc_url=None,
+        openapi_url='/api/openapi.json',  # still generated, still session-protected
+    )
+    api.state.auth = auth
+    api.state.hub = hub
+    api.state.jarvis = app
+
+    # ------------------------------------------------------------------ guard
+    @api.middleware('http')
+    async def guard(request: Request, call_next: Any) -> Any:
+        if not auth.host_ok(request.headers.get('host')):
+            return _error('host_not_allowed', 'Host header is not an allowed loopback name.', 403)
+        if not auth.origin_ok(request.headers.get('origin')):
+            return _error('origin_not_allowed', 'Origin is not allowed.', 403)
+
+        if request.url.path.startswith('/api/'):
+            session = auth.lookup(request.cookies.get(SESSION_COOKIE))
+            if session is None:
+                return _error('unauthenticated', 'A valid owner session is required.', 401)
+            if request.method in STATE_CHANGING_METHODS and not auth.csrf_matches(
+                session, request.headers.get(CSRF_HEADER)
+            ):
+                return _error('csrf_failed', f'Missing or invalid {CSRF_HEADER} header.', 403)
+            request.state.session = session
+
+        response = await call_next(request)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
+
+    # --------------------------------------------------------------- handlers
+    @api.exception_handler(JarvisError)
+    async def on_jarvis_error(request: Request, exc: JarvisError) -> JSONResponse:
+        return _error(exc.code, exc.message, _status_for(exc))
+
+    @api.exception_handler(RequestValidationError)
+    async def on_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return _error('request_invalid', 'Request body or parameters failed validation.', 422)
+
+    # ----------------------------------------------------------------- public
+    @api.get('/health')
+    def health() -> dict[str, Any]:
+        return {
+            'status': 'ok',
+            'version': __version__,
+            'phase': 1,
+            'provider': 'mock',
+            'network_requests': False,
+            'stopped': app.repos.is_stopped(),
+            'time': now(),
+        }
+
+    @api.get('/auth/bootstrap')
+    def bootstrap(token: str = Query(..., min_length=16, max_length=256)) -> Any:
+        redeemed = auth.redeem_bootstrap(token)
+        if redeemed is None:
+            raise Refused('Bootstrap token is invalid, expired or already used')
+        session_token, _csrf = redeemed
+        response = RedirectResponse('/', status_code=303)
+        # HttpOnly + SameSite=Strict. `secure` stays false because the transport is plain
+        # HTTP on loopback; there is no non-loopback listener to protect.
+        response.set_cookie(
+            SESSION_COOKIE,
+            session_token,
+            httponly=True,
+            samesite='strict',
+            secure=False,
+            max_age=int(SESSION_TTL_SECONDS),
+            path='/',
+        )
+        return response
+
+    # ---------------------------------------------------------------- session
+    @api.get('/api/session')
+    def session_info(request: Request) -> dict[str, Any]:
+        row = request.state.session
+        return {'owner_id': row['owner_id'], 'csrf_token': row['csrf_token'], 'expires_at': row['expires_at']}
+
+    @api.post('/api/auth/logout')
+    def logout(request: Request) -> Any:
+        auth.revoke(request.state.session['session_id'])
+        response = JSONResponse({'ok': True})
+        response.delete_cookie(SESSION_COOKIE, path='/')
+        return response
+
+    # ------------------------------------------------------------------ reads
+    @api.get('/api/capabilities')
+    def capabilities() -> dict[str, Any]:
+        return app.orchestrator.capabilities()
+
+    @api.get('/api/system')
+    def system() -> dict[str, Any]:
+        return collect(root=app.workspace)
+
+    @api.get('/api/status')
+    def status() -> dict[str, Any]:
+        return app.orchestrator.status()
+
+    @api.get('/api/tasks')
+    def list_tasks(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+        return {'tasks': app.orchestrator.status()['tasks'][:limit]}
+
+    @api.get('/api/tasks/{task_id}')
+    def get_task(task_id: str) -> dict[str, Any]:
+        return app.orchestrator.get_task(task_id)
+
+    @api.get('/api/audit')
+    def audit(limit: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
+        return {
+            'chain': app.audit.verify_chain(),
+            'count': app.audit.count(),
+            'events': app.audit.recent(limit),
+        }
+
+    @api.get('/api/memory')
+    def memory() -> Any:
+        return _error('not_configured', 'Owner memory is a Phase 4 capability and is not implemented.', 501)
+
+    # ----------------------------------------------------------------- writes
+    @api.post('/api/tasks', status_code=201)
+    def create_task(body: SubmitTaskRequest) -> dict[str, Any]:
+        result = app.orchestrator.submit(body.goal, locale=body.locale, source=body.source)
+        hub.publish({'type': 'task_updated', 'task_id': result['task']['task_id'], 'time': now()})
+        return result
+
+    @api.post('/api/tasks/{task_id}/run')
+    def run_task(task_id: str) -> dict[str, Any]:
+        result = app.orchestrator.run(task_id)
+        hub.publish({'type': 'task_updated', 'task_id': task_id, 'time': now()})
+        return result
+
+    @api.post('/api/tasks/{task_id}/cancel')
+    def cancel_task(task_id: str) -> dict[str, Any]:
+        result = app.orchestrator.cancel(task_id)
+        hub.publish({'type': 'task_updated', 'task_id': task_id, 'time': now()})
+        return result
+
+    @api.post('/api/actions/{action_id}/approve')
+    def approve_action(action_id: str, body: ApproveActionRequest) -> dict[str, Any]:
+        result = app.orchestrator.approve_action(action_id, body.action_hash)
+        hub.publish({'type': 'task_updated', 'task_id': result['task']['task_id'], 'time': now()})
+        return result
+
+    @api.post('/api/actions/{action_id}/deny')
+    def deny_action(action_id: str) -> dict[str, Any]:
+        result = app.orchestrator.deny_action(action_id)
+        hub.publish({'type': 'task_updated', 'task_id': result['task']['task_id'], 'time': now()})
+        return result
+
+    @api.post('/api/emergency-stop')
+    def emergency_stop() -> dict[str, Any]:
+        report = app.orchestrator.emergency_stop()
+        hub.publish({'type': 'status_changed', 'stopped': True, 'time': now()})
+        return report
+
+    @api.post('/api/emergency-resume')
+    def emergency_resume() -> dict[str, Any]:
+        report = app.orchestrator.emergency_resume()
+        hub.publish({'type': 'status_changed', 'stopped': False, 'time': now()})
+        return report
+
+    # -------------------------------------------------------------- event stream
+    @api.websocket('/ws/events')
+    async def ws_events(websocket: WebSocket) -> None:
+        if not auth.host_ok(websocket.headers.get('host')) or not auth.origin_ok(websocket.headers.get('origin')):
+            await websocket.close(code=1008)
+            return
+        if auth.lookup(websocket.cookies.get(SESSION_COOKIE)) is None:
+            await websocket.close(code=1008)
+            return
+        await websocket.accept()
+        entry = hub.subscribe()
+        _, queue = entry
+        try:
+            await websocket.send_json({'type': 'connected', 'time': now()})
+            while True:
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=20.0)
+                except TimeoutError:
+                    await websocket.send_json({'type': 'heartbeat', 'time': now()})
+                    continue
+                await websocket.send_json(payload)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            hub.unsubscribe(entry)
+
+    # -------------------------------------------------------------------- HUD
+    if serve_hud:
+        dist = HUD_ROOT / 'dist'
+        index = dist / 'index.html'
+        if index.is_file():
+            assets = dist / 'assets'
+            if assets.is_dir():
+                api.mount('/assets', StaticFiles(directory=assets), name='hud-assets')
+
+            @api.get('/')
+            def hud_index() -> FileResponse:
+                return FileResponse(index, media_type='text/html; charset=utf-8')
+        else:
+
+            @api.get('/')
+            def hud_missing() -> HTMLResponse:
+                return HTMLResponse(_HUD_NOT_BUILT, status_code=503)
+
+    return api
+
+
+_HUD_NOT_BUILT = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>JARVIS M-CORE 2.0</title>
+<style>
+body{background:#05080d;color:#e6f0fa;font-family:system-ui,sans-serif;padding:2rem;line-height:1.6}
+code{background:#101a26;border:1px solid #1d2b3a;border-radius:4px;padding:.1rem .35rem}
+h1{font-size:1.1rem;color:#37c8ff}
+</style></head><body>
+<h1>JARVIS M-CORE 2.0 &mdash; HUD not built</h1>
+<p>The React HUD has not been built yet. The API is running normally.</p>
+<p>Build it with:</p>
+<p><code>cd apps/hud</code><br><code>npm install</code><br><code>npm run build</code></p>
+<p>Then reload this page. The CLI remains fully usable meanwhile.</p>
+</body></html>
+"""
+
+
+def serve(app: App, *, host: str | None = None, port: int | None = None, serve_hud: bool | None = None) -> int:
+    """Start the loopback server and print the one-time bootstrap URL."""
+    host = host or app.config.host
+    port = port if port is not None else app.config.port
+    serve_hud = app.config.hud if serve_hud is None else serve_hud
+
+    assert_loopback(host)
+    if not 1 <= port <= 65535:
+        raise Refused(f'Invalid port {port}')
+
+    api = create_app(app, port=port, serve_hud=serve_hud)
+    token = api.state.auth.issue_bootstrap()
+    url = f'http://{host}:{port}/auth/bootstrap?token={token}'
+
+    print('=' * 78)
+    print('JARVIS M-CORE 2.0 | Phase 1 safe core | provider: mock (no AI inference)')
+    print(f'Profile   : {app.profile}')
+    print(f'Config    : {app.config.source}')
+    print(f'Data root : {app.root}')
+    print(f'Workspace : {app.workspace}')
+    print(f'Listening : http://{host}:{port}  (loopback only)')
+    print('')
+    print('Open this one-time URL in a browser to start an owner session:')
+    print(f'  {url}')
+    print('')
+    print('The token is single-use and expires in 10 minutes. Never share it.')
+    print('Press Ctrl+C to stop.')
+    print('=' * 78, flush=True)
+
+    import uvicorn
+
+    uvicorn.run(api, host=host, port=port, log_level='warning', access_log=False)
+    return 0

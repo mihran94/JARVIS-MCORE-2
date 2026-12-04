@@ -1,0 +1,38 @@
+# JARVIS M-CORE 2.0 | safe defaults
+#
+# This file records every knob in one place. It cannot enable a capability: the runtime
+# refuses to start if any flag under [features] is true, because none of those
+# capabilities is implemented or accepted in Phase 1.
+
+[profile]
+# auto = measure the machine and select conservatively (lite / hybrid / ultra)
+mode = "auto"
+
+[server]
+# Loopback only. The runtime refuses to bind anything else.
+host = "127.0.0.1"
+port = 8765
+hud = true
+
+[provider]
+# Phase 1 registers exactly one adapter: the deterministic mock planner.
+selected = "mock"
+
+[features]
+# All false. Turning one on makes startup fail with a clear message rather than
+# pretending the capability works.
+voice = false
+live_provider = false
+browser = false
+windows_uia = false
+memory = false
+mcp = false
+scheduler = false
+
+[limits]
+# Per-task resource ceilings. Every one is enforced.
+max_actions = 8
+max_tool_calls = 16
+max_runtime_seconds = 120
+max_cost = 0.0
+max_output_bytes = 1048576

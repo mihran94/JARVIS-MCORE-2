@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'dev/**'
+  pull_request:
+  workflow_dispatch:
+
+# Read-only by default. No job needs write access to the repository or its secrets.
+permissions:
+  contents: read
+
+env:
+  # The package lives under src/, so the CLI is importable without installing it.
+  PYTHONPATH: src
+
+jobs:
+  # ------------------------------------------------------------------ secrets
+  # A dependency-free high-signal scan. GitHub's own secret scanning also runs on public
+  # repositories; this job fails fast and does not need a third-party action.
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail on high-signal credential patterns
+        run: |
+          set -uo pipefail
+          pattern='(sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+          # tests/unit/test_redaction.py deliberately contains synthetic fixtures that prove
+          # the redaction filter works. They are not credentials and are excluded here.
+          # git grep exits 1 when nothing matches, so the exit status is tested rather than
+          # allowed to abort the step under `set -e`.
+          if git grep -nEI "$pattern" -- . ':!tests/unit/test_redaction.py' ':!docs/legacy'; then
+            echo "::error::Credential-shaped string found outside the redaction fixtures."
+            exit 1
+          fi
+          echo "No high-signal credential patterns outside the declared fixtures."
+
+  # ------------------------------------------------------------------ backend
+  backend:
+    name: backend (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install pinned backend dependencies
+        # One line, no continuations, so it runs identically in bash (Linux) and pwsh (Windows).
+        run: python -m pip install --upgrade pip && python -m pip install psutil==7.2.2 fastapi==0.162.0 uvicorn==0.54.0 pydantic==2.14.2 websockets==17.4 pytest==9.2.0 pytest-asyncio==1.4.1.post1 httpx==0.28.1 ruff==0.17.4
+
+      # The HUD must exist for tests/integration/test_api.py::test_hud_is_served to run
+      # instead of skip. A skip is not a pass, so the backend job builds it first.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the HUD
+        working-directory: apps/hud
+        run: |
+          npm ci
+          npm run build
+
+      - name: Lint
+        run: python -m ruff check src tests scripts
+
+      - name: Test
+        run: python -m pytest -q
+
+      - name: Doctor must not write
+        run: python scripts/doctor.py
+
+  # ---------------------------------------------------------------------- HUD
+  hud:
+    name: hud (typecheck, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install from the lockfile
+        working-directory: apps/hud
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: apps/hud
+        run: npm run typecheck
+
+      - name: Unit and component tests
+        working-directory: apps/hud
+        run: npm run test
+
+      - name: Build
+        working-directory: apps/hud
+        run: npm run build
+
+      - name: Upload the built HUD
+        uses: actions/upload-artifact@v4
+        with:
+          name: hud-dist
+          path: apps/hud/dist
+          if-no-files-found: error
+          retention-days: 7

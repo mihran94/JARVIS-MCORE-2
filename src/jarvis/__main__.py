@@ -1,0 +1,166 @@
+"""Command line interface.
+
+The CLI is the local owner's direct channel: it runs as the OS user and does not need an
+HTTP session. It is not a network security boundary. Every state change it performs goes
+through the same policy engine, approval service and tool broker as the API.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .app import App
+from .config import Config
+from .core.errors import JarvisError
+from .core.paths import default_root
+from .diagnostics import doctor as doctor_module
+
+EXIT_OK = 0
+EXIT_REFUSED = 1
+EXIT_UNCERTAIN = 2
+
+
+def _emit(payload: Any) -> None:
+    print(json.dumps(payload, indent=2, ensure_ascii=True, default=str))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='jarvis',
+        description='JARVIS M-CORE 2.0 - Phase 1 safe core. Mock provider only; no network, no AI inference.',
+    )
+    parser.add_argument('--version', action='version', version=f'jarvis-mcore-2 {__version__}')
+    parser.add_argument('--root', type=Path, default=default_root(), help='Private owner-controlled data directory')
+    parser.add_argument('--provider', default='mock', help='Provider adapter (Phase 1: mock only)')
+    parser.add_argument(
+        '--profile',
+        default=None,
+        choices=['auto', 'lite', 'hybrid', 'ultra'],
+        help='Hardware profile; auto measures this machine and selects conservatively',
+    )
+    sub = parser.add_subparsers(dest='command', required=True)
+
+    sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
+    sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
+    sub.add_parser('capabilities', help='Registered tools, providers and limits')
+    sub.add_parser('recover', help='Startup scan; never re-dispatches an interrupted task')
+    sub.add_parser('stop', help='Emergency stop: immediate, no confirmation')
+    sub.add_parser('resume', help='Reopen planning after an emergency stop')
+
+    p = sub.add_parser('submit', help='Create and plan a task from a goal')
+    p.add_argument('goal')
+    p.add_argument('--locale', default='en', choices=['en', 'fr', 'ta', 'tanglish'])
+    p.add_argument('--source', default='cli', choices=['text', 'voice', 'api', 'cli'])
+
+    for name in ('show', 'run', 'cancel'):
+        p = sub.add_parser(name)
+        p.add_argument('task_id')
+
+    p = sub.add_parser('approve', help='Approve one action by its exact action hash')
+    p.add_argument('action_id')
+    p.add_argument('action_hash')
+
+    p = sub.add_parser('deny', help='Deny one action and cancel its task')
+    p.add_argument('action_id')
+
+    p = sub.add_parser('audit', help='Recent audit events and chain verification')
+    p.add_argument('--limit', type=int, default=50)
+
+    p = sub.add_parser('serve', help='Start the loopback-only API and HUD')
+    p.add_argument('--host', default=None, help='Loopback address; defaults to config server.host')
+    p.add_argument('--port', type=int, default=None, help='Port; defaults to config server.port')
+    p.add_argument('--no-hud', action='store_true', help='Serve the API without the HUD')
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if args.command == 'doctor':
+        # Deliberately opens no database and creates no directory.
+        report = doctor_module.run(root=args.root)
+        report['config'] = Config.load().describe()
+        _emit(report)
+        return EXIT_OK if report['ok'] else EXIT_REFUSED
+
+    try:
+        with App.open(args.root, provider=args.provider, profile=args.profile) as app:
+            orchestrator = app.orchestrator
+
+            if args.command == 'status':
+                _emit(orchestrator.status())
+                return EXIT_OK
+            if args.command == 'capabilities':
+                _emit(orchestrator.capabilities())
+                return EXIT_OK
+            if args.command == 'recover':
+                _emit(orchestrator.recover())
+                return EXIT_OK
+            if args.command == 'stop':
+                _emit(orchestrator.emergency_stop())
+                return EXIT_OK
+            if args.command == 'resume':
+                _emit(orchestrator.emergency_resume())
+                return EXIT_OK
+            if args.command == 'submit':
+                _emit(orchestrator.submit(args.goal, locale=args.locale, source=args.source))
+                return EXIT_OK
+            if args.command == 'show':
+                _emit(orchestrator.get_task(args.task_id))
+                return EXIT_OK
+            if args.command == 'approve':
+                _emit(orchestrator.approve_action(args.action_id, args.action_hash))
+                return EXIT_OK
+            if args.command == 'deny':
+                _emit(orchestrator.deny_action(args.action_id))
+                return EXIT_OK
+            if args.command == 'run':
+                result = orchestrator.run(args.task_id)
+                _emit(result)
+                return _exit_for(result['task']['status'])
+            if args.command == 'cancel':
+                _emit(orchestrator.cancel(args.task_id))
+                return EXIT_OK
+            if args.command == 'audit':
+                _emit(
+                    {
+                        'chain': app.audit.verify_chain(),
+                        'count': app.audit.count(),
+                        'events': app.audit.recent(max(1, min(args.limit, 500))),
+                    }
+                )
+                return EXIT_OK
+            if args.command == 'serve':
+                from .api.server import serve  # imported lazily: the API extra is optional
+
+                return serve(
+                    app,
+                    host=args.host,
+                    port=args.port,
+                    serve_hud=not args.no_hud,
+                )
+    except JarvisError as exc:
+        print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+        return EXIT_REFUSED
+    except (OSError, ValueError) as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        return EXIT_REFUSED
+
+    return EXIT_OK
+
+
+def _exit_for(status: str) -> int:
+    if status in ('SUCCEEDED',):
+        return EXIT_OK
+    if status in ('NEEDS_RECONCILIATION',):
+        return EXIT_UNCERTAIN
+    return EXIT_REFUSED
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,0 +1,196 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import App from '../App';
+import type { StatusResponse, SystemStats } from '../types';
+
+const SYSTEM: SystemStats = {
+  os: 'Windows',
+  os_release: '10',
+  os_version: '10.0.19045',
+  machine: 'AMD64',
+  python: '3.12.4',
+  logical_cpus: 8,
+  physical_cores: 4,
+  cpu_percent: 23.2,
+  ram_total_bytes: 34249461760,
+  ram_available_bytes: 17948745728,
+  ram_percent: 47.6,
+  disk_anchor: 'C:/ws',
+  disk_total_bytes: 510099714048,
+  disk_free_bytes: 278967836672,
+  gpu: [{ name: 'Quadro M1000M', vram_total_bytes: 2147483648, vram_free_bytes: 2105344000, driver: '513.63' }],
+  vram_bytes: 2147483648,
+  profile: 'lite',
+  profile_reason: 'below Hybrid: physical cores 4 < 8; RAM 31.9 GiB < 32 GiB',
+  probes: { psutil: true, pynvml: true },
+  audio: 'not_probed',
+  network: 'not_probed',
+  provider: 'mock',
+  network_requests: false,
+};
+
+const STATUS: StatusResponse = {
+  provider: 'mock',
+  profile: 'lite',
+  providers: [
+    {
+      provider_id: 'mock',
+      selected: true,
+      title: 'Deterministic mock planner (no AI inference)',
+      inference: false,
+      network: false,
+      live_audio: false,
+      streaming: false,
+      languages: ['en'],
+      healthy: true,
+      detail: 'local rule-based planner',
+    },
+  ],
+  stopped: false,
+  stopped_at: null,
+  stopped_by: null,
+  tasks: [],
+  counts: { tasks: 0, actions: 0, approvals: 0, evidence: 0, audit_events: 3 },
+  audit: { count: 3, chain: { intact: true, broken_at: null, checked: 3 } },
+  workspace: 'C:/ws',
+  audio: 'not_configured',
+  voice: 'not_configured',
+  browser: 'not_configured',
+  memory: 'not_configured',
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function stubFetch(overrides: Record<string, unknown> = {}) {
+  const routes: Record<string, unknown> = {
+    '/api/session': { owner_id: 'local-owner', csrf_token: 'csrf-token', expires_at: 1 },
+    '/api/status': STATUS,
+    '/api/system': SYSTEM,
+    '/api/capabilities': {
+      phase: 1,
+      profile: 'lite',
+      tools: [],
+      providers: [],
+      risk_policy: {},
+      limits: {
+        max_actions: 8,
+        max_tool_calls: 16,
+        max_runtime_seconds: 120,
+        max_cost: 0,
+        max_output_bytes: 1048576,
+      },
+      locales: ['en', 'fr', 'ta', 'tanglish'],
+      not_configured: ['voice', 'browser'],
+    },
+    '/api/audit?limit=40': { chain: STATUS.audit.chain, count: 3, events: [] },
+    ...overrides,
+  };
+
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const key = Object.keys(routes).find((route) => url.startsWith(route));
+    if (!key) return jsonResponse({ error_code: 'not_found', message: url }, 404);
+    return jsonResponse(routes[key]);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+class FakeSocket {
+  addEventListener(): void {}
+  close(): void {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('scrollIntoView', vi.fn());
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('App', () => {
+  it('renders real backend values and labels the mock provider', async () => {
+    stubFetch();
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText('JARVIS M-CORE 2.0')).toBeInTheDocument());
+
+    expect(await screen.findByText(/Provider: mock \(no AI inference\)/)).toBeInTheDocument();
+    expect(screen.getByText('Execution: enabled')).toBeInTheDocument();
+    expect(screen.getByText(/23\.2 % of 8 logical/)).toBeInTheDocument();
+    expect(screen.getByText(/47\.6 % of 31\.9 GiB/)).toBeInTheDocument();
+    expect(screen.getByText(/Quadro M1000M \(2\.0 GiB\)/)).toBeInTheDocument();
+    expect(screen.getByText('lite')).toBeInTheDocument();
+    expect(screen.getByText(/below Hybrid: physical cores 4 < 8/)).toBeInTheDocument();
+    expect(screen.getByText('intact (3 checked)')).toBeInTheDocument();
+  });
+
+  it('shows idle with no active task', async () => {
+    stubFetch();
+    render(<App />);
+    expect(await screen.findByText('IDLE')).toBeInTheDocument();
+    expect(screen.getByText('No active task. Type a goal below.')).toBeInTheDocument();
+  });
+
+  it('shows paused and a resume control while emergency stop is active', async () => {
+    stubFetch({ '/api/status': { ...STATUS, stopped: true } });
+    render(<App />);
+    expect(await screen.findByText('PAUSED')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resume execution' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Emergency stop' })).not.toBeInTheDocument();
+  });
+
+  it('marks listening and speaking as unavailable', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    const listening = document.querySelector('.state-legend li[data-state="listening"]');
+    const speaking = document.querySelector('.state-legend li[data-state="speaking"]');
+    const idle = document.querySelector('.state-legend li[data-state="idle"]');
+    expect(listening?.getAttribute('data-available')).toBe('false');
+    expect(speaking?.getAttribute('data-available')).toBe('false');
+    expect(idle?.getAttribute('data-available')).toBe('true');
+    expect(idle?.getAttribute('data-active')).toBe('true');
+  });
+
+  it('labels absent capabilities as not configured rather than working', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Interrupt: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stage files: not configured' })).toBeDisabled();
+    expect(screen.getByText(/No external data source is connected in Phase 1/)).toBeInTheDocument();
+  });
+
+  it('shows an owner-session notice when the session is missing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ error_code: 'unauthenticated', message: 'no session' }, 401)),
+    );
+    render(<App />);
+    expect(await screen.findByText(/No owner session/)).toBeInTheDocument();
+  });
+
+  it('shows disconnected when the backend is unreachable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
+    expect(screen.getByText('Backend: offline')).toBeInTheDocument();
+  });
+});
