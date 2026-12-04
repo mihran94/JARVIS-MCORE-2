@@ -72,6 +72,9 @@ class GatewayRequest(BaseModel):
     effects: tuple[str, ...] = ()
     approval_id: str | None = None
     approved_by: str | None = None
+    #: The exact typed arguments the tool will be invoked with. Without them the request
+    #: cannot become a broker action, so the gateway refuses to claim an effect.
+    typed_args: dict[str, Any] = Field(default_factory=dict)
 
 
 class GatewayApproval(BaseModel):

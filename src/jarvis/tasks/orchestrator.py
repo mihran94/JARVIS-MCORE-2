@@ -54,6 +54,7 @@ class Orchestrator:
         limits: Limits | None = None,
         profile: str = 'unknown',
         grant: Callable[[], ActionGrant | None] | None = None,
+        memory: Any | None = None,
     ):
         self.repos = repos
         self.audit = audit
@@ -66,6 +67,9 @@ class Orchestrator:
         self.limits = limits if limits is not None else Limits()
         self.profile = profile
         self._grant = grant
+        #: Optional owner memory. Only active, trusted preferences are ever consulted,
+        #: and a memory failure must never break planning.
+        self.memory = memory
 
     # -------------------------------------------------------------------- submit
     def submit(self, goal: str, *, locale: str = 'en', source: str = 'text') -> dict[str, Any]:
@@ -111,6 +115,8 @@ class Orchestrator:
                 metadata={'locale': locale, 'source': source, 'goal_chars': len(goal)},
             )
 
+        preferences = self._preferences(task_id)
+
         plan = self.router.plan(
             PlanRequest(
                 goal=goal,
@@ -119,6 +125,7 @@ class Orchestrator:
                 now=ts,
                 limits=limits,
                 allocate_action_id=lambda: new_id('act'),
+                preferences=preferences,
             )
         )
 
@@ -220,6 +227,26 @@ class Orchestrator:
             proposal.action_hash = proposal.compute_hash()
             proposals.append(proposal)
         return proposals
+
+    def _preferences(self, task_id: str) -> dict[str, str]:
+        """Read the owner's active, trusted preferences and record that we did.
+
+        The audit entry records how many preferences were consulted, never their
+        content, so a stored preference cannot leak into the audit log.
+        """
+        if self.memory is None:
+            return {}
+        try:
+            preferences = dict(self.memory.preferences())
+        except Exception:  # noqa: BLE001 - memory must never break planning
+            return {}
+        self.audit.append(
+            event='memory_consulted',
+            actor=self.owner_id,
+            task_id=task_id,
+            metadata={'preferences': len(preferences)},
+        )
+        return preferences
 
     # ------------------------------------------------------- typed single action
     def submit_typed_action(

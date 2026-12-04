@@ -3,80 +3,152 @@
   "requirements": {
     "CORE-01": {
       "status": "implemented",
-      "source": ["src/jarvis/tasks/orchestrator.py", "src/jarvis/tasks/state.py"],
-      "tests": ["tests/integration/test_orchestrator.py"],
+      "source": [
+        "src/jarvis/tasks/orchestrator.py",
+        "src/jarvis/tasks/state.py"
+      ],
+      "tests": [
+        "tests/integration/test_orchestrator.py"
+      ],
       "note": "Typed task records and a bounded state machine."
     },
     "CORE-02": {
       "status": "implemented",
-      "source": ["src/jarvis/tasks/orchestrator.py", "src/jarvis/storage/"],
-      "tests": ["tests/integration/test_durability.py", "tests/integration/test_crash_recovery.py"],
+      "source": [
+        "src/jarvis/tasks/orchestrator.py",
+        "src/jarvis/storage/"
+      ],
+      "tests": [
+        "tests/integration/test_durability.py",
+        "tests/integration/test_crash_recovery.py"
+      ],
       "note": "Durable queue; interrupted work is reconciled, never blindly repeated. A real process killed with SIGKILL mid-effect is proved by test."
     },
     "SEC-01": {
       "status": "implemented",
-      "source": ["src/jarvis/policy/", "src/jarvis/approvals/"],
-      "tests": ["tests/unit/test_policy.py", "tests/security/test_asi_regressions.py"],
+      "source": [
+        "src/jarvis/policy/",
+        "src/jarvis/approvals/"
+      ],
+      "tests": [
+        "tests/unit/test_policy.py",
+        "tests/security/test_asi_regressions.py"
+      ],
       "note": "Owner-controlled policy and single-use hash-bound approvals."
     },
     "SEC-02": {
       "status": "implemented",
-      "source": ["src/jarvis/tasks/orchestrator.py"],
-      "tests": ["tests/integration/test_orchestrator.py", "tests/security/test_asi_regressions.py"],
+      "source": [
+        "src/jarvis/tasks/orchestrator.py"
+      ],
+      "tests": [
+        "tests/integration/test_orchestrator.py",
+        "tests/security/test_asi_regressions.py"
+      ],
       "note": "Emergency stop blocks dispatch and reports in-flight work."
     },
     "VOI-01": {
       "status": "partial",
-      "source": ["src/jarvis/voice/"],
-      "tests": ["tests/unit/test_voice_providers.py", "tests/security/test_voice_refusals.py", "tests/security/test_voice_isolation.py"],
+      "source": [
+        "src/jarvis/voice/"
+      ],
+      "tests": [
+        "tests/unit/test_voice_providers.py",
+        "tests/security/test_voice_refusals.py",
+        "tests/security/test_voice_isolation.py"
+      ],
       "note": "The voice architecture exists and is fixture-tested: provider adapters, recorded selection, streaming chunks, wake word, VAD, barge-in, a mute that stops capture, device recovery, four-language detection, context assembly, voice-to-task planning, resilience and spend limits. Outstanding: no live transport and no authorised credential, so no real provider round trip; real microphone and speaker hardware are never touched."
     },
     "WIN-01": {
       "status": "partial",
-      "source": ["src/jarvis/diagnostics/system_stats.py", "src/jarvis/control/"],
-      "tests": ["tests/integration/test_api.py", "tests/security/test_control_safety.py"],
+      "source": [
+        "src/jarvis/diagnostics/system_stats.py",
+        "src/jarvis/control/"
+      ],
+      "tests": [
+        "tests/integration/test_api.py",
+        "tests/security/test_control_safety.py"
+      ],
       "note": "Real system statistics and a control engine exist. An owner-observed live desktop workflow is outstanding and is additionally blocked on this machine by the missing mfc140u.dll runtime."
     },
     "FILE-01": {
       "status": "implemented",
-      "source": ["src/jarvis/tools/"],
-      "tests": ["tests/security/test_workspace_escape.py"],
+      "source": [
+        "src/jarvis/tools/"
+      ],
+      "tests": [
+        "tests/security/test_workspace_escape.py"
+      ],
       "note": "Fresh verified file creation; traversal, overwrite and reparse points refused."
     },
     "UI-01": {
       "status": "implemented",
-      "source": ["apps/hud/src/"],
-      "tests": ["apps/hud/src/__tests__/", "tests/e2e/test_hud_e2e.py"],
+      "source": [
+        "apps/hud/src/"
+      ],
+      "tests": [
+        "apps/hud/src/__tests__/",
+        "tests/e2e/test_hud_e2e.py"
+      ],
       "note": "React + TypeScript HUD driven by real backend state. The end-to-end suite drives a real server and a real browser, and proves the Computer control action row is visible at 1280x720 without scrolling."
     },
     "MEM-01": {
       "status": "partial",
-      "source": ["src/jarvis/memory/"],
-      "tests": ["tests/unit/test_memory_store.py", "tests/security/test_memory_poisoning.py", "tests/security/test_memory_isolation.py"],
-      "note": "Short and long-term, preference, episodic, task and workflow memory exist with owner review, correction, deletion and export; deletion removes index entries. A document knowledge base with deterministic local retrieval and a quarantined, provenance-tracked path for untrusted content are in place. Outstanding: the memory store is not yet read by the planner, so no conversation actually uses it."
+      "source": [
+        "src/jarvis/memory/"
+      ],
+      "tests": [
+        "tests/integration/test_memory_planner.py",
+        "tests/security/test_memory_isolation.py",
+        "tests/security/test_memory_poisoning.py",
+        "tests/unit/test_memory_store.py"
+      ],
+      "note": "Short and long-term, preference, episodic, task and workflow memory exist with owner review, correction, deletion and export; deletion removes index entries. A document knowledge base with deterministic local retrieval and a quarantined, provenance-tracked path for untrusted content are in place. The planner now consults the owner's active, trusted preferences, and only those: an untrusted or quarantined item can never change a plan, and the consultation is audited by count, never by content. Outstanding: free-text facts and documents are retrievable but are not injected into a plan, because the deterministic planner cannot use free text safely."
     },
     "CTRL-01": {
       "status": "implemented",
-      "source": ["src/jarvis/control/"],
-      "tests": ["tests/security/test_control_safety.py"],
+      "source": [
+        "src/jarvis/control/"
+      ],
+      "tests": [
+        "tests/security/test_control_safety.py"
+      ],
       "note": "Universal computer control engine: typed tools, scoped sessions, exclusive lease, target and observation verification, emergency release."
     },
     "BROW-01": {
       "status": "partial",
-      "source": ["src/jarvis/control/adapters/browser.py"],
-      "tests": ["tests/security/test_control_safety.py"],
+      "source": [
+        "src/jarvis/control/adapters/browser.py"
+      ],
+      "tests": [
+        "tests/security/test_control_safety.py"
+      ],
       "note": "The DOM adapter exists. An authorised real site workflow still needs owner approval."
     },
     "MCP-01": {
       "status": "partial",
-      "source": ["src/jarvis/mcp/"],
-      "tests": ["tests/unit/test_mcp_registry.py", "tests/unit/test_mcp_gateway.py", "tests/security/test_mcp_trust.py"],
+      "source": [
+        "src/jarvis/mcp/"
+      ],
+      "tests": [
+        "tests/unit/test_mcp_registry.py",
+        "tests/unit/test_mcp_gateway.py",
+        "tests/security/test_mcp_trust.py"
+      ],
       "note": "A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. Outstanding: the registry starts empty, so no server is trusted and no real third-party MCP server has been accepted."
     },
     "PA-01": {
       "status": "partial",
-      "source": ["src/jarvis/scheduler/", "src/jarvis/integrations/"],
-      "tests": ["tests/unit/test_scheduler_service.py", "tests/security/test_scheduler_dedupe.py", "tests/unit/test_integrations_google.py", "tests/unit/test_integrations_gmail.py"],
+      "source": [
+        "src/jarvis/scheduler/",
+        "src/jarvis/integrations/"
+      ],
+      "tests": [
+        "tests/unit/test_scheduler_service.py",
+        "tests/security/test_scheduler_dedupe.py",
+        "tests/unit/test_integrations_google.py",
+        "tests/unit/test_integrations_gmail.py"
+      ],
       "note": "A durable scheduler exists with alarms, reminders, notifications, appointment, deadline and departure kinds, at-most-once delivery proved across a restart, and a morning briefing that names unavailable sources. Google Calendar, Tasks, Drive and Gmail plus weather and news exist as typed interfaces and are disabled by default. Outstanding: no Google account, OAuth grant, weather feed or news feed has ever been contacted, and departure reminders report unavailable because no travel-time provider exists."
     },
     "DEV-01": {
@@ -87,39 +159,76 @@
     },
     "DEV-SELF-01": {
       "status": "implemented",
-      "source": ["src/jarvis/selfdev/"],
-      "tests": ["tests/security/test_selfdev_isolation.py", "tests/security/test_isolation_backend.py"],
+      "source": [
+        "src/jarvis/selfdev/"
+      ],
+      "tests": [
+        "tests/security/test_selfdev_isolation.py",
+        "tests/security/test_isolation_backend.py"
+      ],
       "note": "Autonomous self-development engine: gap detection, provider adapters, response sanitisation, isolated worktree, sandboxed tests, reviewable bundle. It never activates or merges. A verified Linux namespace isolation backend now exists and proves filesystem, network, process, credential and resource isolation at run time; the default remains fail-closed and Windows stays blocked because a job object cannot isolate the filesystem or the network."
     },
     "CRE-01": {
       "status": "partial",
-      "source": ["src/jarvis/creative/"],
-      "tests": ["tests/unit/test_creative_studio.py", "tests/security/test_creative_refusals.py"],
+      "source": [
+        "src/jarvis/creative/"
+      ],
+      "tests": [
+        "tests/unit/test_creative_studio.py",
+        "tests/security/test_creative_refusals.py"
+      ],
       "note": "Creative studio exists and is fixture-tested: prompt engine, script and storyboard, consistency, camera and lighting settings, image, video, voice, music and sound-effect adapters, FFmpeg argv building, subtitles, thumbnails, artifact verification and copyright checks. Outstanding: no live generation provider is authorised, and no test produces a real encoded video."
     },
     "YT-01": {
       "status": "partial",
-      "source": ["src/jarvis/youtube/"],
-      "tests": ["tests/unit/test_youtube_workflow.py", "tests/security/test_youtube_publish_guard.py"],
+      "source": [
+        "src/jarvis/youtube/"
+      ],
+      "tests": [
+        "tests/unit/test_youtube_workflow.py",
+        "tests/security/test_youtube_publish_guard.py"
+      ],
       "note": "The ten-stage workflow runs to owner approval with durable state, quality verification and a single-use publish token; publishing is impossible without it. Outstanding: no upload transport and no authorised YouTube API credential, so no private upload and no analytics."
     },
     "OFF-01": {
       "status": "partial",
-      "source": ["src/jarvis/offline/", "src/jarvis/hardware/"],
-      "tests": ["tests/unit/test_offline_registry.py", "tests/unit/test_offline_ollama.py", "tests/unit/test_hardware_profiles.py"],
+      "source": [
+        "src/jarvis/offline/",
+        "src/jarvis/hardware/"
+      ],
+      "tests": [
+        "tests/unit/test_offline_registry.py",
+        "tests/unit/test_offline_ollama.py",
+        "tests/unit/test_hardware_profiles.py"
+      ],
       "note": "Hardware detection, Lite/Hybrid/Ultra profiles, an offline command registry with honest degradation and a loopback-only local model adapter exist and are tested. Outstanding: no local model runtime is present here, and the Windows audio enumeration path cannot run on this Linux host."
     },
     "MOB-01": {
       "status": "partial",
-      "source": ["src/jarvis/mobile/"],
-      "tests": ["tests/unit/test_mobile_pairing.py", "tests/security/test_mobile_isolation.py"],
+      "source": [
+        "src/jarvis/mobile/"
+      ],
+      "tests": [
+        "tests/unit/test_mobile_pairing.py",
+        "tests/security/test_mobile_isolation.py"
+      ],
       "note": "Pairing, short-lived credentials, revocation, remote task status and scoped approvals exist and are tested against an injected transport. Outstanding: no transport is exposed by the API, no device has been paired, and there is no packaging."
     },
     "EXT-01": {
       "status": "partial",
-      "source": ["src/jarvis/office/", "src/jarvis/markets/", "src/jarvis/agents/"],
-      "tests": ["tests/unit/test_office_documents.py", "tests/unit/test_markets_simulation.py", "tests/security/test_markets_no_live_orders.py", "tests/security/test_agents_approval.py"],
-      "note": "Office assistant, financial research and a paper-trading simulation exist, all read-only or simulated by default, and multi-agent orchestration runs through one central permission gateway. There is no live broker, no payment and no real-money path anywhere. Smart-home control is deliberately not implemented."
+      "source": [
+        "src/jarvis/office/",
+        "src/jarvis/markets/",
+        "src/jarvis/agents/"
+      ],
+      "tests": [
+        "tests/security/test_agents_approval.py",
+        "tests/security/test_agents_broker.py",
+        "tests/security/test_markets_no_live_orders.py",
+        "tests/unit/test_markets_simulation.py",
+        "tests/unit/test_office_documents.py"
+      ],
+      "note": "Office assistant, financial research and a clearly labelled paper-trading simulation exist, all read-only or simulated by default, and multi-agent orchestration runs through one central permission gateway. Agent requests are now connected to the typed tool broker: a proposal becomes a normal typed action, and a consequential one stops at proposed until the owner approves the exact action hash. There is no live broker, no payment and no real-money path. Smart-home control is deliberately not implemented."
     }
   }
 }

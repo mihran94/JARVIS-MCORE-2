@@ -132,6 +132,52 @@ The three backend failures are `test_doctor_writes_nothing`, `test_doctor_report
 and `test_doctor_no_write`. They fail **only** because this build machine runs Python 3.11 and the
 doctor requires 3.12; they are not source defects and they pass on the CI matrix (3.12 and 3.13).
 
+## Round 2 — integration and completion work
+
+### Memory is connected to the planner
+
+`MemoryService.preferences()` returns only the owner's **active, trusted** preference items, and
+the orchestrator passes them to the planner inside `PlanRequest`. The deterministic planner honours
+a `report_format` preference through a fixed allowlist (`.json`, `.md`, `.txt`), so a stored
+preference really changes the planned destination.
+
+What is deliberately excluded:
+
+* an untrusted or quarantined item — for example a preference ingested from a web page — can
+  never reach the planner;
+* a preference value outside the allowlist is ignored rather than trusted;
+* a memory failure never breaks planning;
+* the audit records **how many** preferences were consulted, never their content.
+
+Coverage: `tests/integration/test_memory_planner.py` (15 tests), including owner scoping.
+
+### Agent requests reach the typed tool broker
+
+`src/jarvis/agents/action_runner.py` turns an approved agent request into a normal typed action,
+so the policy gateway, the single-use approval service, the broker and the audit log all still
+apply. `GatewayRequest` now carries `typed_args`, and the gateway reports `executed: false` when
+the executor only queued work, so the audit trail cannot claim an effect that did not happen.
+
+A consequential agent action therefore stops at `proposed` and waits for the owner's exact
+approval of the broker action hash. An agent can never cause an effect on the strength of its own
+gateway approval.
+
+Coverage: `tests/security/test_agents_broker.py` (9 tests), plus the existing gateway suite.
+
+### Performance and bounded-growth tests
+
+`tests/integration/test_performance.py` asserts generous ceilings that only a real regression
+could cross, and prints the measured values:
+
+| Check | Measured on the build machine |
+|---|---|
+| 2000 policy evaluations | 0.011 s |
+| Audit verification, 120 → 600 entries | 0.003 s → 0.011 s (linear) |
+| Dispatch, before and after 60 more tasks | 120 ms → 107 ms (no growth) |
+| Memory retrieval over 60 items | 20.7 ms |
+| Full task round trip | 568 ms |
+| Emergency stop cancelling 25 tasks | 58 ms |
+
 ## CI status on the published commits
 
 | Job | Result |

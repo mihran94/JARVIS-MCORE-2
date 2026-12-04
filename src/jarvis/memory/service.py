@@ -111,6 +111,22 @@ class MemoryService:
         )
 
     # ------------------------------------------------------------------ reading
+    def preferences(self) -> dict[str, str]:
+        """Return the owner's active, trusted preferences as ``{key: value}``.
+
+        Only items the owner has accepted may influence planning. A quarantined or
+        untrusted item — for example one ingested from a document, a web page or a
+        provider reply — is excluded by construction, so a poisoned memory cannot
+        change a plan.
+        """
+        items = self.store.list_items(
+            category=MemoryCategory.PREFERENCE,
+            status=MemoryStatus.ACTIVE,
+            trust=TrustLevel.TRUSTED,
+            limit=200,
+        )
+        return {item.key: item.content for item in items if item.key}
+
     def retrieve(
         self,
         query: str,

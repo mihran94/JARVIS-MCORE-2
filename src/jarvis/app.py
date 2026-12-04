@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .agents import build_agent_stack
+from .agents.action_runner import build_action_runner
 from .approvals.service import ApprovalService
 from .audit.log import AuditLog
 from .config import PROFILE_MODES, Config
@@ -156,6 +157,9 @@ class App:
             grant=lambda: control.sessions.grant(),
         )
         router = ProviderRouter({'mock': MockProvider(registry)}, selected=provider)
+        # Memory is built before the orchestrator so the planner can consult the owner's
+        # active, trusted preferences.
+        memory = build_memory_service(db, audit=audit, owner_id=owner_id)
         orchestrator = Orchestrator(
             repos=repos,
             audit=audit,
@@ -168,6 +172,7 @@ class App:
             limits=cfg.build_limits(),
             profile=resolved_profile,
             grant=lambda: control.sessions.grant(),
+            memory=memory,
         )
         instance = cls(
             root=data_root,
@@ -199,13 +204,18 @@ class App:
             ),
             offline=build_offline_stack(),
             mobile=build_mobile_companion(db, orchestrator=orchestrator, audit=audit, owner_id=owner_id),
-            # No executor is wired: an agent request carries no typed arguments, so mapping
-            # it onto a broker action is not yet reviewed. Agent side effects are therefore
-            # recorded and refused rather than executed.
-            agents=build_agent_stack(db, owner_id=owner_id, executor=None, audit=audit),
+            # An agent request becomes a normal typed action, so the policy gateway, the
+            # approval service, the broker and the audit log all still apply. A consequential
+            # action waits for the owner's exact approval; nothing is bypassed.
+            agents=build_agent_stack(
+                db,
+                owner_id=owner_id,
+                executor=build_action_runner(orchestrator, audit=audit),
+                audit=audit,
+            ),
             office=build_office_assistant(data_root / 'office'),
             markets=build_paper_trading(db),
-            memory=build_memory_service(db, audit=audit, owner_id=owner_id),
+            memory=memory,
             scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
             # An empty registry: no MCP server is trusted until the owner enables one.
             mcp_registry=McpRegistry(),

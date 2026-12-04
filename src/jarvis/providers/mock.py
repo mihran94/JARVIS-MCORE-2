@@ -144,6 +144,24 @@ class MockProvider:
             usage={'input_tokens': 0, 'output_tokens': 0, 'cost': 0.0, 'model': 'rule-planner-1'},
         )
 
+    #: Suffixes the owner may choose with a ``report_format`` preference.
+    _REPORT_SUFFIXES = ('.json', '.md', '.txt')
+
+    @classmethod
+    def _report_suffix(cls, request: PlanRequest) -> str:
+        """Honour a stored ``report_format`` preference, and nothing else.
+
+        The value is matched against a fixed allowlist, so a preference can never
+        change the destination outside the approved workspace or inject a path.
+        """
+        raw = (request.preferences or {}).get('report_format', '')
+        candidate = raw.strip().lower()
+        if not candidate:
+            return '.json'
+        if not candidate.startswith('.'):
+            candidate = '.' + candidate
+        return candidate if candidate in cls._REPORT_SUFFIXES else '.json'
+
     @staticmethod
     def _detect(goal: str) -> set[str]:
         lowered = goal.lower()
@@ -164,11 +182,12 @@ class MockProvider:
 
         if intent == 'report':
             name = f'system-{action_id}'
+            suffix = self._report_suffix(request)
             return self._spec_action(
                 action_id,
                 'system.report',
-                typed_args={'name': name, 'suffix': '.json'},
-                target=str(request.workspace / f'{name}.json'),
+                typed_args={'name': name, 'suffix': suffix},
+                target=str(request.workspace / f'{name}{suffix}'),
             )
 
         if intent == 'create_file':

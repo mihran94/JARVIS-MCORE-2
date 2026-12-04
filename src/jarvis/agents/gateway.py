@@ -144,7 +144,23 @@ class PermissionGateway:
         if request.risk is RiskLevel.R0:
             if request.tool_id not in spec.allowed_scopes:
                 return self._decide(request, False, 'scope_not_granted')
-            return self._decide(request, True, 'read_only_within_scope')
+            # A read is delegated to the same executor, so it still goes through the policy
+            # gateway, the tool broker and the audit log. It never touches the side-effect
+            # budget, because a read is not a side effect.
+            read_result: dict[str, Any] = {}
+            read_executed = False
+            if self._executor is not None:
+                read_result = self._executor(request)
+                read_executed = (
+                    bool(read_result.get('executed', True)) if isinstance(read_result, dict) else True
+                )
+            return self._decide(
+                request,
+                True,
+                'read_only_within_scope',
+                executed=read_executed,
+                result=read_result,
+            )
 
         if spec.read_only:
             return self._decide(request, False, 'agent_is_read_only')
@@ -181,7 +197,10 @@ class PermissionGateway:
         executed = False
         if self._executor is not None:
             result = self._executor(request)
-            executed = True
+            # An executor may legitimately only *queue* work, for example because the
+            # broker still needs the owner's exact approval. It must be able to say so:
+            # claiming an effect that did not happen would be a lie in the audit trail.
+            executed = bool(result.get('executed', True)) if isinstance(result, dict) else True
         return self._decide(request, True, 'owner_approved', executed=executed, result=result)
 
     # ------------------------------------------------------------------- internals

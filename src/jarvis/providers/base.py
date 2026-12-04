@@ -44,6 +44,8 @@ class PlanRequest:
     limits: Limits
     #: Lets the planner name the exact destination path before approval is requested.
     allocate_action_id: Callable[[], str]
+    #: The owner's active, trusted preferences. Untrusted memory never reaches here.
+    preferences: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

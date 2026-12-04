@@ -47,14 +47,23 @@ to the owner's authorisation.
 the reason. The default adapter is still the deterministic simulator, so no input can reach the
 real desktop by accident. **No package was installed and nothing on the machine was changed.**
 
-### 4. Agent side effects are not wired to the tool broker
+### 4. An agent's gateway approval does not satisfy the broker approval
 
-The multi-agent permission gateway is complete and refuses an agent that tries to approve its
-own action or another agent's. Its executor is deliberately left unconnected: a gateway request
-carries no typed arguments, so mapping it onto a broker action is not yet reviewed.
+Agent requests are now connected to the typed tool broker (`src/jarvis/agents/action_runner.py`),
+so an agent proposal becomes a normal typed action and passes the same policy gateway, approval
+service, broker and audit log.
 
-*Impact:* an agent may propose and be approved, but no side effect is executed.
-*Next:* a reviewed adapter from `GatewayRequest` to a typed broker action.
+What is deliberate: the gateway's approval authorises the agent's *intent*, not the effect. The
+broker's action hash covers fields that do not exist until the action is created, so a
+consequential agent action lands as `proposed` and waits for the owner's exact approval in the
+normal task list. The runner reports `executed: false` with the task and action ids rather than
+claiming an effect that did not happen.
+
+*Impact:* an agent can propose a fully typed action, and the owner approves it once, in one place.
+An agent can never cause an effect without the owner's exact approval.
+*Next:* nothing is required for safety. A future convenience could let the owner approve the
+gateway intent and the broker action in a single UI gesture, which would still bind to the exact
+broker action hash.
 
 ### 5. The audit chain detects tampering, it does not prevent it
 
@@ -121,7 +130,9 @@ defects and they pass on the CI matrix.
 17. No Google account, OAuth grant, weather feed or news feed has ever been contacted, so the
     personal-assistant integrations have no live acceptance. Departure reminders report
     `unavailable` because no travel-time provider exists.
-18. The memory store is not yet read by the planner, so no conversation actually uses memory.
+18. Memory influences the planner only through **preferences**, and only through an
+    allowlisted value. Facts, episodes and documents are retrievable but are not yet injected
+    into a plan, because the deterministic planner has no way to use free text safely.
 17. No real image, video, voice or music generation provider.
 18. No smart-home control path (read-only and disabled by design).
 19. No mobile transport is exposed by the API, and no packaging.
