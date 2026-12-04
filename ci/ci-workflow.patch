@@ -1,0 +1,139 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index e961748..2c07f00 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -18,26 +18,35 @@ env:
+ 
+ jobs:
+   # ------------------------------------------------------------------ secrets
+-  # A dependency-free high-signal scan. GitHub's own secret scanning also runs on public
+-  # repositories; this job fails fast and does not need a third-party action.
++  # Scans the working tree AND every line ever added in the full history: a credential
++  # that was committed and later deleted is still exposed.
+   secrets:
+-    name: secret scan
++    name: secret scan (tree + history)
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v4
+-      - name: Fail on high-signal credential patterns
+-        run: |
+-          set -uo pipefail
+-          pattern='(sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+-          # tests/unit/test_redaction.py deliberately contains synthetic fixtures that prove
+-          # the redaction filter works. They are not credentials and are excluded here.
+-          # git grep exits 1 when nothing matches, so the exit status is tested rather than
+-          # allowed to abort the step under `set -e`.
+-          if git grep -nEI "$pattern" -- . ':!tests/unit/test_redaction.py' ':!docs/legacy'; then
+-            echo "::error::Credential-shaped string found outside the redaction fixtures."
+-            exit 1
+-          fi
+-          echo "No high-signal credential patterns outside the declared fixtures."
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          fetch-depth: 0
++      - name: Scan the working tree and the history
++        run: python scripts/secret_scan.py --root .
++
++  # ------------------------------------------------------------ supply chain
++  # The committed SBOM must match the lockfile, and the pinned dependency set must carry
++  # no denied licence and no known vulnerability.
++  supply-chain:
++    name: supply chain (SBOM, licences, vulnerabilities)
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
++        with:
++          python-version: '3.12'
++      - name: Install the pinned developer toolchain
++        run: python -m pip install --upgrade pip && python -m pip install --require-hashes -r requirements-dev.lock
++      - name: The committed SBOM must match the lockfile
++        run: python scripts/generate_sbom.py --check
++      - name: Licence policy and vulnerability audit
++        run: python scripts/dependency_audit.py --lock requirements.lock
+ 
+   # ------------------------------------------------------------------ backend
+   backend:
+@@ -49,19 +58,19 @@ jobs:
+         os: [ubuntu-latest, windows-latest]
+         python-version: ['3.12', '3.13']
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+ 
+-      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+         with:
+           python-version: ${{ matrix.python-version }}
+ 
+-      - name: Install pinned backend dependencies
++      - name: Install the hash-pinned dependency set
+         # One line, no continuations, so it runs identically in bash (Linux) and pwsh (Windows).
+-        run: python -m pip install --upgrade pip && python -m pip install psutil==7.2.2 fastapi==0.162.0 uvicorn==0.54.0 pydantic==2.14.2 websockets==17.4 pytest==9.2.0 pytest-asyncio==1.4.1.post1 httpx==0.28.1 ruff==0.17.4
++        run: python -m pip install --upgrade pip && python -m pip install --require-hashes -r requirements.lock
+ 
+       # The HUD must exist for tests/integration/test_api.py::test_hud_is_served to run
+       # instead of skip. A skip is not a pass, so the backend job builds it first.
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version: '22'
+ 
+@@ -85,9 +94,9 @@ jobs:
+     name: hud (typecheck, test, build)
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version: '22'
+ 
+@@ -108,9 +117,43 @@ jobs:
+         run: npm run build
+ 
+       - name: Upload the built HUD
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
+           name: hud-dist
+           path: apps/hud/dist
+           if-no-files-found: error
+           retention-days: 7
++
++  # ----------------------------------------------------------------------- e2e
++  # A real server, a real API and a real browser. The job fails if the browser cannot
++  # start: a skip is not a pass.
++  e2e:
++    name: e2e (real server + real browser)
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
++        with:
++          python-version: '3.12'
++
++      - name: Install the hash-pinned developer toolchain
++        run: python -m pip install --upgrade pip && python -m pip install --require-hashes -r requirements-dev.lock
++
++      - name: Install the browser
++        run: python -m playwright install --with-deps chromium
++
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version: '22'
++
++      - name: Build the HUD
++        working-directory: apps/hud
++        run: |
++          npm ci
++          npm run build
++
++      - name: Run the end-to-end suite
++        env:
++          JARVIS_E2E: '1'
++        run: python -m pytest -q tests/e2e

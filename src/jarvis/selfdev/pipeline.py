@@ -17,6 +17,7 @@ from ..core.errors import Refused
 from ..core.ids import new_id
 from ..core.redaction import redact
 from .gaps import Gap, detect_gaps, select_bounded_task
+from .isolation import IsolationBackend
 from .models import Budget, ChangeBundle, PromptBundle, ProviderResponse, SandboxResult
 from .prompts import build_prompt
 from .providers import SelfDevProvider, build_providers, provider_report
@@ -36,10 +37,13 @@ class SelfDevPipeline:
         project_root: Path,
         dev_root: Path,
         providers: dict[str, SelfDevProvider] | None = None,
+        isolation: IsolationBackend | None = None,
     ) -> None:
         self.project_root = Path(project_root).resolve()
         self.dev_root = Path(dev_root).resolve()
         self.providers = providers if providers is not None else build_providers()
+        #: ``None`` keeps the fail-closed default: no generated code is ever executed.
+        self.isolation = isolation
 
     # ------------------------------------------------------------------ discovery
     def gaps(self) -> list[Gap]:
@@ -172,6 +176,7 @@ class SelfDevPipeline:
                 workspace.workspace,
                 command=test_command,
                 timeout=budget.max_runtime_seconds,
+                isolation=self.isolation,
             )
             test_results.append(result)
             if not result.isolation_ok:
