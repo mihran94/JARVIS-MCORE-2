@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -113,3 +115,40 @@ def recompute_plan_hash(app: App, task_id: str) -> str:
 def force_task_status(app: App, task_id: str, status: str) -> None:
     with app.db.tx() as cur:
         cur.execute('UPDATE tasks SET status = ? WHERE task_id = ?', (status, task_id))
+
+
+def run_python(code: str, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Run a snippet in a fresh interpreter of the same Python.
+
+    A child interpreter is not always startable: a hosted Windows runner can refuse to
+    create the process, and the reason is not obvious. Every attempt is recorded, so a
+    failure names exactly what was tried and what each attempt said, and a runner that
+    needs a different route to the same interpreter still gets one.
+
+    The test that uses this helper is about what the *child* imports, not about how the
+    child was started, so a working route proves the same thing.
+    """
+    attempts: list[str] = []
+    interpreters: list[str] = [sys.executable]
+    on_path = shutil.which('python')
+    if on_path and os.path.normcase(on_path) != os.path.normcase(sys.executable):
+        interpreters.append(on_path)
+    minimal = {
+        name: os.environ[name]
+        for name in ('PATH', 'SYSTEMROOT', 'WINDIR', 'SystemDrive', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP')
+        if name in os.environ
+    }
+    for interpreter in interpreters:
+        for label, environment in (('inherited', None), ('minimal', minimal)):
+            try:
+                return subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
+                    [interpreter, '-c', code],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    cwd=cwd,
+                    env=environment,
+                )
+            except OSError as exc:
+                attempts.append(f'{interpreter} ({label}): {type(exc).__name__}: {exc}')
+    raise AssertionError('no interpreter could be started: ' + ' | '.join(attempts))

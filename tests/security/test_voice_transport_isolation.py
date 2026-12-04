@@ -7,7 +7,6 @@ and a live session needs both a credential and the explicit authorisation flag.
 from __future__ import annotations
 
 import socket
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -21,6 +20,7 @@ from jarvis.voice.base import make_session_spec
 from jarvis.voice.capability import capability_report
 from jarvis.voice.credentials import CREDENTIAL_ENV_VARS, InMemoryCredentialStore
 from jarvis.voice.transports import GeminiLiveConfig, GeminiLiveTransport
+from support import run_python
 
 SRC_DIR = str(Path(jarvis.__file__).resolve().parents[1])
 SECRET = 'super-secret-credential-value'
@@ -114,20 +114,15 @@ def test_a_transport_without_a_credential_opens_no_socket(monkeypatch):
 def test_the_transport_package_loads_no_network_client_when_it_is_imported():
     # The socket module itself may be in sys.modules: the standard library pulls it
     # in. What must not be loaded is a network client.
-    # The package is put on the path from inside the child. Handing the child a
-    # rebuilt environment block is what breaks process creation on Windows, where the
-    # inherited block carries hidden per-drive entries that a rebuilt one must not.
+    # The child inherits the environment and puts the package on its own path. A
+    # hosted Windows runner can refuse to create the process at all, so the helper
+    # records every attempt and the failure names what was tried.
     code = (
         f'import sys; sys.path.insert(0, {SRC_DIR!r});'
         'import jarvis.voice.transports, jarvis.voice.microphone;'
         "print('websockets' in sys.modules, 'httpx' in sys.modules)"
     )
-    result = subprocess.run(
-        [sys.executable, '-c', code],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = run_python(code)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'False False'
 

@@ -6,8 +6,6 @@ write to the owner's disk and must stop capturing the moment the microphone is m
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +15,7 @@ from jarvis.core.errors import Refused
 from jarvis.voice.devices import AudioDeviceManager, CaptureGate, CountingCapture, FixtureAudioBackend
 from jarvis.voice.models import AudioDevice, AudioDeviceKind, AudioFrame
 from jarvis.voice.service import VoiceService
+from support import run_python
 
 SRC_DIR = str(Path(jarvis.__file__).resolve().parents[1])
 
@@ -37,20 +36,15 @@ def backend():
 
 
 def test_importing_the_voice_package_does_not_import_the_task_layer():
-    # The package is put on the path from inside the child. Handing the child a
-    # rebuilt environment block is what breaks process creation on Windows, where the
-    # inherited block carries hidden per-drive entries that a rebuilt one must not.
+    # The child inherits the environment and puts the package on its own path. A
+    # hosted Windows runner can refuse to create the process at all, so the helper
+    # records every attempt and the failure names what was tried.
     code = (
         f'import sys; sys.path.insert(0, {SRC_DIR!r});'
         'import jarvis.voice;'
         "print('jarvis.tasks' in sys.modules, 'jarvis.tools' in sys.modules, 'jarvis.policy' in sys.modules)"
     )
-    result = subprocess.run(
-        [sys.executable, '-c', code],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = run_python(code)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'False False False'
 
