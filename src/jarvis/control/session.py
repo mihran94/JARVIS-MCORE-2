@@ -24,7 +24,10 @@ from .models import (
     parse_scope_token,
 )
 
-#: Tool ids the control engine owns. A grant only ever covers these.
+#: Tool ids the control engine owns that a control session may cover.
+#:
+#: The R2 tools in ``CONTROL_R2_TOOL_IDS`` are deliberately absent: a session
+#: narrows risk, it never grants it.
 CONTROL_TOOL_IDS: frozenset[str] = frozenset(
     {
         'control.click',
@@ -45,6 +48,19 @@ CONTROL_TOOL_IDS: frozenset[str] = frozenset(
         'control.browser_scroll',
         'control.browser_read',
         'control.browser_submit',
+    }
+)
+
+#: Control tools whose approval requirement is never satisfied by a session.
+#:
+#: Both are consequential. One runs an allow-listed command on the owner's machine,
+#: the other brings untrusted external content into the owner's workspace. The policy
+#: engine only consults a grant for R1 actions, and this set is checked as well, so
+#: neither tool can be reached through a session scope.
+CONTROL_R2_TOOL_IDS: frozenset[str] = frozenset(
+    {
+        'control.command_run',
+        'control.browser_download',
     }
 )
 
@@ -266,6 +282,37 @@ class ControlSessionManager:
             raise Refused('No active control session')
         self._session = session.model_copy(update={'actions_used': session.actions_used + 1, 'last_action': action.kind.value})
 
+    def check_budget(self) -> GrantDecision:
+        """Whether the session may still be used for one more action.
+
+        The control tools that are not desktop actions check this before they act,
+        so an exhausted budget refuses the request instead of applying the effect
+        and reporting a failure afterwards.
+        """
+        session = self.current()
+        if session is None:
+            return GrantDecision(granted=False, reason='no_active_control_session')
+        if session.state != 'active':
+            return GrantDecision(granted=False, reason=f'session_{session.state}')
+        if session.expires_at <= time.time():
+            return GrantDecision(granted=False, reason='session_expired')
+        if session.actions_used >= session.max_actions:
+            return GrantDecision(granted=False, reason='session_action_budget_exhausted')
+        return GrantDecision(granted=True, reason='within_session_budget')
+
+    def consume_budget(self, kind: str) -> None:
+        """Count one action against the session's budget.
+
+        Used by the control tools that are not desktop actions, so a session cannot
+        be used to run an unbounded number of commands or downloads.
+        """
+        session = self.current()
+        if session is None:
+            raise Refused('No active control session')
+        self._session = session.model_copy(
+            update={'actions_used': session.actions_used + 1, 'last_action': kind}
+        )
+
     def note_error(self, reason: str) -> None:
         session = self._session
         if session is not None:
@@ -293,6 +340,10 @@ class _SessionGrant:
         self._manager = manager
 
     def covers(self, *, tool_id: str, target: str | None, effects: tuple[str, ...]) -> bool:
+        if tool_id in CONTROL_R2_TOOL_IDS:
+            # An R2 consequence is never satisfied by a session grant, whatever the
+            # session covers.
+            return False
         if tool_id not in CONTROL_TOOL_IDS:
             return False
         session = self._manager.current()

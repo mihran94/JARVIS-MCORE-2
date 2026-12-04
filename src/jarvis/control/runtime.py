@@ -23,6 +23,9 @@ from ..core.errors import Refused
 from ..core.ids import new_id
 from .adapters.base import DesktopAdapter
 from .adapters.simulator import SimulatorAdapter
+from .commands import CommandBroker
+from .downloads import DownloadBroker
+from .exercises import EVIDENCE_LIVE_APPLICATION, ExerciseLedger, bind_ledger
 from .models import ActionOutcome, ControlAction, ControlTarget, Observation
 from .session import ControlSessionManager
 
@@ -36,12 +39,28 @@ class ControlRuntime:
         sessions: ControlSessionManager | None = None,
         adapters: dict[str, DesktopAdapter] | None = None,
         default_adapter: str = 'simulator',
+        storage: Path | None = None,
+        command_runner: Any = None,
+        download_transport: Any = None,
+        exercise_ledger: ExerciseLedger | None = None,
     ) -> None:
         self.sessions = sessions or ControlSessionManager()
         self._adapters: dict[str, DesktopAdapter] = dict(adapters or {})
         self.default_adapter_id = default_adapter
         if default_adapter not in self._adapters:
             self._adapters[default_adapter] = SimulatorAdapter()
+        self.storage = Path(storage) if storage else None
+        # The ledger is what makes the compatibility matrix honest: an application
+        # is only 'supported' when an adapter was really exercised against it.
+        self.exercises = exercise_ledger or ExerciseLedger(
+            self.storage / 'exercises.json' if self.storage else None
+        )
+        bind_ledger(self.exercises)
+        # The command runner is disabled and the download transport is disabled by
+        # default, so nothing is executed and no socket is opened unless the owner
+        # wires an authorised one in.
+        self.commands = CommandBroker(runner=command_runner)
+        self.downloads = DownloadBroker(transport=download_transport)
 
     def register(self, adapter: DesktopAdapter) -> None:
         self._adapters[adapter.adapter_id] = adapter
@@ -74,18 +93,26 @@ class ControlRuntime:
         ControlService(self).release_all(adapter_id=adapter_id)
 
     def capability_report(self) -> dict[str, Any]:
-        report: dict[str, Any] = {'default_adapter': self.default_adapter_id, 'adapters': {}}
-        for key, adapter in sorted(self._adapters.items()):
-            status = adapter.capability_status()
-            report['adapters'][key] = {
-                'available': status.available,
-                'detail': status.detail,
-                'features': status.features,
-            }
-        session = self.sessions.current()
-        report['session'] = session.model_dump(mode='json') if session else None
-        report['controller_on'] = bool(session and session.state == 'active')
-        return report
+        """The honest report for the whole control engine."""
+        from .compatibility import capability_report
+
+        return capability_report(self)
+
+    def record_exercise(self, action: ControlAction, adapter: DesktopAdapter) -> None:
+        """Record that an adapter was really exercised against an application.
+
+        The kind of exercise decides how much it proves: the simulator proves the
+        plumbing, an isolated browser proves the DOM adapter, and only a run against
+        the owner's own installed application may make it 'supported'.
+        """
+        kind = getattr(adapter, 'evidence_kind', EVIDENCE_LIVE_APPLICATION)
+        self.exercises.record(
+            app_id=action.target.app_id,
+            adapter_id=adapter.adapter_id,
+            kind=kind,
+            action=action.kind.value,
+            detail=f'{adapter.adapter_id} performed {action.kind.value} against {action.target.app_id}',
+        )
 
 
 class ControlService:
@@ -142,6 +169,7 @@ class ControlService:
         if outcome.ok:
             self.runtime.sessions.consume_action(action)
             self.runtime.sessions.note_success(action)
+            self.runtime.record_exercise(action, adapter)
         else:
             self.runtime.sessions.note_error(outcome.error_code or 'action_failed')
             if outcome.error_code == 'owner_intervened':
@@ -179,7 +207,7 @@ def build_default_runtime(*, storage: Path | None = None) -> ControlRuntime:
     HUD's approval chips. It is a simulation only: it proves the plumbing, and it is
     never a substitute for an owner-observed run against the real application.
     """
-    runtime = ControlRuntime()
+    runtime = ControlRuntime(storage=storage)
     simulator = SimulatorAdapter()
     simulator.add_window(
         app_id='notepad',
@@ -194,9 +222,18 @@ def build_default_runtime(*, storage: Path | None = None) -> ControlRuntime:
     except Exception:
         pass
     try:
-        from .adapters.browser import BrowserAdapter
+        from .adapters.browser import BROWSER_ENGINE_SPECS, BrowserAdapter
 
-        runtime.register(BrowserAdapter())
+        # One adapter per supported engine. Each engine probes its own
+        # availability and refuses to launch when it is not installed, so a missing
+        # browser is reported instead of silently substituted.
+        runtime.register(BrowserAdapter(engine='chromium'))
+        for spec in BROWSER_ENGINE_SPECS:
+            if spec.engine == 'chromium':
+                continue
+            runtime.register(
+                BrowserAdapter(engine=spec.engine, adapter_id=f'browser.{spec.engine}')
+            )
     except Exception:
         pass
     try:

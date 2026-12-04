@@ -149,6 +149,22 @@ class ControlAction(BaseModel):
         return CATEGORY_BY_KIND[self.kind]
 
 
+def origin_of(url: str | None) -> str | None:
+    """The origin an URL belongs to, or ``None`` when it has none.
+
+    The origin is what a control session approves, so it is derived the same way
+    everywhere: scheme plus authority, never the path, never the query.
+    """
+    if not url:
+        return None
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme and parts.netloc:
+        return f'{parts.scheme}://{parts.netloc}'
+    return None
+
+
 def scope_token(app_id: str, origin: str | None = None) -> str:
     """Encode the scope an action touches, so the policy layer can check it.
 

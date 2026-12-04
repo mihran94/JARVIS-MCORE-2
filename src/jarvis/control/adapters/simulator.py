@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
+from ...control.exercises import EVIDENCE_SIMULATED
 from ...control.inventory import AppInfo, CapabilityStatus
 from ...control.models import (
     ActionOutcome,
@@ -48,6 +49,9 @@ class SimWindow:
 @dataclass
 class SimulatorAdapter:
     """In-process fake desktop used by tests and CI."""
+
+    #: A simulated exercise proves the plumbing, never the application it imitates.
+    evidence_kind = EVIDENCE_SIMULATED
 
     adapter_id: str = 'simulator'
     windows: list[SimWindow] = field(default_factory=list)

@@ -16,6 +16,7 @@ import os
 import time
 from pathlib import Path
 
+from ...control.exercises import EVIDENCE_LIVE_APPLICATION
 from ...control.inventory import CapabilityStatus
 from ...control.models import Geometry, Observation
 from ...core.ids import new_id
@@ -23,6 +24,9 @@ from ...core.ids import new_id
 
 class ScreenAdapter:
     """Captures a region of the desktop for the control engine's own verification."""
+
+    #: A capture is taken from the owner's own desktop, so it is live evidence.
+    evidence_kind = EVIDENCE_LIVE_APPLICATION
 
     adapter_id = 'screen'
 

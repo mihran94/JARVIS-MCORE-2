@@ -18,6 +18,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .exercises import CapabilityEvidence, ExerciseLedger, active_ledger
+
 CAPABILITY_SUPPORTED = 'supported'
 CAPABILITY_LIMITED = 'limited'
 CAPABILITY_BLOCKED = 'blocked'
@@ -63,9 +65,14 @@ CREDENTIAL_WINDOW_PATTERN = re.compile(
 #: ``notepad``, which would both advertise an application under another application's
 #: identity and silently drop the real one from the inventory.
 _KNOWN: tuple[tuple[str, tuple[str, ...], str], ...] = (
-    ('chrome', ('chrome',), 'DOM adapter via Playwright; own profile only'),
-    ('edge', ('msedge',), 'DOM adapter via Playwright; own profile only'),
-    ('firefox', ('firefox',), 'DOM adapter via Playwright; own profile only'),
+    ('chrome', ('chrome',), 'DOM adapter via Playwright; the installed Chrome, own profile only'),
+    ('edge', ('msedge',), 'DOM adapter via Playwright; the installed Edge, own profile only'),
+    (
+        'firefox',
+        ('firefox',),
+        "the installed Firefox is not driven; Playwright drives its own Firefox build",
+    ),
+    ('chromium', ('chromium',), "Playwright's own Chromium build; never the owner's Chrome"),
     ('vscode', ('code',), 'UIA and command-palette adapter'),
     ('antigravity', ('antigravity',), 'UIA adapter'),
     ('notepad', ('notepad',), 'UIA text control; safe test application'),
@@ -127,6 +134,7 @@ _ADAPTER_APPS: frozenset[str] = frozenset(
         'chrome',
         'edge',
         'firefox',
+        'chromium',
         'vscode',
         'antigravity',
         'notepad',
@@ -153,6 +161,9 @@ class AppInfo(BaseModel):
     adapter_available: bool = False
     note: str = ''
     source: str = 'unknown'
+    #: The fact that produced the capability status. A status is never a bare
+    #: assertion: it always names where it came from.
+    evidence: CapabilityEvidence | None = None
 
 
 class CapabilityStatus(BaseModel):
@@ -264,8 +275,9 @@ def canonical_app_id(process_name: str | None = None, window_title: str | None =
 #: tab in the isolated Playwright context and the owner's own browser window are
 #: approved under one name.
 PLAYWRIGHT_ENGINE_IDS: dict[str, str] = {
-    'chromium': 'chrome',
+    'chromium': 'chromium',
     'chrome': 'chrome',
+    'msedge': 'edge',
     'firefox': 'firefox',
     'webkit': 'webkit',
 }
@@ -276,8 +288,30 @@ def canonical_browser_id(engine: str) -> str:
     return PLAYWRIGHT_ENGINE_IDS.get(engine.strip().lower(), slugify(engine))
 
 
-def classify(app_id: str, display_name: str, process_name: str | None, window_title: str | None = None) -> tuple[str, str]:
-    """Return ``(capability_status, note)`` for an application.
+def classify(
+    app_id: str,
+    display_name: str,
+    process_name: str | None,
+    window_title: str | None = None,
+    *,
+    ledger: ExerciseLedger | None = None,
+) -> tuple[str, str]:
+    """Return ``(capability_status, note)`` for an application."""
+    status, note, _evidence = classify_detailed(
+        app_id, display_name, process_name, window_title, ledger=ledger
+    )
+    return status, note
+
+
+def classify_detailed(
+    app_id: str,
+    display_name: str,
+    process_name: str | None,
+    window_title: str | None = None,
+    *,
+    ledger: ExerciseLedger | None = None,
+) -> tuple[str, str, CapabilityEvidence]:
+    """Return ``(capability_status, note, evidence)`` for an application.
 
     The status is never inferred from the application merely being recognised:
 
@@ -286,17 +320,45 @@ def classify(app_id: str, display_name: str, process_name: str | None, window_ti
       rather than published as an ordinary application.
     * ``limited``    - the adapter is deliberately restricted, whatever the exercise
       state: the restriction is a property of the adapter, not of the run.
-    * ``supported``  - a reviewed adapter exists *and* was exercised against this
-      application on this machine.
+    * ``supported``  - a reviewed adapter exists *and* was really exercised against
+      this application on this machine. Only a live exercise counts: a simulated one
+      proves the plumbing, never the application.
     * ``not_tested`` - present but never exercised, therefore never claimed as
       working. The note names the adapter that exists for it.
+
+    The third value is the evidence that produced the status, so a status is never a
+    bare assertion.
     """
     if process_name and _process_stem(process_name) in BLOCKED_PROCESS_NAMES:
-        return CAPABILITY_BLOCKED, 'operating-system or credential surface; never driven'
+        return (
+            CAPABILITY_BLOCKED,
+            'operating-system or credential surface; never driven',
+            CapabilityEvidence(
+                kind='blocked_surface',
+                source='blocked_process_list',
+                detail='the executable is on the blocked-process list',
+            ),
+        )
     if window_title and CREDENTIAL_WINDOW_PATTERN.search(window_title):
-        return CAPABILITY_BLOCKED, 'credential surface; typed input is refused'
+        return (
+            CAPABILITY_BLOCKED,
+            'credential surface; typed input is refused',
+            CapabilityEvidence(
+                kind='blocked_surface',
+                source='window_title',
+                detail='the window title matches the credential-surface pattern',
+            ),
+        )
     if display_name and CREDENTIAL_WINDOW_PATTERN.search(display_name):
-        return CAPABILITY_BLOCKED, 'credential surface; typed input is refused'
+        return (
+            CAPABILITY_BLOCKED,
+            'credential surface; typed input is refused',
+            CapabilityEvidence(
+                kind='blocked_surface',
+                source='display_name',
+                detail='the display name matches the credential-surface pattern',
+            ),
+        )
 
     known_id, note = _known_by_executable(process_name)
     if known_id is None:
@@ -304,17 +366,66 @@ def classify(app_id: str, display_name: str, process_name: str | None, window_ti
 
     if known_id is None:
         if not app_id:
-            return CAPABILITY_NOT_TESTED, 'unrecognised application; not exercised'
-        return CAPABILITY_NOT_TESTED, 'present but never exercised, therefore not claimed as working'
+            return (
+                CAPABILITY_NOT_TESTED,
+                'unrecognised application; not exercised',
+                CapabilityEvidence(
+                    kind='not_exercised',
+                    source='inventory',
+                    detail='the application was not recognised',
+                ),
+            )
+        return (
+            CAPABILITY_NOT_TESTED,
+            'present but never exercised, therefore not claimed as working',
+            CapabilityEvidence(
+                kind='not_exercised',
+                source='inventory',
+                detail='no reviewed adapter was exercised against it',
+            ),
+        )
 
     if known_id in _ALWAYS_LIMITED:
-        return CAPABILITY_LIMITED, f'{note}; not exercised on this machine'
-    if known_id in EXERCISED_APPS:
-        return CAPABILITY_SUPPORTED, f'{note}; exercised on this machine'
-    return CAPABILITY_NOT_TESTED, f'{note}; not exercised on this machine'
+        return (
+            CAPABILITY_LIMITED,
+            f'{note}; not exercised on this machine',
+            CapabilityEvidence(
+                kind='adapter_restricted',
+                source='known_table',
+                detail='the adapter for this application is deliberately restricted',
+            ),
+        )
+
+    proven = set(EXERCISED_APPS)
+    if ledger is not None:
+        proven |= set(ledger.proven_app_ids())
+    evidence = ledger.evidence_for(known_id) if ledger is not None else None
+    if known_id in proven:
+        if evidence is None:
+            evidence = CapabilityEvidence(
+                kind='live_exercise',
+                source='known_table',
+                detail='an owner-observed run against this application was recorded',
+            )
+        return CAPABILITY_SUPPORTED, f'{note}; exercised on this machine', evidence
+    if evidence is not None:
+        return (
+            CAPABILITY_NOT_TESTED,
+            f'{note}; only a {evidence.kind} exercise, so it is not claimed as working',
+            evidence,
+        )
+    return (
+        CAPABILITY_NOT_TESTED,
+        f'{note}; not exercised on this machine',
+        CapabilityEvidence(
+            kind='not_exercised',
+            source='known_table',
+            detail='the adapter exists but was never exercised against this application',
+        ),
+    )
 
 
-def _windows_installed_apps() -> list[AppInfo]:
+def _windows_installed_apps(ledger: ExerciseLedger | None = None) -> list[AppInfo]:
     """Read installed programs from the registry. Read-only; never touches the old project."""
     if os.name != 'nt':
         return []
@@ -360,7 +471,9 @@ def _windows_installed_apps() -> list[AppInfo]:
                         # unique per application and matches the id the live adapter
                         # resolves from the same program's process name.
                         app_id = _inventory_app_id(display, process)
-                        status, note = classify(app_id, display, process)
+                        status, note, evidence = classify_detailed(
+                            app_id, display, process, ledger=ledger
+                        )
                         found.setdefault(
                             app_id,
                             AppInfo(
@@ -374,6 +487,7 @@ def _windows_installed_apps() -> list[AppInfo]:
                                 adapter_available=app_id in _ADAPTER_APPS,
                                 note=note,
                                 source='registry',
+                                evidence=evidence,
                             ),
                         )
                 except OSError:
@@ -383,7 +497,7 @@ def _windows_installed_apps() -> list[AppInfo]:
     return list(found.values())
 
 
-def _well_known_apps() -> list[AppInfo]:
+def _well_known_apps(ledger: ExerciseLedger | None = None) -> list[AppInfo]:
     """Applications the control engine can drive, checked against the filesystem."""
     candidates: list[tuple[str, str, tuple[str, ...]]] = [
         ('chrome', 'Google Chrome', (
@@ -410,7 +524,9 @@ def _well_known_apps() -> list[AppInfo]:
     apps: list[AppInfo] = []
     for app_id, name, paths in candidates:
         exe = next((p for p in paths if os.path.isfile(p)), None)
-        status, note = classify(app_id, name, os.path.basename(exe) if exe else None)
+        status, note, evidence = classify_detailed(
+            app_id, name, os.path.basename(exe) if exe else None, ledger=ledger
+        )
         apps.append(
             AppInfo(
                 app_id=app_id,
@@ -421,18 +537,30 @@ def _well_known_apps() -> list[AppInfo]:
                 adapter_available=app_id in _ADAPTER_APPS,
                 note=note if exe else 'not installed on this machine',
                 source='filesystem',
+                evidence=evidence,
             )
         )
     return apps
 
 
-def build_inventory(*, include_registry: bool = True) -> list[AppInfo]:
-    """Installed application inventory with a capability status for each."""
+def build_inventory(
+    *,
+    include_registry: bool = True,
+    ledger: ExerciseLedger | None = None,
+) -> list[AppInfo]:
+    """Installed application inventory with a capability status for each.
+
+    The ledger is the evidence of what was really exercised. When it is not given,
+    the ledger bound to this process is used, so the inventory published by the API
+    reflects the exercises the running engine actually performed.
+    """
+    if ledger is None:
+        ledger = active_ledger()
     apps: dict[str, AppInfo] = {}
-    for app in _well_known_apps():
+    for app in _well_known_apps(ledger):
         apps[app.app_id] = app
     if include_registry:
-        for app in _windows_installed_apps():
+        for app in _windows_installed_apps(ledger):
             apps.setdefault(app.app_id, app)
     return sorted(apps.values(), key=lambda item: (not item.installed, item.name.lower()))
 

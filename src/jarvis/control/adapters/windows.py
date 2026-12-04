@@ -18,6 +18,7 @@ import os
 import time
 from typing import Any
 
+from ...control.exercises import EVIDENCE_LIVE_APPLICATION
 from ...control.inventory import AppInfo, CapabilityStatus, canonical_app_id, classify
 from ...control.models import (
     ActionOutcome,
@@ -77,6 +78,10 @@ def _imports_ok(*module_names: str) -> bool:
 
 class WindowsAdapter:
     """UI Automation and input for the owner's own desktop."""
+
+    #: This adapter drives the owner's own installed application, so an exercise
+    #: against it is live evidence.
+    evidence_kind = EVIDENCE_LIVE_APPLICATION
 
     adapter_id = 'windows'
 
