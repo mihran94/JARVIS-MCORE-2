@@ -174,6 +174,46 @@ def test_the_sandbox_scrubs_credentials(monkeypatch, tmp_path: Path):
     assert 'PATH' in env
 
 
+
+def test_extra_environment_cannot_restore_secrets(monkeypatch):
+    from jarvis.selfdev.sandbox import _scrubbed_env
+
+    monkeypatch.setenv('OPENAI_API_KEY', 'secret-value')
+    env = _scrubbed_env({'OPENAI_API_KEY': 'secret-value', 'UNAPPROVED': 'value'})
+    assert 'OPENAI_API_KEY' not in env
+    assert 'UNAPPROVED' not in env
+
+
+def test_allowlisted_command_requires_a_token_boundary():
+    from jarvis.selfdev.sandbox import command_allowed
+
+    assert command_allowed('python -m pytest -q')
+    assert not command_allowed('python -m pytest_other')
+    assert not command_allowed('npm run testing')
+
+
+def test_generated_tests_are_refused_without_os_isolation(monkeypatch, tmp_path: Path):
+    import subprocess
+
+    from jarvis.selfdev.sandbox import run_in_sandbox
+
+    source = _git_repo(tmp_path / 'source')
+    workspace = create_workspace(source, dev_root=tmp_path / 'dev', task_id='sdt_noexec')
+
+    def unexpected_execution(*args, **kwargs):
+        pytest.fail('untrusted tests must never start on the host')
+
+    monkeypatch.setattr(subprocess, 'run', unexpected_execution)
+    monkeypatch.setattr(subprocess, 'Popen', unexpected_execution)
+    result = run_in_sandbox(workspace.workspace, command='python -m pytest -q')
+    assert result.exit_code != 0
+    assert result.isolation_ok is False
+    assert result.isolation['execution_started'] is False
+    assert result.isolation['network_blocked'] is False
+    assert result.isolation['filesystem_isolated'] is False
+    assert 'execution refused' in result.stderr
+
+
 # ----------------------------------------------------------------- workspace
 def _git_repo(root: Path) -> Path:
     """A tiny real Git repository, so worktree creation has a commit to branch from."""
