@@ -28,7 +28,7 @@ jobs:
       - name: Fail on high-signal credential patterns
         run: |
           set -uo pipefail
-          pattern='(sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+          pattern='(sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
           # tests/unit/test_redaction.py deliberately contains synthetic fixtures that prove
           # the redaction filter works. They are not credentials and are excluded here.
           # git grep exits 1 when nothing matches, so the exit status is tested rather than
