@@ -550,10 +550,12 @@ class WindowsAppContainerIsolation:
         hidden = evidence.get('hidden') or {}
         host_hidden = bool(hidden) and all(value is False for value in hidden.values())
         parent_entries = evidence.get('parent_entries')
-        host_repo_name = str((config.get('probe') or {}).get('config', {}).get('host_repo_name', ''))
+        worktree_name = Path(str(config.get('cwd', ''))).name
         if isinstance(parent_entries, list):
-            # The parent was listed: the host repository must not be in that listing.
-            parent_ok = not any(host_repo_name and host_repo_name in str(entry) for entry in parent_entries)
+            # The parent may be listed, but the only acceptable entry is the worktree
+            # itself. Matching one expected host name would fail open whenever that name
+            # is unknown or differs, so the rule is an allowlist, not a denylist.
+            parent_ok = bool(worktree_name) and {str(entry) for entry in parent_entries} <= {worktree_name}
         else:
             # The parent could not be listed at all, which is the expected outcome.
             parent_ok = str(parent_entries).startswith('denied')
