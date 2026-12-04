@@ -13,16 +13,16 @@ time-limited session and is verified against a fresh observation of the target.
 See `docs/ADR/ADR-0006-universal-computer-control-engine.md`.
 
 **DEV-SELF-01 Autonomous Self-Development:** JARVIS can find a missing capability, ask an
-authorised AI provider for code, apply it in an isolated Git worktree, run the tests under
-a sandbox, and prepare a reviewable change bundle. It never activates, merges or deploys
-anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
+authorised AI provider for code, apply it in an isolated Git worktree and prepare a
+reviewable change bundle. Generated-code tests are blocked until a verified OS isolation
+backend exists. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
 
 **Not in this release:** no live AI provider, no microphone, no Windows UI Automation
 acceptance, no memory, no MCP, no scheduler. The `mock` provider label means exactly that —
 a deterministic rule-based planner, no inference. The single system report uses real local
 measurements.
 
-No installer, no EXE, no automatic installation, no repository.
+No installer, no EXE, no automatic installation.
 
 ## Requirements
 
@@ -166,8 +166,7 @@ npm run build
 npm run test
 ```
 
-344 backend tests: 117 unit, 71 integration, 156 security. Zero failures, zero skips.
-Plus 25 HUD tests: 18 pure-derivation and 7 component.
+Prior recorded baseline: 344 backend tests (117 unit, 71 integration, 156 security), zero failures or skips; plus 25 HUD tests. Check latest branch CI for the new regression coverage.
 
 ## Documentation
 
@@ -195,7 +194,7 @@ Plus 25 HUD tests: 18 pure-derivation and 7 component.
   acceptance run is outstanding, as is one authorised real browser submission.
 - `WIN-01` is partial: app launch and semantic UI Automation acceptance are Phase 3.
 - Approval is per-action only; narrowly scoped session permission for R1 is not implemented.
-- The self-development sandbox does not enforce OS-level network isolation.
+- The self-development sandbox does not provide verified OS-level isolation; it refuses to launch generated tests until a reviewed backend exists. Trusted developer and CI tests are unaffected.
 - No backup, restore or retention workflow yet.
 - No Python lockfile; versions are pinned in `pyproject.toml` extras. The HUD has a real
   lockfile.
