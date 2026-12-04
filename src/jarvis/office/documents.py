@@ -84,6 +84,16 @@ def _headings(text: str, suffix: str) -> tuple[str, ...]:
     return tuple(headings[:32])
 
 
+def _normalise_newlines(text: str) -> str:
+    """Return the text with CRLF and CR reduced to LF.
+
+    A file written on Windows carries ``\r\n``. Without this, an extracted sentence keeps a
+    stray carriage return, which makes the summary differ from the source text on Windows
+    and not on Linux. Reading is read-only; only the in-memory copy is normalised.
+    """
+    return text.replace('\r\n', '\n').replace('\r', '\n')
+
+
 def read_document(path: Path | str, *, root: Path | str) -> DocumentSummary:
     """Read one document and describe it.
 
@@ -100,7 +110,7 @@ def read_document(path: Path | str, *, root: Path | str) -> DocumentSummary:
         raise Refused(f'the document is larger than {MAX_FILE_BYTES} bytes')
 
     data = resolved.read_bytes()
-    text = data.decode('utf-8', 'replace')
+    text = _normalise_newlines(data.decode('utf-8', 'replace'))
     words = _WORD.findall(text)
     return DocumentSummary(
         path=str(resolved),
@@ -156,7 +166,7 @@ def summarize_document(
     """
     resolved = _checked_path(path, root)
     summary = read_document(resolved, root=root)
-    text = resolved.read_bytes().decode('utf-8', 'replace')
+    text = _normalise_newlines(resolved.read_bytes().decode('utf-8', 'replace'))
     sentences = extractive_summary(text, max_sentences=max_sentences)
     return {
         'document': summary.model_dump(mode='json'),

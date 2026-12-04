@@ -140,6 +140,7 @@ def _git(root: Path, *args: str) -> str:
         cwd=str(root),
         capture_output=True,
         text=True,
+        errors='replace',
         check=False,
     )
     if completed.returncode != 0:
@@ -173,25 +174,50 @@ def scan_worktree(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATH
     return findings
 
 
-def scan_history(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS) -> list[Finding]:
-    """Scan every line ever added, in every commit reachable from any ref."""
-    log = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        ['git', 'log', '--all', '-p', '--unified=0', '--no-color', '--no-renames'],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
+def _history_output(root: Path) -> tuple[str, str]:
+    """Return the patch text of the whole history, or a reason it could not be read.
+
+    Two command shapes are tried because a shallow or single-ref checkout can leave the
+    first one with nothing to say. A scan that could not read the history must say so
+    rather than report a clean repository it never read.
+    """
+    attempts = (
+        ['log', '--all', '-p', '--unified=0', '--no-color', '--no-renames'],
+        ['log', '-p', '--unified=0', '--no-color', 'HEAD'],
     )
-    if log.returncode != 0:
-        raise RuntimeError(f'git log failed: {(log.stderr or "").strip()}')
-    if log.stdout is None:
-        raise RuntimeError('git log produced no output')
+    last_error = ''
+    for args in attempts:
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ['git', *args],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            errors='replace',
+            check=False,
+        )
+        if completed.returncode == 0 and completed.stdout:
+            return completed.stdout, ''
+        last_error = (completed.stderr or '').strip()[:200]
+    return '', f'git produced no patch output for this repository: {last_error}'
+
+
+def scan_history(
+    root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS
+) -> tuple[list[Finding], bool, str]:
+    """Scan every line ever added, in every commit reachable from any ref.
+
+    Returns ``(findings, scanned, reason)``. ``scanned`` is False when the history could
+    not be read at all, and ``reason`` says why.
+    """
+    output, reason = _history_output(root)
+    if not output:
+        return [], False, reason
 
     findings: list[Finding] = []
     commit: str | None = None
     path = ''
     number = 0
-    for line in log.stdout.splitlines():
+    for line in output.splitlines():
         if line.startswith('commit '):
             commit = line.split(' ', 1)[1].strip()
             path = ''
@@ -212,20 +238,24 @@ def scan_history(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS
             continue
         if line.startswith('-') or line.startswith(' '):
             continue
-    return findings
+    return findings, True, ''
 
 
 def run(root: Path, *, include_history: bool = True, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS) -> dict[str, Any]:
     worktree = scan_worktree(root, allowed=allowed)
     scanned = getattr(scan_worktree, 'files_scanned', 0)
-    history = scan_history(root, allowed=allowed) if include_history else []
+    if include_history:
+        history, history_scanned, history_reason = scan_history(root, allowed=allowed)
+    else:
+        history, history_scanned, history_reason = [], False, 'skipped by request'
     findings = worktree + history
     return {
         'ok': not findings,
         'root': str(root),
         'scanned_worktree': True,
         'files_scanned': scanned,
-        'scanned_history': include_history,
+        'scanned_history': history_scanned,
+        'history_reason': history_reason,
         'allowed_paths': list(allowed),
         'counts': {'worktree': len(worktree), 'history': len(history), 'total': len(findings)},
         'findings': [finding.as_dict() for finding in findings],

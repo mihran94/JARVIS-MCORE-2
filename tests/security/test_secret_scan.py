@@ -99,7 +99,8 @@ def test_a_secret_in_the_working_tree_is_found(repo_with_history: Path, tmp_path
 def test_a_secret_that_was_deleted_is_still_found_in_history(repo_with_history: Path) -> None:
     # The working tree is clean, so only the history scan can find it.
     assert secret_scan.scan_worktree(repo_with_history) == []
-    findings = secret_scan.scan_history(repo_with_history)
+    findings, scanned, reason = secret_scan.scan_history(repo_with_history)
+    assert scanned is True, reason
     assert findings, 'the deleted credential must still be reported'
     assert findings[0].path == 'leak.py'
     assert findings[0].commit
@@ -123,6 +124,17 @@ def test_the_report_is_serialisable_and_counts_findings(repo_with_history: Path)
     assert all('preview' in finding for finding in report['findings'])
 
 
+def _is_shallow(root: Path) -> bool:
+    completed = subprocess.run(
+        ['git', 'rev-parse', '--is-shallow-repository'],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.stdout.strip() == 'true'
+
+
 def test_this_repository_is_clean() -> None:
     """The real gate: the committed tree and the whole history carry no credential."""
     report = secret_scan.run(PROJECT_ROOT)
@@ -130,6 +142,9 @@ def test_this_repository_is_clean() -> None:
     assert report['counts']['total'] == 0
     # A scan that read nothing must never be reported as a clean repository.
     assert report['files_scanned'] > 100
+    # A shallow CI checkout cannot be history-scanned; a full clone must be.
+    if not _is_shallow(PROJECT_ROOT):
+        assert report['scanned_history'] is True, report['history_reason']
 
 
 def test_a_broken_repository_is_reported_not_crashed(tmp_path: Path) -> None:

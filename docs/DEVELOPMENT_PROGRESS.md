@@ -123,6 +123,11 @@ disabled by default. Gmail may create drafts only; there is no send path anywher
 | SBOM | `python scripts/generate_sbom.py --check` | current |
 | Dependency audit | `python scripts/dependency_audit.py` | no denied licence, no known vulnerability |
 
+Two cross-platform defects were found by the Windows CI legs and fixed: the office reader
+kept a stray carriage return from a CRLF document, and the secret scan could not read the
+history of a shallow checkout. A third finding is a dependency gap rather than a defect:
+Windows has no system timezone database, so `tzdata` was added to the pinned set.
+
 The three backend failures are `test_doctor_writes_nothing`, `test_doctor_reports_each_dependency`
 and `test_doctor_no_write`. They fail **only** because this build machine runs Python 3.11 and the
 doctor requires 3.12; they are not source defects and they pass on the CI matrix (3.12 and 3.13).
