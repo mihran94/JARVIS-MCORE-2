@@ -733,8 +733,11 @@ h3 {
 }
 
 /* The page's command bar is sticky, so it floats over the bottom of the viewport.
-   The control panel's own actions must never be hidden behind it, so the action row
-   sticks to the bottom of the panel and the panel keeps room for the page footer. */
+   The panel reserves room for that footer, so the panel's last content is not
+   permanently hidden behind it. The action row is sticky inside the panel's own
+   scroll area, so it holds the panel's bottom edge when the content above it is
+   taller than the panel. It does not pin to the viewport: the panel is a scroll
+   container, so a sticky child resolves against the panel, not against the page. */
 .panel.block {
   max-height: 420px;
   padding-bottom: 3.25rem;

@@ -240,7 +240,7 @@ test. Notable ones:
 | 17 | The blocked-process list was compared against a name that still carried its `.exe` suffix, so no operating-system or credential surface was ever blocked | High | The list holds bare stems and the comparison strips the suffix; the blocklist is asserted stem-only by a test |
 | 18 | A credential application was classified as an ordinary program, because the credential-window pattern was only applied to window titles and not to the registry display name | High | The pattern is applied to the display name too, so a password manager is `blocked` |
 | 19 | The Computer control panel offered all ~80 installed registry programs as approval chips, so the panel was dominated by applications that cannot be driven | Medium | Only applications with a reviewed adapter are offered as chips; the rest are counted in one line |
-| 20 | The sticky command bar overlapped the Computer control panel's action row, clipping `Start scoped session / Stop session / List targets / Emergency stop` | Medium | The action row sticks to the bottom of its panel, and the panel reserves room for the page footer |
+| 20 | The sticky command bar overlapped the Computer control panel's action row, clipping `Start scoped session / Stop session / List targets / Emergency stop` | Medium | The panel reserves room for the page footer, so the row is no longer *permanently* clipped and scrolling reveals it. It is **not** viewport-pinned: the panel is its own scroll container, so the row's sticky rule resolves against the panel, not the page. Measured in `docs/TEST_EVIDENCE.md` |
 | 21 | The Windows adapter reported itself `AVAILABLE` while `import pywinauto` failed, because `win32ui.pyd` links against `mfc140u.dll` (the Unicode MFC runtime) and that runtime is not installed on this machine | High | Each dependency is probed separately; the adapter reports `UNAVAILABLE` and names the reason |
 
 ---
@@ -268,15 +268,33 @@ Not only in tests. Driven through the real React HUD against the real server.
 Measured at **1280×720 CSS px** (1600×900 device px) in the app's panel browser. This is
 not 1920×1080; that viewport was not available and is not claimed.
 
+**Current build (post-CTRL-01, with the Computer Control and Self-Development panels
+added).** The page now has content below the fold, so it scrolls vertically; the three
+original panels are shorter and no longer scroll internally.
+
 | Element | scrollHeight | clientHeight | overflow-y | Result |
+|---|---|---|---|---|
+| `.panel.left` | 395 | 395 | auto | fits, no internal scroll |
+| `.panel.center` | 395 | 395 | auto | fits, no internal scroll |
+| `.panel.right` | 395 | 395 | auto | fits, no internal scroll |
+| `.grid` | 418 | 418 | hidden | not clipping |
+| `.grid-extra` | 431 | 431 | visible | not clipping |
+| computer control panel | 569 | 418 | auto | scrolls internally |
+| document | 937 | 720 | — | **page scrolls vertically**, no horizontal overflow |
+
+Panels clipped by a hidden overflow: **0**. Console: 0 warnings, 0 errors.
+
+The table below describes the **pre-CTRL-01 three-panel build**, which is the state this
+report originally described. It is retained to show what changed; it is not the current
+layout.
+
+| Element (pre-CTRL-01 build) | scrollHeight | clientHeight | overflow-y | Result |
 |---|---|---|---|---|
 | `.panel.left` | 698 | 609 | auto | **scrolls** |
 | `.panel.center` | 1251 | 609 | auto | **scrolls** |
 | `.panel.right` | 1599 | 609 | auto | **scrolls** |
 | `.grid` | 631 | 631 | hidden | not clipping |
 | document | 720 | 720 | — | no page scroll, **no horizontal overflow** |
-
-Panels clipped by a hidden overflow: **0**. Console: 0 warnings, 0 errors.
 
 ### Real-server checks (not TestClient)
 
@@ -328,8 +346,10 @@ WebSocket transport; that is a harness limitation, confirmed by the live run.
 10. Backend dependency versions are pinned in `pyproject.toml` extras but there is no
     generated Python lockfile. The HUD has a real lockfile: `apps/hud/package-lock.json`.
 11. `.github/workflows/ci.yml` was rewritten and does run on GitHub: Windows and Linux on
-    Python 3.12 and 3.13, plus the HUD job and the history-wide secret scan. The run
-    results for each published SHA are recorded in `docs/TEST_EVIDENCE.md`.
+    Python 3.12 and 3.13, plus the HUD job and the history-wide secret scan. The recorded
+    runs are listed in `docs/TEST_EVIDENCE.md`. One branch commit, `af508f0` (the CTRL-01
+    and DEV-SELF-01 introduction), has **no** hosted run; its tree is covered by the runs
+    for the commits after it, and the gap is recorded rather than omitted.
 12. The HUD has no Playwright end-to-end test; its coverage is 25 vitest unit/component
     tests plus the live browser verification recorded here.
 

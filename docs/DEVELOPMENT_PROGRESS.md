@@ -115,3 +115,8 @@ applications and operation categories, adapter status, observable targets) and
 7. **No Python dependency lockfile**; the HUD has one.
 8. **CI actions are not pinned to immutable SHAs** and still target Node 20.
 9. **No `LICENSE` file**; the repository is unlicensed until the owner chooses one.
+10. **The Computer control action row starts below the fold at 1280×720** and is not
+    viewport-pinned, because it sits inside the panel's own scroll container. It is fully
+    visible once the page is scrolled (from scrollY ≈ 42) and clear of the sticky command
+    bar from scrollY ≈ 92 onward. Measured in `docs/TEST_EVIDENCE.md`; recorded in
+    `docs/KNOWN_ISSUES.md`.

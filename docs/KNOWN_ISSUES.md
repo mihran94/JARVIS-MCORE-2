@@ -120,12 +120,35 @@ entry. This is deliberate: the blueprint requires that an untested application i
 reported as working. It does mean the matrix will read `not_tested` until a real
 owner-observed run fills the exercise set.
 
+### 14. The Computer control action row starts below the fold at 1280×720
+
+The Computer control panel begins 456 px down the page at a 1280×720 viewport, so 264 px of
+it is visible above the fold and 156 px lies below it. Its action row (`Start scoped
+session / Stop session / List targets / Emergency stop`) therefore sits at document y
+730 → 762 on first paint and is not visible without scrolling. The row is **not**
+viewport-pinned: it lives inside `section.panel.block`, which is `overflow-y: auto`, so its
+`position: sticky; bottom: 0` rule resolves against the panel's own scrollport and never
+engages.
+
+Consequences, all measured in `docs/TEST_EVIDENCE.md`:
+
+- The row is fully visible from page scrollY ≈ 42 and clear of the sticky command bar
+  from scrollY ≈ 92 onward.
+- Between scrollY 10 and 92 it passes behind the command bar, which is the normal
+  behaviour of a sticky footer over scrolling content.
+- The command bar itself is pinned to the viewport bottom at every scroll position.
+
+The panel's own internal scroll area is a second axis of scrolling: the panel's content is
+569 px in a 418 px scrollport. A layout that keeps the action row visible without
+scrolling — for example by taking the row out of the scrolling panel — has not been done
+and is not claimed.
+
 ## Deferred by scope
 
-14. No live voice provider, wake word, VAD or barge-in.
-15. No owner memory, MCP registry or scheduler.
-16. No Playwright end-to-end suite for the HUD.
-17. No Python dependency lockfile; no SBOM.
-18. CI actions are not pinned to immutable SHAs and still target Node 20.
-19. No `LICENSE` file.
-20. No backup, restore or retention workflow.
+15. No live voice provider, wake word, VAD or barge-in.
+16. No owner memory, MCP registry or scheduler.
+17. No Playwright end-to-end suite for the HUD.
+18. No Python dependency lockfile; no SBOM.
+19. CI actions are not pinned to immutable SHAs and still target Node 20.
+20. No `LICENSE` file.
+21. No backup, restore or retention workflow.

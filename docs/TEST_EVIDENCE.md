@@ -34,12 +34,17 @@ Counts measured with `python -m pytest --collect-only -q <dir>`.
 
 ## Starter baseline
 
-| Run | Result |
-|---|---|
-| Starter as shipped | 1 passed, 1 skipped, 2 failed, 11 errors |
-| After the `checked_directory` fix | 14 passed, 1 skipped |
-| Phase 1 suite | 263 passed |
-| Phase 1 suite plus CTRL-01 and DEV-SELF-01 | **344 passed** |
+| Run | Commit | Result |
+|---|---|---|
+| Starter as shipped | — | 1 passed, 1 skipped, 2 failed, 11 errors |
+| After the `checked_directory` fix | — | 14 passed, 1 skipped |
+| Phase 1 suite | `72af824` | 263 passed |
+| Phase 1 plus CTRL-01 and DEV-SELF-01 | `af508f0` | 337 collected: **336 passed, 1 skipped** with no built HUD, **337 passed, 0 skipped** with it |
+| Plus the identity, capability-honesty and HUD fixes | `97a4503` → `a9a4184` | **344 passed** |
+
+The last row adds 7 regression tests over `af508f0`, covering the canonical application-id
+agreement, the blocklist stem comparison, the credential-application rule and the HUD
+chip filter. 344 − 337 = 7.
 
 The single starter skip was `test_symlink_directory`: directory symlink creation needs
 Administrator rights or Developer Mode, neither enabled here. Phase 1 replaces it with a
@@ -98,7 +103,73 @@ GET  /health  Origin: evil       -> 403 origin_not_allowed
 Measured at **1280×720 CSS px** (1600×900 device px) in the app's panel browser. A
 1920×1080 viewport was not available and is not claimed.
 
+**Current build (post-CTRL-01, with the Computer Control and Self-Development panels
+added).** The page now has real content below the fold, so it scrolls vertically; the
+three original panels are shorter and no longer scroll internally.
+
 | Element | scrollHeight | clientHeight | overflow-y | Result |
+|---|---|---|---|---|
+| `.panel.left` | 395 | 395 | auto | fits, no internal scroll |
+| `.panel.center` | 395 | 395 | auto | fits, no internal scroll |
+| `.panel.right` | 395 | 395 | auto | fits, no internal scroll |
+| `.grid` | 418 | 418 | hidden | not clipping |
+| `.grid-extra` | 431 | 431 | visible | not clipping |
+| computer control panel | 569 | 418 | auto | scrolls internally |
+| document | 937 | 720 | — | **page scrolls vertically** |
+| document (horizontal) | scrollWidth 1265 | clientWidth 1265 | — | no horizontal overflow |
+
+Panels clipped by a hidden overflow: **0**. No horizontal overflow
+(scrollWidth 1265 = clientWidth 1265).
+
+### Scroll behaviour of the two sticky elements
+
+Measured by scrolling the live page through its whole range and re-reading
+`getBoundingClientRect()` at each step. The two elements behave differently, and the
+difference matters:
+
+| Element | Position rule | Measured |
+|---|---|---|
+| `.bottombar` (command bar, height 50) | sticky against the **page** | pinned to the viewport bottom at **every** scroll position: 670 → 720 at scrollY 0, 40, 80, 120, 160, 200 and 217 |
+| `.panel-actions` (Computer control action row, height 32) | sticky against the **panel's** scroll area | in normal flow: its rect is exactly `730 − scrollY` → `762 − scrollY` at every measured scroll position |
+
+`.panel-actions` is a child of `section.panel.block`, which is `overflow-y: auto` with
+`max-height: 420px`. A sticky element resolves against its nearest scrollport, so the row
+resolves against the *panel*, not the page, and because there is always slack beneath it
+inside the panel (569 content px in a 418 px scrollport) the sticky rule never engages.
+The row therefore scrolls with the page and is **not** viewport-pinned.
+
+Measured consequences at 1280×720:
+
+| Page scrollY | `.panel-actions` rect | Fully inside the viewport? | Overlaps the command bar band (670 → 720)? |
+|---|---|---|---|
+| 0 | 730 → 762 | no (below the fold) | no, it is below the bar |
+| 40 | 690 → 722 | no (bottom edge 2 px below the fold) | **yes** |
+| 80 | 650 → 682 | yes | yes, by 12 px |
+| 120 | 610 → 642 | yes | no |
+| 160 | 570 → 602 | yes | no |
+| 200 | 530 → 562 | yes | no |
+| 217 (max) | 513 → 546 | yes | no |
+
+So the action row is fully visible from about scrollY 42 onward and clear of the command
+bar from about scrollY 92 onward. Between scrollY 10 and 92 it passes behind the command
+bar, which is the normal behaviour of a sticky footer over scrolling content.
+
+**What the earlier fix actually achieved.** The sticky command bar overlapped the action
+row and clipped it. The fix removed the *permanent* clipping: the panel reserves room for
+the page footer, so scrolling the row out from under the bar reveals it, and at maximum
+scroll the row sits at 513 → 546 while the bar occupies 670 → 720. It did not make the row
+viewport-pinned, and the documentation previously implied that it had. It is not.
+
+The action row starts below the fold on first paint: the Computer control panel
+(`section.panel.block`) begins 456 px down the page at this viewport, so 264 px of it is
+visible above the fold and 156 px lies below it, and the action row itself sits at document
+y 730 → 762. Reaching it requires scrolling. That is a usability limitation of the
+1280×720 layout and is recorded in `docs/KNOWN_ISSUES.md`.
+
+The table below described the **pre-CTRL-01 three-panel build** and is retained only to
+show what changed. It is not the current layout.
+
+| Element (pre-CTRL-01 build) | scrollHeight | clientHeight | overflow-y | Result |
 |---|---|---|---|---|
 | `.panel.left` | 698 | 609 | auto | scrolls |
 | `.panel.center` | 1251 | 609 | auto | scrolls |
@@ -106,7 +177,8 @@ Measured at **1280×720 CSS px** (1600×900 device px) in the app's panel browse
 | `.grid` | 631 | 631 | hidden | not clipping |
 | document | 720 | 720 | — | no page scroll, no horizontal overflow |
 
-Panels clipped by a hidden overflow: **0**.
+The pre-CTRL-01 build was the one that reported "no page scroll". The current build
+scrolls the document by 217 px because two new panels were added below the grid.
 
 ## Frontend tests
 
@@ -218,12 +290,14 @@ was ever blocked.
 ### HUD verification (live browser, 1280×720)
 
 Both new panels were rendered in the app's panel browser against the live server and read
-back from the DOM. Screenshots are saved under `docs/evidence/`:
+back from the DOM. **Both captures were taken with the page scrolled down**, because the
+Computer control panel starts below the fold at 1280×720; see "Scroll behaviour of the two
+sticky elements" above. Screenshots are saved under `docs/evidence/`:
 
 | File | Shows |
 |---|---|
-| `docs/evidence/hud-control-chip-row-1280x720.png` | The reduced approval-chip row and the visible action row |
-| `docs/evidence/hud-control-and-selfdev-1280x720.png` | The action row, the adapter list and the observable target |
+| `docs/evidence/hud-control-chip-row-1280x720.png` | The page scrolled so the Computer control panel is in view: the reduced approval-chip row, the approval-category row and the action row |
+| `docs/evidence/hud-control-and-selfdev-1280x720.png` | The panel scrolled further: the action row, the adapter list and the observable target, with the Self-development panel beside it |
 
 Read back from the live DOM:
 
@@ -258,6 +332,69 @@ the outstanding owner-observed run against the real applications.
 | `secret scan` | A dependency-free high-signal credential grep over the checked-out tree. `tests/unit/test_redaction.py` and `docs/legacy` are excluded because they deliberately contain synthetic fixtures. |
 | `backend` | Matrix of `windows-latest` and `ubuntu-latest` × Python 3.12 and 3.13. Installs the pinned extras, builds the HUD so `test_hud_is_served` runs instead of skipping, then lints, tests and runs `scripts/doctor.py`. |
 | `hud` | `npm ci` from the lockfile, then typecheck, vitest and `vite build`. Uploads `apps/hud/dist` as an artifact. |
+
+### Recorded runs
+
+Every commit on `dev/master-development` **except `af508f0`** has a recorded green hosted
+run. The runs recorded when this revision was written are:
+
+| Run | Commit | Jobs | Conclusion |
+|---|---|---|---|
+| [47321533476](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47321533476) | `a9a4184` | secret scan (4 s) · hud typecheck/test/build (14 s) · backend windows py3.12 (1 m 45 s) · backend ubuntu py3.12 (55 s) · backend windows py3.13 (1 m 37 s) · backend ubuntu py3.13 (1 m 2 s) | **all success** |
+| [47320639853](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47320639853) | `3f9266c` | six jobs | **all success** |
+| [47320402220](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47320402220) | `97a4503` | six jobs | **all success** |
+| [47253708992](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47253708992) | `72af824` | six jobs | **all success** (published `main` baseline) |
+
+The run for the commit that carries this section is created by the push itself and cannot
+be listed here in advance; the live index is the repository's Actions tab. Its conclusion
+is reported with the branch state.
+
+The backend job on each platform builds the HUD before running the tests, so
+`test_hud_is_served` executes in CI instead of skipping as it does in a fresh checkout
+or a self-development worktree. The ubuntu jobs are the ones that prove the
+platform-agnostic assertions, which a Windows-only local run cannot.
+
+#### `af508f0` has no recorded hosted run
+
+The commit that introduced CTRL-01 and DEV-SELF-01 was pushed to `dev/master-development`
+and is an ancestor of every commit in the table above, but it has **no** hosted CI run:
+
+```
+gh run list --commit af508f09ede16cf085772f5124b721819e9a63f9 --json databaseId,conclusion,headSha
+-> []
+```
+
+No run anywhere in the repository's full run history carries that SHA, and the workflow
+triggers on `push` to `dev/**`, so a run should have been created. The cause is not
+established from the client side and is not guessed at here. What can be stated:
+
+- The tree `af508f0` produced is exercised by the later runs, because `97a4503` and every
+  commit after it contain that tree.
+- The commit's own state **was** verified locally, in a detached worktree checked out at
+  that exact commit. The HUD was built first, so the HUD-serving test executes rather
+  than skips, which is what the CI backend job does:
+
+  | Command (in the `af508f0` worktree) | Result | Exit |
+  |---|---|---|
+  | `python -m ruff check src tests scripts` | All checks passed! | 0 |
+  | `python -m pytest -q` (no built HUD) | 336 passed, 1 skipped | 0 |
+  | `python -m pytest -q` (HUD built) | **337 passed, 0 skipped** | 0 |
+  | `npm run typecheck` | no errors | 0 |
+  | `npm run test` | 25 passed | 0 |
+  | `npm run build` | built in 1.21 s | 0 |
+
+  The single skip is `tests/integration/test_api.py::test_hud_is_served`, which skips when
+  `apps/hud/dist/index.html` is absent (`tests/integration/test_api.py:40`). Building the
+  HUD removes the skip and the count becomes 337 with none skipped, which confirms the
+  skip's identity.
+
+  The HUD run used the workspace's installed `node_modules` through a directory junction.
+  That is sound here because `git diff af508f0..HEAD -- apps/hud/package.json
+  apps/hud/package-lock.json` is **empty**: the manifest and the lockfile are byte
+  identical between that commit and HEAD, so the installed tree is the one
+  `af508f0`'s own lockfile resolves.
+
+This is recorded as a gap in **hosted** CI coverage, not as an unverified commit.
 
 ### What hosted CI caught that the local Windows run could not
 
@@ -296,8 +433,9 @@ GitHub's own secret scanning is additionally enabled for public repositories.
 - **No authorised real browser submission.** The DOM adapter and the origin allow-list are
   implemented and tested; a real submission still needs owner approval.
 - No real microphone, camera or screen-upload path exists.
-- No hosted CI run has been recorded for the commits on `dev/master-development` in this
-  revision; the CI results for the pushed SHA are reported in the session summary.
+- **One branch commit has no hosted CI run.** `af508f0` (the CTRL-01 and DEV-SELF-01
+  introduction) was pushed and is on the remote, but no run was created for it. Its content
+  is covered by the later runs. See "Recorded runs" above.
 - No performance benchmark, soak test or language-accuracy test. Those are Phase 2 and 7.
 - The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
   recognises a few French keywords and no Tamil script.
