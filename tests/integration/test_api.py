@@ -87,7 +87,9 @@ def test_session_endpoint_returns_csrf_token(api_client):
 def test_system_reports_real_measurements(api_client):
     client, _ = api_client
     body = client.get('/api/system').json()
-    assert body['os'] == 'Windows'
+    # The OS is whatever this runner actually is. CI runs this on both Windows and Linux,
+    # so asserting a single platform would fail on one of them.
+    assert body['os'] in ('Windows', 'Linux', 'Darwin')
     assert body['logical_cpus'] >= 1
     assert body['disk_free_bytes'] > 0
     assert body['network_requests'] is False
