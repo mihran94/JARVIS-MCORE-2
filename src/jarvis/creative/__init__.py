@@ -1,0 +1,178 @@
+"""Creative Studio (CRE-01, roadmap F5-03, F5-04 and F5-05).
+
+The studio turns an owner's brief into a reviewable bundle: a script, a storyboard,
+consistent shots, generated assets, subtitles, a thumbnail, a verified manifest and an
+originality report.
+
+Everything here is local and deterministic. The fixture adapters write real bytes and
+are verified by read-back. No remote provider is contacted, nothing is installed, and
+no capability that was never exercised is reported as working.
+"""
+
+from __future__ import annotations
+
+from .audio import generate_music, generate_sound_effect, generate_voiceover
+from .capability import capability_report
+from .consistency import (
+    ConsistencyFinding,
+    ConsistencyReport,
+    assert_consistent,
+    consistency_report,
+)
+from .copyright import DEFAULT_THRESHOLD, check_originality, similarity
+from .ffmpeg import (
+    ALLOWED_EXTRA_FLAGS,
+    FfmpegResult,
+    FfmpegStatus,
+    build_ffmpeg_command,
+    compose_video,
+    detect_ffmpeg,
+    detect_ffprobe,
+    probe_media,
+    run_ffmpeg,
+)
+from .models import (
+    AspectRatio,
+    AudioKind,
+    CameraMovement,
+    CharacterSpec,
+    Composition,
+    ConsistencyRecord,
+    CopyrightFinding,
+    CopyrightReport,
+    CorpusEntry,
+    CreativeBrief,
+    LensType,
+    LicenseKind,
+    LightingStyle,
+    LocationSpec,
+    MediaArtifact,
+    MediaKind,
+    MediaProbe,
+    PromptSpec,
+    ProvenanceRecord,
+    RenderedPrompt,
+    SceneSpec,
+    ScriptDocument,
+    ShotSpec,
+    ShotType,
+    Storyboard,
+    VerificationCheck,
+    VerificationReport,
+    VisualStyle,
+    parse_model,
+)
+from .prompts import (
+    MAX_PROMPT_CHARS,
+    build_cinematic_prompt,
+    build_photorealistic_prompt,
+    build_prompt,
+    build_video_prompt,
+)
+from .providers import (
+    FixtureImageProvider,
+    FixtureMusicProvider,
+    FixtureSfxProvider,
+    FixtureVideoProvider,
+    FixtureVoiceProvider,
+    ImageRequest,
+    MusicRequest,
+    ProviderCapability,
+    RemoteCreativeProvider,
+    SfxRequest,
+    VideoRequest,
+    VoiceRequest,
+    default_providers,
+)
+from .script import BEATS, build_script, build_storyboard
+from .settings import CreativeSettings
+from .studio import CreativeProject, CreativeStudio, build_creative_studio
+from .subtitles import SubtitleCue, cues_from_script, render_srt, render_vtt, write_subtitles
+from .thumbnails import ThumbnailSpec, create_thumbnail
+from .verification import verify_artifact, verify_artifacts
+
+__all__ = [
+    'ALLOWED_EXTRA_FLAGS',
+    'AspectRatio',
+    'AudioKind',
+    'BEATS',
+    'CameraMovement',
+    'CharacterSpec',
+    'Composition',
+    'ConsistencyFinding',
+    'ConsistencyRecord',
+    'ConsistencyReport',
+    'CorpusEntry',
+    'CreativeBrief',
+    'CreativeProject',
+    'CreativeSettings',
+    'CreativeStudio',
+    'CopyrightFinding',
+    'CopyrightReport',
+    'DEFAULT_THRESHOLD',
+    'FfmpegResult',
+    'FfmpegStatus',
+    'FixtureImageProvider',
+    'FixtureMusicProvider',
+    'FixtureSfxProvider',
+    'FixtureVideoProvider',
+    'FixtureVoiceProvider',
+    'ImageRequest',
+    'LicenseKind',
+    'LensType',
+    'LightingStyle',
+    'LocationSpec',
+    'MAX_PROMPT_CHARS',
+    'MediaArtifact',
+    'MediaKind',
+    'MediaProbe',
+    'MusicRequest',
+    'PromptSpec',
+    'ProviderCapability',
+    'ProvenanceRecord',
+    'RemoteCreativeProvider',
+    'RenderedPrompt',
+    'SceneSpec',
+    'ScriptDocument',
+    'SfxRequest',
+    'ShotSpec',
+    'ShotType',
+    'Storyboard',
+    'SubtitleCue',
+    'ThumbnailSpec',
+    'VerificationCheck',
+    'VerificationReport',
+    'VideoRequest',
+    'VisualStyle',
+    'VoiceRequest',
+    'assert_consistent',
+    'build_creative_studio',
+    'build_cinematic_prompt',
+    'build_ffmpeg_command',
+    'build_photorealistic_prompt',
+    'build_prompt',
+    'build_script',
+    'build_storyboard',
+    'build_video_prompt',
+    'capability_report',
+    'check_originality',
+    'compose_video',
+    'consistency_report',
+    'create_thumbnail',
+    'cues_from_script',
+    'default_providers',
+    'detect_ffmpeg',
+    'detect_ffprobe',
+    'generate_music',
+    'generate_sound_effect',
+    'generate_voiceover',
+    'parse_model',
+    'probe_media',
+    'render_srt',
+    'render_vtt',
+    'run_ffmpeg',
+    'similarity',
+    'verify_artifact',
+    'verify_artifacts',
+    'write_subtitles',
+]
