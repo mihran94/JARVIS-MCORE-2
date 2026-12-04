@@ -81,10 +81,7 @@ FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 ACCESS_ALLOWED_ACE_TYPE = 0x00
 ACCESS_ALLOWED_ACE_FIXED_SIZE = 8
 
-#: The argument types of ``SetNamedSecurityInfoW``. The call takes eight parameters,
-#: the last one being the security descriptor. A shorter list leaves that argument
-#: undefined, and the system then applies a descriptor nobody chose - which is how a
-#: sandbox leaves the host unable to execute its own interpreter.
+#: SetNamedSecurityInfoW takes seven arguments (GetNamedSecurityInfoW takes eight).
 SET_NAMED_SECURITY_INFO_ARGTYPES: list[Any] = [
     ctypes.c_wchar_p,
     ctypes.c_int,
@@ -93,8 +90,17 @@ SET_NAMED_SECURITY_INFO_ARGTYPES: list[Any] = [
     ctypes.c_void_p,
     ctypes.c_void_p,
     ctypes.c_void_p,
-    ctypes.c_void_p,
 ]
+
+
+class _Trustee(ctypes.Structure):
+    _fields_ = [('multiple', ctypes.c_void_p), ('operation', ctypes.c_int),
+                ('form', ctypes.c_int), ('type', ctypes.c_int), ('name', ctypes.c_void_p)]
+
+
+class _ExplicitAccess(ctypes.Structure):
+    _fields_ = [('permissions', ctypes.c_uint32), ('mode', ctypes.c_int),
+                ('inheritance', ctypes.c_uint32), ('trustee', _Trustee)]
 
 FILE_GENERIC_READ = 0x00120089
 FILE_GENERIC_WRITE = 0x00120116
@@ -456,12 +462,7 @@ def build_environment_block(env: dict[str, str]) -> ctypes.Array:
 def set_named_security_info(api: _Api, path: str, dacl: int) -> int:
     """Apply an access-control list to a path, with every argument Win32 expects.
 
-    ``SetNamedSecurityInfoW`` takes eight parameters: the path, the object type, the
-    security information, the owner, the group, the discretionary access-control
-    list, the system access-control list and the security descriptor. Calling it
-    with seven arguments leaves the last one undefined, and the system then applies
-    a descriptor that nobody chose - which is how a sandbox can leave the host it
-    runs on unable to execute its own interpreter.
+    ``SetNamedSecurityInfoW`` takes seven parameters and returns zero on success.
     """
     return api.advapi32.SetNamedSecurityInfoW(
         path,
@@ -471,7 +472,6 @@ def set_named_security_info(api: _Api, path: str, dacl: int) -> int:
         None,  # pGroup
         dacl,  # pDacl
         None,  # pSacl
-        None,  # pSecurityDescriptor
     )
 
 
@@ -558,16 +558,17 @@ class _Grants:
             self.failures.append(f'{path}: the path has no access-control list to extend')
             return
         try:
-            ace = self._build_ace(sid_bytes, mask)
+            sid = ctypes.create_string_buffer(sid_bytes)
+            entry = _ExplicitAccess(mask, 1, 0, _Trustee(None, 0, 0, 1, ctypes.addressof(sid)))
             merged = ctypes.c_void_p()
-            ok = api.advapi32.SetEntriesInAclW(
+            code = api.advapi32.SetEntriesInAclW(
                 1,
-                ctypes.cast(ace, ctypes.c_void_p),
+                ctypes.byref(entry),
                 dacl,
                 ctypes.byref(merged),
             )
-            if not ok:
-                self.failures.append(f'{path}: {_describe_error(api.last_error())}')
+            if code != 0 or not merged.value:
+                self.failures.append(f'{path}: could not construct ACL (error {code})')
                 return
             try:
                 code = set_named_security_info(api, path, merged.value or 0)

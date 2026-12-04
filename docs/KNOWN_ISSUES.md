@@ -172,27 +172,18 @@ workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
 
 ## Resolved this session
 
-* **The Windows sandbox damaged the host it ran on.** The launcher rewrites the access-control
-  list of the host it runs on, and it called `SetNamedSecurityInfoW` with seven of the eight
-  arguments that function takes. The eighth - the security descriptor - was left undefined, so the
-  system applied a descriptor nobody chose, and the host was left unable to execute its own
-  interpreter. Every later attempt to start Python on the runner was then refused with
-  `Access is denied`, which looks like anything but the sandbox that caused it. The same
-  call was also read as a boolean although it answers with an error code whose zero means the write
-  succeeded, so every successful restore was recorded as a broken one and the launcher refused its
-  own sandbox for a restore that had worked. The launcher now passes all eight arguments, reads
-  the answer as the error code it is, refuses a path that has no access-control list to extend,
-  and after the restore it starts the interpreter again to prove the host is intact: a sandbox
-  that damages the host says so where the damage was done, not later as an unrelated failure
-  somewhere else. Regression tests: `tests/security/test_isolation_windows_grants.py` (they
-  record every call the launcher makes, on any host) and
-  `tests/security/test_isolation_windows.py`.
+* **Windows ACL calls require renewed hosted verification.** Run `47446853586` showed that
+  Python became inaccessible after isolation work. A previous diagnosis incorrectly stated
+  that `SetNamedSecurityInfoW` takes eight arguments; Microsoft documents seven. The launcher
+  also passed an ACE where `SetEntriesInAclW` expects `EXPLICIT_ACCESS`, and treated its zero
+  success code as failure. The implementation and mocked regressions now follow those API
+  contracts, but host integrity and isolation must still be verified on a disposable Windows
+  runner before this can be considered resolved. No verified Windows isolation is claimed.
 
 * **The Computer control action row was below the fold at 1280x720.** It is now outside the
   panel's scroll area and pins to the viewport above the command bar. Proven by
   `tests/e2e/test_hud_e2e.py`.
 * **No Python dependency lockfile, no SBOM, no secret scan of history, no licence or
-  vulnerability check.** All four now exist and run in CI.
+  vulnerability check.** These tools now exist; the current CI workflow does not run all of them.
 * **No database backup, restore or retention workflow.** Now implemented, CLI-wired and tested.
-* **CI actions were not pinned to immutable SHAs.** They are now pinned, with version comments.
-* **No Playwright end-to-end suite.** One now exists and runs in its own CI job.
+* **No Playwright end-to-end suite.** One now exists; the current CI workflow does not run it.

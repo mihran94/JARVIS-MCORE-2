@@ -6,12 +6,8 @@ access away again afterwards. That is the only part of the project that is allow
 to change the host, so the way it calls Windows is pinned here, against a stand-in
 that records every call.
 
-The regression these tests defend is concrete. `SetNamedSecurityInfoW` takes eight
-parameters. A launcher that calls it with seven leaves the last argument undefined,
-the system applies a security descriptor nobody chose, and the host is left unable
-to execute its own interpreter. The next process that tries to start Python is then
-refused with "Access is denied" - a failure that looks like anything but the sandbox
-that caused it.
+The tests enforce documented Win32 signatures and return codes and ensure an ACL
+construction error cannot be passed onward as a null DACL.
 """
 
 from __future__ import annotations
@@ -38,11 +34,13 @@ class _FakeAdvapi32:
         dacl_present: bool = True,
         write_result: int = 0,
         write_results: tuple[int, ...] = (),
+        entries_result: int = 0,
     ) -> None:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.dacl_present = dacl_present
         self.write_result = write_result
         self.write_results = write_results
+        self.entries_result = entries_result
         self.dacl_read = 0
         self._memory: list[Any] = []
 
@@ -65,9 +63,12 @@ class _FakeAdvapi32:
         return 0
 
     def SetEntriesInAclW(self, count, entries, old_acl, new_acl):
-        self.calls.append(('entries', (count,)))
-        self._store(new_acl, self._pointer())
-        return 1
+        entry = ctypes.cast(entries, ctypes.POINTER(isolation_windows_bootstrap._ExplicitAccess)).contents
+        self.calls.append(('entries', (count, entry.permissions, entry.mode, entry.inheritance,
+                                       entry.trustee.form, entry.trustee.type)))
+        if self.entries_result == 0:
+            self._store(new_acl, self._pointer())
+        return self.entries_result
 
     def SetNamedSecurityInfoW(self, *args):
         self.calls.append(('set', args))
@@ -116,13 +117,12 @@ def _grants(api: _FakeApi) -> Any:
     return isolation_windows_bootstrap._Grants(api)
 
 
-def test_every_access_control_write_passes_all_eight_win32_arguments() -> None:
-    """Seven arguments leave the security descriptor undefined."""
+def test_every_access_control_write_passes_all_seven_win32_arguments() -> None:
     api = _FakeApi()
     _grants(api).grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
     writes = api.advapi32.writes()
     assert len(writes) == 1
-    assert len(writes[0]) == 8
+    assert len(writes[0]) == 7
     assert writes[0][0] == INTERPRETER
     assert writes[0][-1] is None
 
@@ -171,8 +171,23 @@ def test_every_granted_path_is_restored() -> None:
     assert restored == ['C:\\worktree', INTERPRETER]
 
 
-def test_the_launcher_declares_all_eight_arguments_of_the_access_control_call() -> None:
-    assert len(isolation_windows_bootstrap.SET_NAMED_SECURITY_INFO_ARGTYPES) == 8
+def test_the_launcher_declares_all_seven_arguments_of_the_access_control_call() -> None:
+    assert len(isolation_windows_bootstrap.SET_NAMED_SECURITY_INFO_ARGTYPES) == 7
+
+
+def test_acl_failure_never_writes_a_null_dacl() -> None:
+    api = _FakeApi(entries_result=5)
+    grants = _grants(api)
+    grants.grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
+    assert grants.failures and grants.granted == 0
+    assert api.advapi32.writes() == []
+
+
+def test_acl_entry_uses_explicit_access_with_sid_and_no_inheritance() -> None:
+    api = _FakeApi()
+    _grants(api).grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
+    entries = [args for name, args in api.advapi32.calls if name == 'entries']
+    assert entries == [(1, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE, 1, 0, 0, 1)]
 
 
 def test_the_launcher_reports_an_interpreter_that_cannot_start() -> None:
