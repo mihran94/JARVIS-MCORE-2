@@ -5,10 +5,13 @@
 > **Status note added 2026-12-04, after this draft was written.** The statements below that
 > the repository is "not created" and that nothing is "implemented or tested" were accurate
 > when this specification was drafted and are now out of date. The repository
-> `mihran94/JARVIS-MCORE-2` exists and is public, and **Phase 0 and Phase 1 are implemented
-> and tested**. The original text is preserved unchanged below as a dated specification;
-> read it together with `docs/DEV_REPORT.md`, `docs/ACCEPTANCE_MATRIX.md`,
-> `docs/TEST_EVIDENCE.md` and `docs/THREAT_MODEL.md` for the delivered state.
+> `mihran94/JARVIS-MCORE-2` exists and is public, and the **Phase 0 and Phase 1 core
+> deliverables are implemented and tested**. A small number of Phase 0 hardening items
+> remain open — no `LICENSE` file yet, CI actions not yet pinned to immutable SHAs, and no
+> Python dependency lockfile; see `docs/CODEX_NEXT_TASK.md`. The original text is preserved
+> unchanged below as a dated specification; read it together with `docs/DEV_REPORT.md`,
+> `docs/ACCEPTANCE_MATRIX.md`, `docs/TEST_EVIDENCE.md` and `docs/THREAT_MODEL.md` for the
+> delivered state.
 >
 > Still true: this remains a specification, not a certification. Phases 2-7 are not started.
 > The P2/P3 capabilities in section 2 are planned extensions, not working features.

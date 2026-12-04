@@ -5,10 +5,12 @@
 **Project root:** `%USERPROFILE%\Documents\MiniMax\JARVIS M-CORE 2.0\jarvis-mcore-2`
 **Data root:** `%LOCALAPPDATA%\JarvisMCore2`
 **Provider:** `mock` (deterministic rule-based planner, no AI inference)
-**Phase reached:** Phase 1 complete; Phase 2 not started.
+**Phase reached:** Phase 1 core deliverables complete; Phase 2 not started.
+**Repository:** `mihran94/JARVIS-MCORE-2` (public). `main` and `dev/master-development`
+both carry the same commit; no development branch has been merged into `main`.
 
-No repository was created at the time of writing. No installer or EXE was built. The
-existing JARVIS project was not read for reuse, modified, or referenced at runtime.
+No installer or EXE was built. The existing JARVIS project was not read for reuse,
+modified, or referenced at runtime.
 
 Paths in this report use `%USERPROFILE%` and `%LOCALAPPDATA%` rather than the account name
 so the document can be published without disclosing the owner's Windows username.
@@ -50,7 +52,7 @@ cloud-first Lite machine.
 |---|---|---|
 | Python | 3.12.4 x64 | matches the blueprint candidate |
 | Node.js | v26.13.0 | available for the React HUD |
-| Git | 2.56.0.windows.4 | not used; no repository created |
+| Git | 2.56.0.windows.4 | used for the published repository |
 | pytest | 9.2.0 | already installed |
 | psutil | 7.2.2 | already installed |
 | FastAPI / uvicorn / pydantic / websockets / httpx | 0.162.0 / 0.54.0 / 2.14.2 / 17.4 / 0.28.1 | already installed |
@@ -294,8 +296,11 @@ WebSocket transport; that is a harness limitation, confirmed by the live run.
 
 1. **Authorise one live voice provider** and a spending cap, entered locally into the
    credential vault. No provider account, credential or budget is assumed.
-2. **Decide the repository question.** No Git repository exists. The blueprint proposes
-   `mihran94/JARVIS-MCORE-2`; nothing was created. A development branch is also undecided.
+2. **Choose a licence.** The repository has no `LICENSE` file, so it is unlicensed rather
+   than open-source by default. This is the owner's decision and should be recorded here.
+3. **Pin the CI actions to reviewed immutable SHAs** (or newer majors). `actions/checkout@v4`,
+   `actions/setup-node@v4`, `actions/setup-python@v5` and `actions/upload-artifact@v4` still
+   target Node 20 and are force-run on Node 24, which the run annotations report.
 
 ### Phase 1 gaps, honestly stated
 

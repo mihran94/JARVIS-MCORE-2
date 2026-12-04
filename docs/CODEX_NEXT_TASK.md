@@ -5,12 +5,14 @@
 **Existing `mihran94/JARVIS-AI`:** out of scope. Do not read it for reuse, modify it, or copy
 its secrets or runtime data.
 
-Phase 0 and Phase 1 are complete. Read `MASTER_BLUEPRINT`, `ACCEPTANCE_MATRIX`,
+The Phase 0 and Phase 1 **core deliverables** are implemented and tested. A small number of
+Phase 0 hardening items are still open and are listed under "Phase 0 residual" below; read
+them before treating Phase 0 as fully closed. Read `MASTER_BLUEPRINT`, `ACCEPTANCE_MATRIX`,
 `THREAT_MODEL`, `DEV_REPORT` and `TEST_EVIDENCE` before continuing. Do not recreate working
 code. No installer, EXE, APK, automatic software installation, paid API calls, or
 keyboard/mouse simulation.
 
-## Done in Phase 0/1 — do not redo
+## Delivered in Phase 0/1 — do not redo
 
 - `src/jarvis` modular monolith with typed records, versioned SQLite migrations, durable
   queue, policy engine, single-use hash-bound approvals, audit hash chain, cancellation and
@@ -40,15 +42,24 @@ keyboard/mouse simulation.
 6. Extend `tests/security` for the new surface. Every ASI control that the voice path could
    weaken needs a regression test before the phase is accepted.
 
-## Still open from Phase 1
+## Phase 0 residual — still open
 
-- Rewrite `.github/workflows/ci.yml` action references to reviewed immutable SHAs.
-- Generate a Python dependency lockfile.
+- **No `LICENSE` file.** The repository is unlicensed until the owner chooses one. Record
+  the choice in `docs/DEV_REPORT.md`.
+- **CI actions are not pinned to immutable SHAs.** `actions/checkout@v4`,
+  `actions/setup-node@v4`, `actions/setup-python@v5` and `actions/upload-artifact@v4` target
+  Node 20 and are force-run on Node 24. Pin to reviewed SHAs or move to newer majors.
+- **No Python dependency lockfile.** Versions are pinned in `pyproject.toml` extras. The
+  HUD has a real one (`apps/hud/package-lock.json`).
 - Backup, restore and retention workflow.
 - Narrowly scoped R1 session permission (currently approval is per-action only).
 - Per-profile concurrency limits (profile currently affects reporting only).
 - A Playwright end-to-end test for the HUD.
 - Summarise the `system.stats` output in the task-detail panel.
+
+Note on CI coverage: the `secret scan` job greps the **checked-out tree**, not the Git
+history. A credential that existed in an earlier commit and was later removed would not be
+caught by that job.
 
 ## Standing rules
 
