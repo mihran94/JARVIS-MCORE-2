@@ -1,74 +1,88 @@
-# Next task | Phase 2, and the live acceptance still owed
+# Next task | Codex and any other implementation agent
 
+**Date:** 2026-12-04
+**Baseline:** Master Blueprint v1.2, Complete Execution Roadmap v1.3.
 **Repository:** `mihran94/JARVIS-MCORE-2` (public).
-**Development branch:** `dev/master-development`. Never merge to `main` without owner approval.
-**Existing `mihran94/JARVIS-AI`:** out of scope. Do not read it for reuse, modify it, or copy
-its secrets or runtime data.
+**Branch:** `dev/master-development`. `main` is the published baseline and is **not** merged into
+without separate owner approval.
 
-The Phase 0 and Phase 1 core, the **CTRL-01** computer control engine and the
-**DEV-SELF-01** self-development engine are implemented and tested. Read
-`MASTER_BLUEPRINT.md`, `COMPLETE_EXECUTION_ROADMAP_v1_3.md`, `DEVELOPMENT_PROGRESS.md`,
-`KNOWN_ISSUES.md`, `SECURITY_REPORT.md` and `TEST_EVIDENCE.md` first. Do not recreate
-working code. No installer, EXE, APK, automatic software installation, paid API calls
-without approval, or keyboard/mouse input outside an approved control session.
+Read `MASTER_BLUEPRINT.md`, `COMPLETE_EXECUTION_ROADMAP_v1_3.md`, `DEVELOPMENT_PROGRESS.md`,
+`KNOWN_ISSUES.md`, `SECURITY_REPORT.md`, `ACCEPTANCE_MATRIX.md` and `TEST_EVIDENCE.md` before
+continuing. Do not recreate the project, do not re-extract the starter archive, and do not modify
+`mihran94/JARVIS-AI`.
 
-## 1. Close the live acceptance gaps
+## 0. Apply the CI workflow (owner action, one command)
 
-These live acceptance items need owner participation. Offline engineering may proceed in parallel; the verified isolation backend is also required before executing generated code.
+The connected GitHub App has no `workflows` scope, so the new workflow could not be pushed. It is
+complete and verified to apply:
 
-- **A live provider.** Authorise exactly one provider and a spending cap. The credential is
-  entered locally into the credential store; it must never appear in chat, in source, in a
-  URL or in a log. Then run one real `SelfDevPipeline.run(provider_id='<provider>')` and
-  record the request id, model, usage and cost. Until then the adapters keep reporting
-  `not_authorised`, and a mock pass does not establish the live integration.
-- **An owner-observed desktop workflow.** Open a safe test application and type, select,
-  copy, paste and save into the approved workspace using the real Windows adapter. Record
-  the resulting file and its checksum.
-- **One authorised browser workflow.** The Playwright fixture first, then one real site
-  with an explicit approval, one submission and a verified result. No MFA, CAPTCHA or
-  payment.
+```cmd
+git apply ci/ci-workflow.patch
+git add .github/workflows/ci.yml
+git commit -m "ci: pin actions to immutable SHAs and add supply-chain and end-to-end gates"
+git push origin dev/master-development
+```
 
-## 2. Then, in dependency order
+Until that lands, the repository keeps running the previous workflow, which is green but does not
+run the history secret scan, the SBOM check, the licence/vulnerability audit or the browser
+end-to-end job.
 
-- **Phase 2, live voice.** Gemini Live candidate first, behind the existing provider
-  contract. Mute must actually stop capture. Barge-in, device loss and reconnect tested.
-  Four languages with real owner speech, accuracy reported per language.
-- **Phase 3 completion.** Semantic UIA workflows for supported applications and the
-  per-application compatibility matrix filled in with real evidence rather than guesses.
-- **Phase 4.** Reviewable memory with deletion, a trusted MCP registry, a durable
-  scheduler, and scoped Google read access.
-- **Phase 5 completion.** The creative studio and a real DEV-SELF-01 round trip.
+## 1. What is already done
 
-## 3. Phase 0 and Phase 1 residual
+Phases 0, 1, 2, 4, 5 and 6 engines exist and are tested, together with the P0 foundation work:
+hash-pinned lockfiles, a deterministic SBOM, a tree-and-history secret scan, a licence and
+vulnerability audit, a verified Linux isolation backend for generated code, database
+backup/restore/retention, crash recovery, a real-browser end-to-end suite, and the fixed Computer
+control action row.
 
-- **No `LICENSE` file.** The repository is unlicensed until the owner chooses one.
-- **CI actions are not pinned to immutable SHAs** and still target Node 20.
-- **No Python dependency lockfile or SBOM.**
-- **No Playwright end-to-end suite** for the HUD.
-- **OS isolation backend pending.** Generated-code execution now refuses to run on the host. Implement and independently test a genuine filesystem/process/network isolation backend before enabling it.
-- **No backup, restore or retention workflow.**
-- **A stricter gap-selection rule**: score candidates by value, not alphabetically.
-- **A second AI reviewer** for generated patches, when an authorised provider exists.
+## 2. Close the live acceptance gaps (owner participation required)
+
+1. **Live provider.** Authorise exactly one provider and a spending cap. Enter the credential
+   locally; it must never appear in chat, source, a URL or a log. Then run one real request and
+   record the request id, model, usage and cost.
+2. **Owner-observed desktop workflow.** Blocked by the owner's authorisation **and** by
+   `mfc140u.dll`; see `docs/CTRL01_MFC140U_DIAGNOSIS.md`.
+3. **One authorised browser workflow.** Fixture first, then one real site with an explicit
+   approval, one submission and a verified result. No MFA, CAPTCHA or payment.
+4. **Windows PC update.** Follow `docs/PC_UPDATE_PREPARATION.md`. Do not apply it until the owner
+   authorises it.
+
+## 3. Then, in dependency order
+
+- **Wire memory into the planner.** The memory store exists and is poisoning-protected, but no
+  conversation reads it yet.
+- **Review an agent executor adapter.** A gateway request carries no typed arguments, so agent
+  side effects are recorded and refused rather than executed.
+- **Phase 3 completion.** Semantic UIA workflows for supported applications, a restricted CMD
+  tool, verified downloads, a Firefox/Edge engine selection and a compatibility matrix filled in
+  with real evidence.
+- **A Windows isolation backend.** Until one exists and passes the same probe, generated-code
+  execution stays blocked on Windows.
+- **A second AI reviewer** for generated patches, once an authorised provider exists.
+- **A scoring rule for gap selection** that prefers value over alphabetical order.
 
 ## 4. Standing rules
 
-- Every input action and every generated change passes the same policy gateway, broker and
-  audit trail as everything else.
+- Every input action and every generated change passes the same policy gateway, broker and audit
+  trail as everything else.
 - Never treat a mock or a planned integration as working.
-- Never modify the running runtime, the approval mechanism, the execution policy, the
-  sandbox, the emergency stop, credentials, permissions or the deployment controls.
+- Never modify the running runtime, the approval mechanism, the execution policy, the sandbox,
+  the emergency stop, credentials, permissions or the deployment controls.
 - Never commit to the runtime branch, merge, push, activate or deploy without the owner.
 - Never bypass UAC, MFA, CAPTCHAs or site controls.
 - Do not scan unrelated private content; observation requires an approved session.
 - Record exact commands, exit codes, evidence paths and remaining blockers.
 
-## 5. Previously recorded baseline (before fail-closed sandbox regressions)
+## 5. Current verified state
 
 | Check | Result |
 |---|---|
 | `python -m ruff check src tests scripts` | exit 0 |
-| `python -m pytest -q` | 344 passed, 0 failed, 0 skipped |
+| `python -m pytest -q` | 1263 passed, 3 failed (local Python 3.11 vs the required 3.12), 0 skipped |
 | `npm run typecheck` | exit 0 |
 | `npm run test` | 25 passed |
 | `npm run build` | exit 0 |
-| `python scripts/doctor.py` | exit 0, writes nothing |
+| `JARVIS_E2E=1 python -m pytest -q tests/e2e` | 6 passed |
+| `python scripts/secret_scan.py --root .` | clean, tree and history |
+| `python scripts/generate_sbom.py --check` | current |
+| `python scripts/dependency_audit.py` | no denied licence, no known vulnerability |

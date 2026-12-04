@@ -1,4 +1,4 @@
-# Acceptance matrix | Phase 1 + CTRL-01 + DEV-SELF-01
+# Acceptance matrix | Phases 0–6 as built on `dev/master-development`
 
 **Date:** 2026-12-04. Baseline: Master Blueprint v1.2, Execution Roadmap v1.3.
 
@@ -8,81 +8,46 @@ not a pass, and a mock is not a live integration.
 | Requirement | State | Evidence / remaining work |
 |---|---|---|
 | CORE-01 Task orchestration | **Met** | Typed records, bounded steps, durable state. `tests/integration/test_orchestrator.py` |
-| CORE-02 Persistent queue and recovery | **Met** | QUEUED survives a restart; in-flight becomes NEEDS_RECONCILIATION, never re-dispatched. `tests/integration/test_durability.py` |
+| CORE-02 Persistent queue and recovery | **Met** | QUEUED survives a restart; in-flight becomes NEEDS_RECONCILIATION and is never re-dispatched. A real SIGKILL mid-effect is proved by `tests/integration/test_crash_recovery.py` |
 | SEC-01 Owner-controlled policy | **Met** | R0 allow, R1/R2 exact single-use approval, R3 denied. `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py` |
-| SEC-02 Emergency stop | **Met** | Blocks dispatch, cancels eligible work, releases held input, reports in-flight. `test_emergency_stop_releases_keys_and_ends_the_session` |
-| VOI-01 Live multilingual voice | Not started | Phase 2. Needs an authorised provider credential and a spending cap |
-| WIN-01 Windows operator | **Partial** | Real system statistics. Allowlisted app launch and semantic UIA are Phase 3 |
-| FILE-01 File workspace | **Met** | Fresh file, byte-verified read-back, checksum, exact path. Traversal, overwrite and reparse points refused. `tests/security/test_workspace_escape.py` |
-| UI-01 M-CORE HUD | **Met** | React 19 + TypeScript + Vite HUD served from `apps/hud/dist`, plus Computer Control and Self-Development panels. 25 vitest tests |
-| **CTRL-01 Universal computer control** | **Partial — engine implemented, live acceptance unverified** | Typed tools, scoped sessions, exclusive lease, target/process/window/DPI/focus/freshness verification, owner takeover, emergency release, honest per-app capability matrix. `tests/security/test_control_safety.py`. **Outstanding:** an owner-observed mouse-and-keyboard workflow on the live desktop, and one authorised real browser submission |
-| MEM-01 Owner memory | Not started | Phase 4 |
+| SEC-02 Emergency stop | **Met** | Blocks dispatch, cancels eligible work, releases held input, reports in-flight. Proven from the HUD in `tests/e2e/test_hud_e2e.py` |
+| **VOI-01 Live multilingual voice** | **Partial — engine implemented and tested, live blocked** | 200 tests over providers, recorded selection, streaming, wake word, VAD, barge-in, a mute that provably stops capture, device recovery, echo/noise modes, four-language detection, context assembly, voice-to-task planning, resilience and spend limits. **Outstanding:** no credential, no transport, no real microphone; no live provider round trip |
+| WIN-01 Windows operator | **Partial** | Real system statistics. Live desktop acceptance outstanding and additionally blocked by `mfc140u.dll` |
+| FILE-01 File workspace | **Met** | Fresh file, byte-verified read-back, checksum, exact path; traversal, overwrite and reparse points refused |
+| UI-01 M-CORE HUD | **Met** | React 19 + TypeScript + Vite HUD over real backend state, 25 unit tests, **and** a real-server/real-browser end-to-end suite that proves the Computer control action row is visible at 1280×720 without scrolling |
+| **CTRL-01 Universal computer control** | **Partial — engine implemented, live acceptance unverified** | Typed tools, scoped sessions, exclusive lease, target/process/window/DPI/focus/freshness verification, owner takeover, emergency release, honest per-app capability matrix. **Outstanding:** an owner-observed mouse-and-keyboard workflow and one authorised real browser submission |
+| **MEM-01 Owner memory** | **Partial — engine implemented and tested** | Short/long-term, preference, episodic, task and workflow memory; document knowledge base with deterministic local retrieval; owner review, correction, deletion (index entries removed) and export; quarantine and provenance for untrusted content. **Outstanding:** the planner does not yet read memory, so no conversation uses it |
 | BROW-01 Authorized browser task | **Partial** | Playwright DOM adapter and an enforced origin allow-list. A real site workflow still needs owner approval |
-| MCP-01 Tool integration | Not started | Phase 4 |
-| PA-01 Personal assistant | Not started | Phase 4 |
+| **MCP-01 Tool integration** | **Partial — host implemented and tested** | Allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial, a decision object per call. **Outstanding:** the registry starts empty, so no server is trusted |
+| **PA-01 Personal assistant** | **Partial — engine implemented, integrations disabled** | Durable scheduler with at-most-once delivery across a restart, alarms, reminders, notifications, appointment/deadline/departure kinds and a morning briefing; typed Google, weather and news interfaces, all disabled by default; Gmail drafts only, no send path. **Outstanding:** no account, OAuth grant or feed has ever been contacted; departure reminders report `unavailable` |
 | DEV-01 Developer studio | Not started | Phase 5 |
-| **DEV-SELF-01 Autonomous self-development** | **Partial — engine implemented, live provider unverified** | Gap detection cross-checked against the filesystem, prompt minimisation, six provider adapters, response sanitisation, isolated worktree, bounded retry and review bundle logic; generated tests are blocked without verified OS isolation; never activated or merged. `tests/security/test_selfdev_isolation.py`. **Outstanding:** one authorised real AI request and response, and a verified isolated executor |
-| CRE-01 Creative studio | Not started | Phase 5 |
-| YT-01 YouTube workflow | Not started | Phase 5 |
-| OFF-01 Offline fallback | Not started | Phase 6 |
-| MOB-01 Phone companion | Not started | Phase 6 |
-| EXT-01 Business, smart home, market research | Not started | Phase 6 |
+| **DEV-SELF-01 Autonomous self-development** | **Partial — engine implemented, live provider unverified** | Gap detection cross-checked against the filesystem, prompt minimisation, provider adapters, response sanitisation, isolated worktree, bounded retry, review bundle; never activated or merged. A **verified** Linux isolation backend now exists and proves filesystem, network, process, credential and resource isolation at run time. **Outstanding:** one authorised real AI request; Windows cannot be verified, so execution stays blocked there |
+| **CRE-01 Creative studio** | **Partial — engine implemented and tested** | Prompt engine, script and storyboard, consistency, camera/lighting/composition settings, image/video/voice/music/SFX adapters, FFmpeg argv building with no shell, subtitles, thumbnails, artifact verification, copyright checks. **Outstanding:** no live generation provider; no test produces a real encoded video |
+| **YT-01 YouTube workflow** | **Partial — workflow implemented, upload blocked** | Durable ten-stage workflow to owner approval, quality verification that can send a bundle back, single-use publish token, private-only visibility, read-only analytics. **Outstanding:** no upload transport and no authorised API credential |
+| **OFF-01 Offline fallback** | **Partial — engine implemented and tested** | Hardware detection with honest `Unavailable` facts, Lite/Hybrid/Ultra budgets, offline command registry with honest degradation, loopback-only local model adapter. **Outstanding:** no local model runtime present here; the Windows audio enumeration path cannot run on Linux |
+| **MOB-01 Phone companion** | **Partial — engine implemented, not exposed** | Three-step pairing, short-lived credentials, durable revocation that blocks every operation, scoped approvals, remote task status. **Outstanding:** no transport is exposed by the API, no device has been paired, no packaging |
+| **EXT-01 Business, smart home, market research** | **Partial — implemented, simulated or read-only** | Office assistant, financial research and a clearly labelled paper-trading simulation; multi-agent orchestration behind one permission gateway. **Outstanding:** no live broker path exists at all (by design); smart-home control is deliberately not implemented |
 
-## CTRL-01 acceptance detail
+## Supply chain and data protection (new this session)
 
-| Blueprint requirement | State |
-|---|---|
-| Discover application names, launch paths, PIDs, window handles, geometry, DPI, accessibility trees, browser tabs | **Met** — `control/inventory.py`, `control/adapters/windows.py` |
-| Typed broker tools for open/close/switch, inspect, click, double-click, right-click, scroll, drag/drop, key press/release, hotkey, type, clipboard, navigation, tab switching, verification | **Met** — 19 tools in `control/tools.py` |
-| Screenshots, vision and OCR only during a visibly active, consented session | **Met** — observation requires an approved session |
-| Coordinate matching on target, process, tab, geometry, DPI, focus and a fresh observation | **Met** — `ControlSessionManager.check_action` |
-| Re-observe after each meaningful action | **Met** — the broker re-observes per action |
-| Avoid blind coordinate macros and unbounded loops | **Met** — per-action coordinates must be inside the target geometry; a session action budget bounds the loop |
-| Support Chrome, Edge, Firefox, VS Code and Antigravity when installed and authorised | **Met** as an inventory and capability matrix; **unverified** per application |
-| Every input action passes the same policy and broker | **Met** — control actions are normal broker actions |
-| One exclusive desktop input lease | **Met** — `ControlLease` |
-| HUD controller indicator, current app/tab/action, manual takeover, emergency stop, focus-loss abort, timeout, cancellation, key/button release | **Met** — `ControlPanel.tsx` and the control engine |
-| Do not suppress owner input or capture passwords; do not copy secrets into clipboard, logs, screenshots or provider requests | **Met** — credential surfaces are blocked from the inventory; typed text is never logged |
-| Verify a mouse/keyboard workflow in a safe test app | **Partial** — proven against the deterministic simulator in the live server and in the test suite; the UI Automation and Playwright code paths are unit-tested but were not exercised live on this machine (`import pywinauto` fails here), so the live desktop run is outstanding |
-| Browser fixture: navigate, type, select, scroll, submit only after approval, verify result | **Partial** — the adapter and the origin allow-list are implemented and tested; a real submission needs owner approval |
-| Test target/focus mismatch, stale screen, unauthorised URL/window, malicious on-screen instructions, DPI/multi-display, owner interference, emergency stop, key/button release, uncertain external effect | **Met** — `tests/security/test_control_safety.py` |
-
-## DEV-SELF-01 acceptance detail
-
-| Blueprint requirement | State |
-|---|---|
-| Compare approved ids with read-only source, tests and capability inventory; select a bounded low-risk task; exclude credentials, private runtime data and the old JARVIS project | **Met** — `selfdev/gaps.py`, `docs/TRACEABILITY.json` |
-| Generate provider-specific prompts with minimal approved context | **Met** — `selfdev/prompts.py`, with approval, policy, audit, sandbox, credential and config source excluded and the prompt capped |
-| Adapters using official APIs, CLIs, SDKs or permitted browser workflows; no undocumented interface or automatic installation | **Met** as adapters that report their own capability; **blocked** at the live step for want of an authorised credential |
-| Collect responses as untrusted data; record provenance, model, usage and request ids | **Met** — `ProviderResponse` |
-| Extract patches and reject unexpected files, path escape, secret requests, arbitrary commands and malicious instructions | **Met** — `selfdev/sanitize.py` |
-| Second reviewer when available; independent deterministic tests remain mandatory | **Partial** — the deterministic suite is mandatory; a second AI reviewer is not wired |
-| Per-task isolated workspace/worktree outside the running app and owner data, with the prescribed layout | **Met** — `selfdev/workspace.py` |
-| Scoped file editing, not blind paste-and-run | **Met** — patches are applied with `git apply --check` first, into the worktree only |
-| Execute only in an isolated environment with limited filesystem, network, CPU, time and credentials; stop if isolation is unavailable | **Partial** — fail-closed refusal implemented; no generated subprocess is launched. The OS isolation backend remains unimplemented. See `docs/KNOWN_ISSUES.md` and the new regression test. |
-| Apply only to allowed paths; test, inspect failures, ask for a targeted correction, retest under bounded retries | **Met** — one bounded retry after a worktree reset |
-| Record commands, exit codes, evidence, diff, dependency/license/SBOM and secret/security scan results | **Partial** — commands, exit codes, diff and the secret scan are recorded; SBOM is not generated |
-| Produce a verified bundle with a rollback plan; owner reviews and approves; never self-merge or self-activate | **Met** — `activated: false`, `merged: false`, a written rollback plan |
-| Cannot modify its active runtime, approval mechanism, execution policy, sandbox, emergency stop, credentials, permissions or deployment controls | **Met** — those paths are rejected as forbidden targets, and the worktree is outside the source tree |
-| HUD panels for both engines with real backend data | **Met** — `ControlPanel.tsx`, `SelfDevPanel.tsx` |
-| Test provider failure, malicious output, unauthorised file writes, forbidden tool/permission changes, cost and retry limits, cancellation, review denial and rollback | **Met** — `tests/security/test_selfdev_isolation.py` |
-| Mock tests do not establish live AI integration | **Honoured** — every non-mock provider reports `not_authorised` |
-
-## Phase 1 exit gate
-
-| Gate item | Result |
-|---|---|
-| Mock end-to-end task | **Pass** — live in the HUD, task SUCCEEDED, file verified |
-| Negative and security tests | **Prior baseline pass** — 344 backend tests + 25 HUD tests, 0 failed, 0 skipped. New sandbox regressions require latest branch CI. |
-| Restart proven | **Pass** — QUEUED survives; in-flight reconciles |
-| Stop proven | **Pass** — blocks dispatch; releases held input |
-| Audit integrity | **Pass** — chain intact |
+| Requirement | State | Evidence |
+|---|---|---|
+| Python dependency lockfile | **Met** | `requirements.lock` and `requirements-dev.lock`, hash-pinned, installed with `--require-hashes` |
+| SBOM | **Met** | `docs/SBOM.cdx.json`, deterministic, checked in CI |
+| Secret scanning of source and history | **Met** | `scripts/secret_scan.py`; the tree and the whole history are clean |
+| Dependency security and licence checks | **Met** | `scripts/dependency_audit.py`; no denied licence, no known vulnerability in the pinned set |
+| Immutable CI action pinning | **Prepared, awaiting owner application** | `ci/ci.yml` and `ci/ci-workflow.patch`; the App has no `workflows` scope |
+| Database backup, restore and retention | **Met** | `src/jarvis/storage/backup.py`, CLI-wired, 21 tests |
+| Emergency stop and crash recovery | **Met** | Real SIGKILL recovery test; stop proven from the HUD |
+| Playwright HUD end-to-end | **Met** | `tests/e2e/test_hud_e2e.py`, 6 tests against a real server and browser |
+| Verified OS isolation for generated code | **Partial** | Verified on the build machine; hosted Ubuntu runners restrict unprivileged user namespaces, so CI proves the refusal path and the contract. Windows cannot be verified at all |
 
 ## Not yet accepted
 
 - Any live provider credential, entitlement or budget.
-- An owner-observed live desktop mouse and keyboard workflow. Blocked by the owner's
-  authorisation **and** by a missing native dependency on this machine (`mfc140u.dll`), so
-  the CTRL-01 Windows adapter cannot send input here.
+- An owner-observed live desktop mouse and keyboard workflow (blocked by the owner's
+  authorisation **and** by `mfc140u.dll`).
 - One authorised real browser submission.
+- Any live Google, weather, news, YouTube, creative or broker integration.
 - A `LICENSE`.
+- Soak and performance evidence on a real profile.
