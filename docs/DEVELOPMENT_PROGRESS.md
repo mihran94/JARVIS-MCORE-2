@@ -132,6 +132,28 @@ The three backend failures are `test_doctor_writes_nothing`, `test_doctor_report
 and `test_doctor_no_write`. They fail **only** because this build machine runs Python 3.11 and the
 doctor requires 3.12; they are not source defects and they pass on the CI matrix (3.12 and 3.13).
 
+## CI status on the published commits
+
+| Job | Result |
+|---|---|
+| secret scan | **pass** |
+| hud (typecheck, test, build) | **pass** |
+| backend (ubuntu-latest, py3.12) | **pass** |
+| backend (ubuntu-latest, py3.13) | **pass** |
+| backend (windows-latest, py3.12) | 1245 passed, **12 failed** |
+| backend (windows-latest, py3.13) | 1245 passed, **12 failed** |
+
+Every one of the twelve Windows failures is the same assertion: `Refused: Unknown timezone`.
+Windows has no system timezone database, so `zoneinfo` needs the `tzdata` package; it is now a
+pinned dependency and is present in `requirements.lock`. **The workflow that is currently running
+does not install the lockfile** — it installs a hard-coded list of pins that predates `tzdata`.
+Applying `ci/ci-workflow.patch` installs `--require-hashes -r requirements.lock` and resolves all
+twelve. The tests were deliberately **not** weakened or skipped to make the job green.
+
+Two genuine cross-platform defects were found by those Windows legs and are fixed: the office
+reader kept a stray carriage return from a CRLF document, and the secret scan could not read the
+history of a shallow checkout.
+
 ## Honest gaps
 
 1. **No live provider anywhere.** No credential, entitlement or budget has been authorised, so
