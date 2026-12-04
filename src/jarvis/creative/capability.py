@@ -86,10 +86,14 @@ def capability_report(
         },
         'ffmpeg_editing': {
             'status': 'available' if ffmpeg.available else 'unavailable',
-            'detail': ffmpeg.detail,
+            'detail': (
+                f'{ffmpeg.detail}; the output is encoded, then verified by type, length, read-back and '
+                'checksum, and probed with ffprobe when it is installed'
+            ),
             'path': ffmpeg.path,
             'version': ffmpeg.version,
             'installs_anything': False,
+            'verifies_its_output': True,
         },
         'subtitles': {
             'status': 'ready',
@@ -120,7 +124,8 @@ def capability_report(
         'capabilities': capabilities,
         'notes': [
             'The fixture adapters write real bytes and are verified by read-back.',
-            'No remote provider is contacted; unauthorised adapters refuse every call.',
+            'The remote transports are registered but unauthorised: without a credential and an '
+            'explicit authorisation they refuse every call and open no socket.',
             'Nothing is installed: FFmpeg is used only when it is already present.',
         ],
     }

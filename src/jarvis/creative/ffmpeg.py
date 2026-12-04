@@ -47,6 +47,11 @@ ALLOWED_EXTRA_FLAGS: frozenset[str] = frozenset(
         '-map',
         '-filter_complex',
         '-shortest',
+        '-loop',
+        '-framerate',
+        '-preset',
+        '-crf',
+        '-movflags',
     }
 )
 
@@ -194,16 +199,17 @@ def build_ffmpeg_command(
     return command
 
 
-def run_ffmpeg(
+def run_ffmpeg_capture(
     argv: list[str],
     *,
     timeout: float = 120.0,
     cwd: Path | None = None,
 ) -> FfmpegResult:
-    """Run an FFmpeg argument list directly, with no shell.
+    """Run an FFmpeg argument list and report what happened, whatever the exit code.
 
-    Raises DeadlineExceeded when the run exceeds the timeout and ToolFailed when
-    FFmpeg reports a failure.
+    A failed run is not an exception here: the caller is given the exit code and
+    the captured stderr, so it can decide what the failure means and refuse
+    honestly. Only a run that could not start, or that overran its deadline, raises.
     """
     if not argv:
         raise ValidationFailed('an empty command cannot be run')
@@ -223,12 +229,26 @@ def run_ffmpeg(
     except OSError as exc:
         raise ToolFailed(f'FFmpeg could not be started: {exc}') from exc
 
-    result = FfmpegResult(
+    return FfmpegResult(
         argv=list(argv),
         exit_code=completed.returncode,
         stdout=(completed.stdout or '')[-8000:],
         stderr=(completed.stderr or '')[-8000:],
     )
+
+
+def run_ffmpeg(
+    argv: list[str],
+    *,
+    timeout: float = 120.0,
+    cwd: Path | None = None,
+) -> FfmpegResult:
+    """Run an FFmpeg argument list directly, with no shell.
+
+    Raises DeadlineExceeded when the run exceeds the timeout and ToolFailed when
+    FFmpeg reports a failure.
+    """
+    result = run_ffmpeg_capture(argv, timeout=timeout, cwd=cwd)
     if result.exit_code != 0:
         raise ToolFailed(f'FFmpeg exited with code {result.exit_code}: {result.stderr.strip()[:400]}')
     return result

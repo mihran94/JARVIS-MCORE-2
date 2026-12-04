@@ -13,8 +13,9 @@ from pathlib import Path
 from ..core.clock import now
 from ..core.hashing import digest_bytes
 from ..core.paths import FILE_ATTRIBUTE_REPARSE_POINT
-from .models import MediaArtifact, MediaKind, VerificationCheck, VerificationReport
-from .png import read_png_size
+from .media_types import EBML_MAGIC, ISO_BMFF_BRAND, read_jpeg_size, sniff_container
+from .models import MediaArtifact, MediaKind, MediaProbe, VerificationCheck, VerificationReport
+from .png import PNG_SIGNATURE, read_png_size
 from .providers import VIDEO_MAGIC
 from .wav import read_wav_header
 
@@ -23,10 +24,9 @@ def _check(name: str, ok: bool, detail: str) -> VerificationCheck:
     return VerificationCheck(name=name, ok=ok, detail=detail)
 
 
-def _format_checks(artifact: MediaArtifact, data: bytes) -> list[VerificationCheck]:
-    """Checks that tie the bytes on disk to the recorded probe metadata."""
-    probe = artifact.probe
-    if artifact.kind in (MediaKind.IMAGE, MediaKind.THUMBNAIL):
+def _image_checks(probe: MediaProbe, data: bytes) -> list[VerificationCheck]:
+    """Checks that tie an image file to its recorded probe metadata."""
+    if data.startswith(PNG_SIGNATURE):
         try:
             width, height = read_png_size(data)
         except ValueError as exc:
@@ -41,31 +41,87 @@ def _format_checks(artifact: MediaArtifact, data: bytes) -> list[VerificationChe
                 f'the file is {width}x{height} and the probe records {probe.width}x{probe.height}',
             ),
         ]
-    if artifact.kind is MediaKind.AUDIO:
-        try:
-            header = read_wav_header(data)
-        except ValueError as exc:
-            return [_check('wav_header', False, str(exc))]
-        ok = probe.sample_rate is None or header['sample_rate'] == probe.sample_rate
-        return [
-            _check('wav_header', True, f'a valid RIFF/WAVE stream at {header["sample_rate"]} Hz'),
+    if data[:3] == b'\xff\xd8\xff':
+        size = read_jpeg_size(data)
+        complete = size is not None and data[-2:] == b'\xff\xd9'
+        checks = [
             _check(
-                'wav_sample_rate',
-                ok,
-                f'the file is {header["sample_rate"]} Hz and the probe records {probe.sample_rate} Hz',
-            ),
+                'jpeg_header',
+                complete,
+                'a valid JPEG stream' if complete else 'the JPEG stream carries no complete frame',
+            )
         ]
-    if artifact.kind is MediaKind.VIDEO:
-        if probe.container == 'jarvis_fixture':
-            ok = data.startswith(VIDEO_MAGIC)
-            return [
+        if size is not None:
+            expected = (probe.width, probe.height)
+            checks.append(
                 _check(
-                    'video_container',
-                    ok,
-                    'the fixture container header is present' if ok else 'the fixture container header is missing',
+                    'jpeg_dimensions',
+                    expected == size or expected == (None, None),
+                    f'the file is {size[0]}x{size[1]} and the probe records {probe.width}x{probe.height}',
                 )
+            )
+        return checks
+    name = 'png_header' if probe.container == 'png' else 'image_header'
+    return [_check(name, False, 'the file is neither a PNG nor a JPEG image')]
+
+
+def _video_checks(probe: MediaProbe, data: bytes) -> list[VerificationCheck]:
+    """Checks that the bytes carry the header of the container they claim."""
+    container = probe.container
+    if container == 'jarvis_fixture':
+        ok = data.startswith(VIDEO_MAGIC)
+        return [
+            _check(
+                'video_container',
+                ok,
+                'the fixture container header is present' if ok else 'the fixture container header is missing',
+            )
+        ]
+    if container in ('mp4', 'm4v', 'mov'):
+        ok = len(data) >= 12 and data[4:8] == ISO_BMFF_BRAND
+        detail = 'the ISO base media file header is present' if ok else 'the ISO base media file header is missing'
+        return [_check('video_container', ok, detail)]
+    if container in ('webm', 'matroska', 'mkv'):
+        ok = data.startswith(EBML_MAGIC)
+        detail = 'the EBML header is present' if ok else 'the EBML header is missing'
+        return [_check('video_container', ok, detail)]
+    if container == 'avi':
+        ok = data[:4] == b'RIFF' and data[8:12] == b'AVI '
+        detail = 'the AVI header is present' if ok else 'the AVI header is missing'
+        return [_check('video_container', ok, detail)]
+    if container == 'gif':
+        ok = data[:6] in (b'GIF87a', b'GIF89a')
+        detail = 'the GIF header is present' if ok else 'the GIF header is missing'
+        return [_check('video_container', ok, detail)]
+    return [_check('video_container', False, f'no verifier exists for the container {container!r}')]
+
+
+def _format_checks(artifact: MediaArtifact, data: bytes) -> list[VerificationCheck]:
+    """Checks that tie the bytes on disk to the recorded probe metadata."""
+    probe = artifact.probe
+    if artifact.kind in (MediaKind.IMAGE, MediaKind.THUMBNAIL):
+        return _image_checks(probe, data)
+    if artifact.kind is MediaKind.AUDIO:
+        container = sniff_container(data)
+        if container == 'wav':
+            try:
+                header = read_wav_header(data)
+            except ValueError as exc:
+                return [_check('wav_header', False, str(exc))]
+            ok = probe.sample_rate is None or header['sample_rate'] == probe.sample_rate
+            return [
+                _check('wav_header', True, f'a valid RIFF/WAVE stream at {header["sample_rate"]} Hz'),
+                _check(
+                    'wav_sample_rate',
+                    ok,
+                    f'the file is {header["sample_rate"]} Hz and the probe records {probe.sample_rate} Hz',
+                ),
             ]
-        return [_check('video_container', False, f'no verifier exists for the container {probe.container!r}')]
+        if container in ('mp3', 'ogg', 'flac'):
+            return [_check('audio_container', True, f'a valid {container} audio stream')]
+        return [_check('audio_container', False, 'the file is not a recognised audio stream')]
+    if artifact.kind is MediaKind.VIDEO:
+        return _video_checks(probe, data)
     if artifact.kind is MediaKind.SUBTITLE:
         try:
             text = data.decode('utf-8')

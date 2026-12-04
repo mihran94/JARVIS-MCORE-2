@@ -508,8 +508,11 @@ def default_providers() -> dict[str, Any]:
 
     The local fixtures are available. The remote adapters are registered so that the
     capability report can name them as unauthorised instead of pretending they do not
-    exist.
+    exist. The transports are registered too: they hold no credential and no
+    authorisation, so they report 'not_authorised' and refuse every call.
     """
+    from .transports import default_transports
+
     providers: dict[str, Any] = {
         'fixture-image': FixtureImageProvider(),
         'fixture-video': FixtureVideoProvider(),
@@ -520,6 +523,7 @@ def default_providers() -> dict[str, Any]:
         'remote-video': RemoteCreativeProvider('remote-video', kind='video'),
         'remote-voice': RemoteCreativeProvider('remote-voice', kind='voice'),
     }
+    providers.update(default_transports())
     return providers
 
 

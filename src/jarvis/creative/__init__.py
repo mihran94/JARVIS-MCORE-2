@@ -5,8 +5,9 @@ consistent shots, generated assets, subtitles, a thumbnail, a verified manifest 
 originality report.
 
 Everything here is local and deterministic. The fixture adapters write real bytes and
-are verified by read-back. No remote provider is contacted, nothing is installed, and
-no capability that was never exercised is reported as working.
+are verified by read-back. The remote transports are registered but unauthorised:
+they hold no credential, so they refuse every call and open no socket. Nothing is
+installed, and no capability that was never exercised is reported as working.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from .consistency import (
     consistency_report,
 )
 from .copyright import DEFAULT_THRESHOLD, check_originality, similarity
+from .encode import EncodedMedia, compose_verified_video
 from .ffmpeg import (
     ALLOWED_EXTRA_FLAGS,
     FfmpegResult,
@@ -30,7 +32,9 @@ from .ffmpeg import (
     detect_ffprobe,
     probe_media,
     run_ffmpeg,
+    run_ffmpeg_capture,
 )
+from .media_types import container_matches, container_mime, container_suffix, sniff_container
 from .models import (
     AspectRatio,
     AudioKind,
@@ -89,6 +93,17 @@ from .settings import CreativeSettings
 from .studio import CreativeProject, CreativeStudio, build_creative_studio
 from .subtitles import SubtitleCue, cues_from_script, render_srt, render_vtt, write_subtitles
 from .thumbnails import ThumbnailSpec, create_thumbnail
+from .transports import (
+    ImageTransport,
+    MusicTransport,
+    RemoteTransport,
+    SfxTransport,
+    TransportUsage,
+    VideoTransport,
+    VoiceTransport,
+    build_transports,
+    default_transports,
+)
 from .verification import verify_artifact, verify_artifacts
 
 __all__ = [
@@ -110,6 +125,7 @@ __all__ = [
     'CopyrightFinding',
     'CopyrightReport',
     'DEFAULT_THRESHOLD',
+    'EncodedMedia',
     'FfmpegResult',
     'FfmpegStatus',
     'FixtureImageProvider',
@@ -118,6 +134,7 @@ __all__ = [
     'FixtureVideoProvider',
     'FixtureVoiceProvider',
     'ImageRequest',
+    'ImageTransport',
     'LicenseKind',
     'LensType',
     'LightingStyle',
@@ -127,24 +144,30 @@ __all__ = [
     'MediaKind',
     'MediaProbe',
     'MusicRequest',
+    'MusicTransport',
     'PromptSpec',
     'ProviderCapability',
     'ProvenanceRecord',
     'RemoteCreativeProvider',
+    'RemoteTransport',
     'RenderedPrompt',
     'SceneSpec',
     'ScriptDocument',
     'SfxRequest',
+    'SfxTransport',
     'ShotSpec',
     'ShotType',
     'Storyboard',
     'SubtitleCue',
     'ThumbnailSpec',
+    'TransportUsage',
     'VerificationCheck',
     'VerificationReport',
     'VideoRequest',
+    'VideoTransport',
     'VisualStyle',
     'VoiceRequest',
+    'VoiceTransport',
     'assert_consistent',
     'build_creative_studio',
     'build_cinematic_prompt',
@@ -153,14 +176,20 @@ __all__ = [
     'build_prompt',
     'build_script',
     'build_storyboard',
+    'build_transports',
     'build_video_prompt',
     'capability_report',
     'check_originality',
+    'compose_verified_video',
     'compose_video',
     'consistency_report',
+    'container_matches',
+    'container_mime',
+    'container_suffix',
     'create_thumbnail',
     'cues_from_script',
     'default_providers',
+    'default_transports',
     'detect_ffmpeg',
     'detect_ffprobe',
     'generate_music',
@@ -171,7 +200,9 @@ __all__ = [
     'render_srt',
     'render_vtt',
     'run_ffmpeg',
+    'run_ffmpeg_capture',
     'similarity',
+    'sniff_container',
     'verify_artifact',
     'verify_artifacts',
     'write_subtitles',

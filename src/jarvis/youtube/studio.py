@@ -246,6 +246,7 @@ class YouTubeStudio:
             'description': seo.description if seo else bundle.brief,
             'visibility': VISIBILITY_PRIVATE,
             'bundle_id': bundle.bundle_id,
+            'approval': approval,
         }
         result = self.api.upload_private(path=Path(source.path), metadata=metadata)
 

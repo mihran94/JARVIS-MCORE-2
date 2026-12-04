@@ -35,6 +35,7 @@ from .models import (
 )
 from .quality import EXPECTED_KINDS, QualityVerifier
 from .studio import YouTubeStudio, build_youtube_studio
+from .transports import YouTubeDataApiTransport, default_transport
 from .workflow import YouTubeWorkflow
 from .youtube_api import (
     ApiCapability,
@@ -68,10 +69,12 @@ __all__ = [
     'UploadTransport',
     'VISIBILITY_PRIVATE',
     'YouTubeApiClient',
+    'YouTubeDataApiTransport',
     'YouTubeStudio',
     'YouTubeWorkflow',
     'build_youtube_studio',
     'capability_report',
+    'default_transport',
     'parse_model',
     'stage_index',
 ]

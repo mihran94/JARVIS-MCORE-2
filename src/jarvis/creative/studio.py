@@ -24,7 +24,8 @@ from ..core.paths import assert_within, checked_directory
 from .capability import capability_report
 from .consistency import assert_consistent
 from .copyright import check_originality
-from .ffmpeg import FFMPEG_BINARY, compose_video
+from .encode import compose_verified_video
+from .ffmpeg import FFMPEG_BINARY
 from .models import (
     ConsistencyRecord,
     CopyrightReport,
@@ -75,11 +76,14 @@ class CreativeStudio:
         *,
         workspace: Path,
         providers: dict[str, Any] | None = None,
+        transports: dict[str, Any] | None = None,
         clock=now,
         ffmpeg_binary: str = FFMPEG_BINARY,
     ) -> None:
         self.workspace = checked_directory(Path(workspace), create=True)
         self.providers = dict(providers) if providers is not None else default_providers()
+        if transports:
+            self.providers.update(transports)
         self.clock = clock
         self.ffmpeg_binary = ffmpeg_binary
         self._projects: dict[str, CreativeProject] = {}
@@ -360,33 +364,24 @@ class CreativeStudio:
     ) -> MediaArtifact:
         """Compose media with FFmpeg and verify the output.
 
+        The output is a real encoded video when FFmpeg is installed: the run is
+        captured, the file is verified by type, length, read-back and checksum, and
+        the container and the stream are read with ffprobe when it is available.
+
         Refuses honestly when FFmpeg is not installed. Nothing is installed in its
         place.
         """
         project = self.project(project_id)
         output = self.project_dir(project_id) / 'edit' / f'{output_name}.mp4'
         output.parent.mkdir(parents=True, exist_ok=True)
-        compose_video(
-            inputs=inputs,
+        encoded = compose_verified_video(
+            inputs=list(inputs),
             output=output,
             binary=self.ffmpeg_binary,
             extra_args=extra_args,
+            clock=self.clock,
         )
-        data = output.read_bytes()
-        artifact = MediaArtifact(
-            artifact_id=new_id('art'),
-            kind=MediaKind.VIDEO,
-            path=str(output),
-            byte_length=len(data),
-            checksum=digest_bytes(data),
-            probe=artifact_probe_for(output),
-            provenance=ProvenanceRecord(
-                provider_id=f'ffmpeg:{self.ffmpeg_binary}',
-                source='local FFmpeg composition',
-                notes='composed locally with FFmpeg; no service was contacted',
-            ),
-            created_at=self.clock(),
-        )
+        artifact = encoded.artifact
         self.verify(artifact)
         project.stage = 'editing'
         return self._record(project, artifact)
@@ -505,17 +500,21 @@ def build_creative_studio(
     *,
     workspace: Path,
     providers: dict[str, Any] | None = None,
+    transports: dict[str, Any] | None = None,
     clock=now,
     ffmpeg_binary: str = FFMPEG_BINARY,
 ) -> CreativeStudio:
     """Build a Creative Studio rooted at 'workspace'.
 
     This is the integration point for the app, the API and the HUD: the caller owns
-    the workspace directory and the clock, and the studio owns everything else.
+    the workspace directory, the clock and the transports. The transports are the
+    adapters that reach a provider; without a credential and an explicit
+    authorisation they stay unreachable.
     """
     return CreativeStudio(
         workspace=workspace,
         providers=providers,
+        transports=transports,
         clock=clock,
         ffmpeg_binary=ffmpeg_binary,
     )
