@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.ids import new_id
 from .models import GapStatus
+from .selection import GapScore, rank_gaps
 
 #: Requirement IDs in the blueprint's priority table, e.g. ``| CORE-01 | ... |``.
 _REQUIREMENT_ROW = re.compile(r'^\|\s*([A-Z][A-Z0-9\-]{2,12})\s*\|([^|]*)\|([^|]*)\|([^|]*)\|', re.MULTILINE)
@@ -293,3 +294,50 @@ def select_bounded_task(gaps: list[Gap]) -> Gap | None:
     # Unimplemented first, then the earliest requirement id, so the choice is repeatable.
     actionable.sort(key=lambda gap: (gap.status != GapStatus.UNIMPLEMENTED, gap.requirement_id))
     return actionable[0]
+
+
+class GapSelection(BaseModel):
+    """A chosen gap together with the score breakdown that chose it.
+
+    The breakdown is part of the result on purpose: a selection that cannot be
+    explained is a selection the owner cannot trust.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    gap: Gap
+    score: GapScore
+    ranking: list[GapScore] = Field(default_factory=list)
+    considered: int = 0
+
+
+def select_by_priority(gaps: list[Gap], *, include_implemented: bool = False) -> GapSelection | None:
+    """Pick the highest-value gap and explain the choice.
+
+    Unlike :func:`select_bounded_task`, this ranks by value rather than by name: the
+    blueprint priority dominates, the requirement criticality adds a bounded bonus, a
+    partial implementation is a small advantage, a bounded risk score is subtracted and
+    a gap that waits on an owner credential is deprioritised. Ties break on a stable
+    key, so the same input always produces the same answer.
+
+    Returns ``None`` when there is no candidate at all.
+    """
+    ranking = rank_gaps(gaps, include_implemented=include_implemented)
+    if not ranking:
+        return None
+    by_gap_id = {gap.gap_id: gap for gap in gaps}
+    chosen = by_gap_id.get(ranking[0].gap_id)
+    if chosen is None:  # pragma: no cover - defensive; the ids come from the same list
+        return None
+    return GapSelection(gap=chosen, score=ranking[0], ranking=ranking, considered=len(ranking))
+
+
+def select_priority_task(gaps: list[Gap]) -> Gap | None:
+    """The gap with the highest value, or ``None`` when there is no candidate.
+
+    This is the value-ordered counterpart of :func:`select_bounded_task`. Both stay
+    available: the bounded selector answers "what is safe?", this one answers "what is
+    worth doing next?".
+    """
+    selection = select_by_priority(gaps)
+    return selection.gap if selection is not None else None
