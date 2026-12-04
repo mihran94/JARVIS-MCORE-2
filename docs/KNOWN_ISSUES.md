@@ -6,17 +6,19 @@ Open defects and limitations, most severe first. Nothing here is a simulated suc
 
 ## Security
 
-### 1. No OS-level network isolation in the self-development sandbox
+### 1. Generated-code execution is blocked pending a reviewed OS isolation backend
 
-`src/jarvis/selfdev/sandbox.py` scrubs the environment, allowlists the command and
-enforces a wall-clock ceiling, but it does **not** block network access. `NO_PROXY=*` and
-`PIP_NO_INDEX=1` are deterrents, not a firewall.
+A linked Git worktree is not a security sandbox. The executor now fails closed:
+it does not launch a subprocess and returns `isolation_ok=False` when no verified
+filesystem, process and network isolation backend is configured. This applies to
+mock and real provider output. Normal developer and hosted CI tests are unaffected.
 
-*Impact:* generated code in an isolated worktree could still open a socket.
-*Mitigation:* the worktree is disposable, the command is allowlisted to test runners, and
-no credential is present in the environment.
-*Next:* configure a per-run firewall rule, or refuse to execute when the platform cannot
-guarantee isolation.
+*Impact:* self-development may prepare a patch in its separate worktree, but it
+cannot produce an accepted test result on this executor. Do not activate that patch.
+*Next:* implement and independently verify a least-privilege isolation backend, including
+filesystem scope, network denial, credential isolation and process-tree resource limits.
+Until then execution must remain blocked. Regression coverage was added in
+`tests/security/test_selfdev_isolation.py`; consult the latest branch CI for its result.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
 
@@ -78,7 +80,7 @@ programs that share a display name would still collapse; that was not observed h
 
 With `provider_id='mock'` the engine produces a placeholder module that records which
 requirement it was generated for. It demonstrates the full pipeline — prompt, response,
-sanitisation, worktree, sandboxed test, bundle — but it does not implement a capability.
+sanitisation and worktree preparation — but it does not implement a capability. Generated-test execution is blocked until verified isolation exists.
 The requirement it currently selects is a roadmap bookkeeping task (F0-01), not a
 product capability.
 
