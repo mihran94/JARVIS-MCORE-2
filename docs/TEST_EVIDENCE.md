@@ -5,7 +5,8 @@
 **Python:** 3.12.4
 **Profile:** lite
 **Provider:** mock (no AI inference)
-**Commit SHA:** none — no repository was created
+**Repository:** `mihran94/JARVIS-MCORE-2` (public), branches `main` and
+`dev/master-development` carrying the same commit.
 
 ## Commands and exit codes
 
