@@ -12,8 +12,9 @@ import sqlite3
 from typing import Any
 
 from ..storage.db import Database
+from .binding import BindAuthorisation
 from .models import DeviceStatus, MobileScope, PairedDevice, PairingRequest
-from .schema import apply
+from .schema import apply, apply_transport
 
 
 def _scopes(value: str) -> tuple[MobileScope, ...]:
@@ -39,7 +40,33 @@ class MobileStore:
 
     def __init__(self, db: Database) -> None:
         self.db = db
+        self._transport_ready = False
         apply(db.conn)
+
+    def _ensure_transport_tables(self) -> None:
+        """Create the transport tables the first time the transport is used."""
+        if self._transport_ready:
+            return
+        apply_transport(self.db.conn)
+        self._transport_ready = True
+
+    def _optional_query(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        """A query that tolerates a transport table that was never created."""
+        try:
+            return self.db.query(sql, params)
+        except sqlite3.OperationalError as error:
+            if 'no such table' in str(error):
+                return []
+            raise
+
+    def _optional_one(self, sql: str, params: tuple[Any, ...] = ()) -> sqlite3.Row | None:
+        """A single row query that tolerates a transport table that was never created."""
+        try:
+            return self.db.one(sql, params)
+        except sqlite3.OperationalError as error:
+            if 'no such table' in str(error):
+                return None
+            raise
 
     # ------------------------------------------------------------------ pairings
     def create_request(
@@ -123,6 +150,28 @@ class MobileStore:
             consumed_at=row['consumed_at'],
         )
 
+    def list_requests(self, status: DeviceStatus | None = None) -> list[PairingRequest]:
+        """Every pairing request, optionally only the ones in one state."""
+        if status is None:
+            rows = self.db.query('SELECT * FROM mobile_pairings ORDER BY created_at')
+        else:
+            rows = self.db.query(
+                'SELECT * FROM mobile_pairings WHERE status = ? ORDER BY created_at',
+                (status.value,),
+            )
+        return [
+            PairingRequest(
+                request_id=row['request_id'],
+                label=row['label'],
+                status=DeviceStatus(row['status']),
+                scopes=_scopes(row['scopes']),
+                created_at=float(row['created_at']),
+                expires_at=float(row['expires_at']),
+                consumed_at=row['consumed_at'],
+            )
+            for row in rows
+        ]
+
     def request_code_fingerprint(self, request_id: str) -> str | None:
         row = self.db.one('SELECT code_fingerprint FROM mobile_pairings WHERE request_id = ?', (request_id,))
         if row is None:
@@ -189,6 +238,86 @@ class MobileStore:
             expires_at=float(row['expires_at']),
             revoked_at=row['revoked_at'],
             last_seen_at=row['last_seen_at'],
+        )
+
+    # ----------------------------------------------------------- request nonces
+    def claim_nonce(self, device_id: str, nonce: str, *, used_at: float, expires_at: float) -> bool:
+        """Claim a signed-request nonce for one device.
+
+        Returns False when the nonce was already used, so a captured signed
+        request cannot be replayed.
+        """
+        self._ensure_transport_tables()
+        with self.db.tx() as cur:
+            cur.execute(
+                'INSERT OR IGNORE INTO mobile_request_nonces (device_id, nonce, used_at, expires_at) '
+                'VALUES (?, ?, ?, ?)',
+                (device_id, nonce, used_at, expires_at),
+            )
+            return cur.rowcount > 0
+
+    def prune_nonces(self, *, before: float) -> int:
+        """Drop the nonces that can no longer be replayed. Returns how many went."""
+        with self.db.tx() as cur:
+            cur.execute('DELETE FROM mobile_request_nonces WHERE expires_at <= ?', (before,))
+            return max(cur.rowcount, 0)
+
+    # ------------------------------------------------------- bind authorisations
+    def record_bind_authorisation(self, authorisation: BindAuthorisation) -> None:
+        """Record (or replace) the owner authorisation for one bind address."""
+        self._ensure_transport_tables()
+        with self.db.tx() as cur:
+            cur.execute(
+                'INSERT INTO mobile_bind_authorisations '
+                '(bind_host, owner_id, reason, authorised_at, expires_at, revoked_at) '
+                'VALUES (?, ?, ?, ?, ?, ?) '
+                'ON CONFLICT(bind_host) DO UPDATE SET owner_id = excluded.owner_id, '
+                'reason = excluded.reason, authorised_at = excluded.authorised_at, '
+                'expires_at = excluded.expires_at, revoked_at = excluded.revoked_at',
+                (
+                    authorisation.bind_host.strip().lower(),
+                    authorisation.owner_id,
+                    authorisation.reason,
+                    authorisation.authorised_at,
+                    authorisation.expires_at,
+                    authorisation.revoked_at,
+                ),
+            )
+
+    def get_bind_authorisation(self, bind_host: str) -> BindAuthorisation | None:
+        """The recorded authorisation for one address, if there is one."""
+        row = self._optional_one(
+            'SELECT * FROM mobile_bind_authorisations WHERE bind_host = ?',
+            (str(bind_host).strip().lower(),),
+        )
+        if row is None:
+            return None
+        return self._row_to_bind_authorisation(row)
+
+    def list_bind_authorisations(self) -> list[BindAuthorisation]:
+        """Every recorded bind authorisation."""
+        rows = self._optional_query('SELECT * FROM mobile_bind_authorisations ORDER BY authorised_at')
+        return [self._row_to_bind_authorisation(row) for row in rows]
+
+    def revoke_bind_authorisation(self, bind_host: str, *, revoked_at: float) -> bool:
+        """Revoke the authorisation for one address. A revoked bind is refused."""
+        self._ensure_transport_tables()
+        with self.db.tx() as cur:
+            cur.execute(
+                'UPDATE mobile_bind_authorisations SET revoked_at = ? WHERE bind_host = ?',
+                (revoked_at, str(bind_host).strip().lower()),
+            )
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _row_to_bind_authorisation(row: sqlite3.Row) -> BindAuthorisation:
+        return BindAuthorisation(
+            bind_host=row['bind_host'],
+            owner_id=row['owner_id'],
+            reason=row['reason'],
+            authorised_at=float(row['authorised_at']),
+            expires_at=float(row['expires_at']),
+            revoked_at=row['revoked_at'],
         )
 
     # ------------------------------------------------------------------- counts

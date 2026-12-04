@@ -51,6 +51,34 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
     ),
 ]
 
+#: The transport tables of the companion API.
+#:
+#: They are applied on first use, not at start-up. They hold the replay cache
+#: of the signed requests and the owner's bind authorisations, and an
+#: installation that never pairs a phone does not need them at all.
+TRANSPORT_STATEMENTS: list[str] = [
+    """
+    CREATE TABLE IF NOT EXISTS mobile_request_nonces (
+      device_id  TEXT NOT NULL,
+      nonce      TEXT NOT NULL,
+      used_at    REAL NOT NULL,
+      expires_at REAL NOT NULL,
+      PRIMARY KEY (device_id, nonce)
+    )
+    """,
+    'CREATE INDEX IF NOT EXISTS idx_mobile_request_nonces_expiry ON mobile_request_nonces(expires_at)',
+    """
+    CREATE TABLE IF NOT EXISTS mobile_bind_authorisations (
+      bind_host     TEXT PRIMARY KEY,
+      owner_id      TEXT NOT NULL,
+      reason        TEXT NOT NULL,
+      authorised_at REAL NOT NULL,
+      expires_at    REAL NOT NULL,
+      revoked_at    REAL
+    )
+    """,
+]
+
 
 def _run(conn: sqlite3.Connection, statements: list[str], final: tuple[str, tuple[object, ...]]) -> None:
     """Apply the statements and the version marker inside one transaction."""
@@ -95,4 +123,15 @@ def apply(conn: sqlite3.Connection) -> list[int]:
     return newly_applied
 
 
-__all__ = ['MIGRATIONS', 'apply']
+def apply_transport(conn: sqlite3.Connection) -> list[str]:
+    """Apply the transport tables. Idempotent.
+
+    The transport tables are separate from the versioned package migrations:
+    they are transport state, not owner data, and they are created the first
+    time the companion transport is actually used.
+    """
+    _run(conn, TRANSPORT_STATEMENTS, ('SELECT 1', ()))
+    return list(TRANSPORT_STATEMENTS)
+
+
+__all__ = ['MIGRATIONS', 'TRANSPORT_STATEMENTS', 'apply', 'apply_transport']
