@@ -103,94 +103,135 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
   const adapterlessCount = apps.filter((app) => app.installed && !app.adapter_available).length;
 
   return (
-    <section className="panel block" aria-label="Computer control">
-      <h2>Computer control</h2>
+    <section className="panel block panel-pinned" aria-label="Computer control">
+      {/* Everything that may grow lives in one scroll area. The action row below is a
+          sibling, not a child, so its sticky offset resolves against the page and it stays
+          reachable without scrolling the panel. */}
+      <div className="panel-scroll">
+        <h2>Computer control</h2>
 
-      <div className="row-head">
-        <span>Controller</span>
-        <span className="badge" data-s={active ? 'RUNNING' : 'BLOCKED'}>
-          {active ? 'ON' : 'OFF'}
-        </span>
-      </div>
-      <p className="muted">
-        {active
-          ? `Session active. ${session?.actions_used ?? 0}/${session?.max_actions ?? 0} actions used.`
-          : 'Control is off. An owner-approved, time-limited session is required.'}
-      </p>
+        <div className="row-head">
+          <span>Controller</span>
+          <span className="badge" data-s={active ? 'RUNNING' : 'BLOCKED'}>
+            {active ? 'ON' : 'OFF'}
+          </span>
+        </div>
+        <p className="muted">
+          {active
+            ? `Session active. ${session?.actions_used ?? 0}/${session?.max_actions ?? 0} actions used.`
+            : 'Control is off. An owner-approved, time-limited session is required.'}
+        </p>
 
-      {session ? (
-        <div className="kv">
-          <div>
-            <dt>State</dt>
-            <dd>{session.state}</dd>
-          </div>
-          <div>
-            <dt>Apps</dt>
-            <dd>{session.allowed_apps.join(', ') || 'none'}</dd>
-          </div>
-          <div>
-            <dt>Categories</dt>
-            <dd>{session.allowed_categories.join(', ') || 'none'}</dd>
-          </div>
-          <div>
-            <dt>Expires</dt>
-            <dd>{new Date(session.expires_at * 1000).toLocaleTimeString()}</dd>
-          </div>
-          <div>
-            <dt>Last action</dt>
-            <dd>{session.last_action ?? 'none'}</dd>
-          </div>
-          {session.last_error ? (
+        {session ? (
+          <div className="kv">
             <div>
-              <dt>Last error</dt>
-              <dd>{session.last_error}</dd>
+              <dt>State</dt>
+              <dd>{session.state}</dd>
             </div>
+            <div>
+              <dt>Apps</dt>
+              <dd>{session.allowed_apps.join(', ') || 'none'}</dd>
+            </div>
+            <div>
+              <dt>Categories</dt>
+              <dd>{session.allowed_categories.join(', ') || 'none'}</dd>
+            </div>
+            <div>
+              <dt>Expires</dt>
+              <dd>{new Date(session.expires_at * 1000).toLocaleTimeString()}</dd>
+            </div>
+            <div>
+              <dt>Last action</dt>
+              <dd>{session.last_action ?? 'none'}</dd>
+            </div>
+            {session.last_error ? (
+              <div>
+                <dt>Last error</dt>
+                <dd>{session.last_error}</dd>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="not-configured">No control session. Start one to enable scoped control.</p>
+        )}
+
+        <h3>Approved applications</h3>
+        <div className="chip-row">
+          {driveableApps.map((app) => (
+            <button
+              key={app.app_id}
+              type="button"
+              className={`chip${selectedApps.includes(app.app_id) ? ' chip-on' : ''}`}
+              title={`${app.name} - ${app.capability_status}: ${app.note}`}
+              onClick={() => toggle(app.app_id, selectedApps, setSelectedApps)}
+            >
+              {app.name} <span className="muted">{app.capability_status}</span>
+            </button>
+          ))}
+          {driveableApps.length === 0 ? (
+            <span className="muted">no application with a reviewed adapter was detected</span>
           ) : null}
         </div>
-      ) : (
-        <p className="not-configured">No control session. Start one to enable scoped control.</p>
-      )}
+        {adapterlessCount > 0 ? (
+          <p className="muted">
+            {adapterlessCount} other installed{' '}
+            {adapterlessCount === 1 ? 'program has' : 'programs have'} no reviewed adapter and cannot be
+            scoped.
+          </p>
+        ) : null}
 
-      <h3>Approved applications</h3>
-      <div className="chip-row">
-        {driveableApps.map((app) => (
-          <button
-            key={app.app_id}
-            type="button"
-            className={`chip${selectedApps.includes(app.app_id) ? ' chip-on' : ''}`}
-            title={`${app.name} - ${app.capability_status}: ${app.note}`}
-            onClick={() => toggle(app.app_id, selectedApps, setSelectedApps)}
-          >
-            {app.name} <span className="muted">{app.capability_status}</span>
-          </button>
-        ))}
-        {driveableApps.length === 0 ? (
-          <span className="muted">no application with a reviewed adapter was detected</span>
+        <h3>Approved operations</h3>
+        <div className="chip-row">
+          {CATEGORY_OPTIONS.map((category) => (
+            <button
+              key={category}
+              type="button"
+              className={`chip${selectedCategories.includes(category) ? ' chip-on' : ''}`}
+              onClick={() => toggle(category, selectedCategories, setSelectedCategories)}
+            >
+              {category}
+            </button>
+          ))}
+        </div>
+
+        <h3>Adapters</h3>
+        <ul className="list">
+          {Object.entries(status?.adapters ?? {}).map(([name, info]) => (
+            <li key={name}>
+              <div className="row-head">
+                <span>{name}</span>
+                <span className="badge" data-s={info.available ? 'RUNNING' : 'BLOCKED'}>
+                  {info.available ? 'available' : 'unavailable'}
+                </span>
+              </div>
+              <div className="task-id">{info.detail}</div>
+            </li>
+          ))}
+        </ul>
+
+        {targets.length > 0 ? (
+          <>
+            <h3>Observable targets</h3>
+            <ul className="list">
+              {targets.map((target) => (
+                <li key={target.target_id}>
+                  <div className="row-head">
+                    <span>{target.window_title ?? target.app_id}</span>
+                    <span className="badge" data-s={target.foreground ? 'RUNNING' : 'BLOCKED'}>
+                      {target.foreground ? 'foreground' : 'background'}
+                    </span>
+                  </div>
+                  <div className="task-id">
+                    {target.app_id} pid={target.pid ?? '-'} hwnd={target.hwnd ?? '-'} dpi={target.dpi_scale}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : null}
       </div>
-      {adapterlessCount > 0 ? (
-        <p className="muted">
-          {adapterlessCount} other installed{' '}
-          {adapterlessCount === 1 ? 'program has' : 'programs have'} no reviewed adapter and cannot be
-          scoped.
-        </p>
-      ) : null}
 
-      <h3>Approved operations</h3>
-      <div className="chip-row">
-        {CATEGORY_OPTIONS.map((category) => (
-          <button
-            key={category}
-            type="button"
-            className={`chip${selectedCategories.includes(category) ? ' chip-on' : ''}`}
-            onClick={() => toggle(category, selectedCategories, setSelectedCategories)}
-          >
-            {category}
-          </button>
-        ))}
-      </div>
-
-      <div className="btn-row panel-actions">
+      <div className="btn-row panel-actions" data-testid="control-actions">
         <button type="button" className="btn small primary" disabled={busy} onClick={startSession}>
           Start scoped session
         </button>
@@ -204,42 +245,6 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
           Emergency stop
         </button>
       </div>
-
-      <h3>Adapters</h3>
-      <ul className="list">
-        {Object.entries(status?.adapters ?? {}).map(([name, info]) => (
-          <li key={name}>
-            <div className="row-head">
-              <span>{name}</span>
-              <span className="badge" data-s={info.available ? 'RUNNING' : 'BLOCKED'}>
-                {info.available ? 'available' : 'unavailable'}
-              </span>
-            </div>
-            <div className="task-id">{info.detail}</div>
-          </li>
-        ))}
-      </ul>
-
-      {targets.length > 0 ? (
-        <>
-          <h3>Observable targets</h3>
-          <ul className="list">
-            {targets.map((target) => (
-              <li key={target.target_id}>
-                <div className="row-head">
-                  <span>{target.window_title ?? target.app_id}</span>
-                  <span className="badge" data-s={target.foreground ? 'RUNNING' : 'BLOCKED'}>
-                    {target.foreground ? 'foreground' : 'background'}
-                  </span>
-                </div>
-                <div className="task-id">
-                  {target.app_id} pid={target.pid ?? '-'} hwnd={target.hwnd ?? '-'} dpi={target.dpi_scale}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
     </section>
   );
 }

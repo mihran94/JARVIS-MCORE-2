@@ -11,9 +11,17 @@ metrics = ["psutil==7.2.2"]
 # Loopback-only local API. Not required by the CLI.
 api = ["fastapi==0.162.0", "uvicorn==0.54.0", "pydantic==2.14.2", "websockets==17.4"]
 test = ["pytest==9.2.0", "pytest-asyncio==1.4.1.post1", "httpx==0.28.1"]
+# Lint and formatting gate. Pinned so CI cannot drift to a different rule set.
+lint = ["ruff==0.17.4"]
+# Browser end-to-end suite. Only the dedicated e2e job installs this.
+e2e = ["playwright==1.65.2"]
+# Supply-chain audit tooling. Used by the supply-chain job only.
+audit = ["pip-audit==2.10.1"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# tests/e2e is deliberately excluded: it needs a built HUD and a real browser, and it is
+# run by its own CI job with JARVIS_E2E=1. Invoke it explicitly to run it.
+testpaths = ["tests/unit", "tests/integration", "tests/security"]
 pythonpath = ["src", "tests"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"

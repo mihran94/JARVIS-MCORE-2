@@ -10,18 +10,30 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
+from .agents import build_agent_stack
 from .approvals.service import ApprovalService
 from .audit.log import AuditLog
 from .config import PROFILE_MODES, Config
 from .control.runtime import ControlRuntime, build_default_runtime
 from .core.errors import Refused
 from .core.paths import checked_directory, default_root
+from .creative import build_creative_studio
 from .diagnostics.system_stats import collect
+from .hardware import build_hardware_manager
+from .integrations import build_default_registry
+from .markets import build_paper_trading
+from .mcp import McpRegistry, McpToolGateway
+from .memory import build_memory_service
+from .mobile import build_mobile_companion
+from .office import build_office_assistant
+from .offline import build_offline_stack
 from .policy.engine import PolicyEngine
 from .policy.registry import ToolRegistry
 from .providers.mock import MockProvider
 from .providers.router import ProviderRouter
+from .scheduler import build_scheduler
 from .selfdev.pipeline import SelfDevPipeline
 from .storage.db import Database
 from .storage.migrations import apply as apply_migrations
@@ -29,6 +41,8 @@ from .storage.repositories import Repositories
 from .tasks.orchestrator import Orchestrator
 from .tools.broker import ToolBroker
 from .tools.builtin import build_registry
+from .voice import VoiceService
+from .youtube import build_youtube_studio
 
 SUPPORTED_PROVIDERS = ('mock',)
 
@@ -60,6 +74,27 @@ class App:
     profile: str
     control: ControlRuntime
     selfdev: SelfDevPipeline
+    #: Phase 2 voice stack. No credential and no transport are injected, so every remote
+    #: provider reports ``not_authorised`` and no audio device is claimed.
+    voice: VoiceService
+    #: Phase 5 creative and YouTube studios. Fixture-backed; no live provider, no upload.
+    creative: Any
+    youtube: Any
+    #: Phase 6 hardware, offline, mobile, multi-agent, office and paper-trading services.
+    hardware: Any
+    offline: Any
+    mobile: Any
+    agents: Any
+    office: Any
+    markets: Any
+    #: Phase 4 memory, scheduler, trusted MCP host and external integrations. Every
+    #: external integration is disabled until its permissions are configured.
+    memory: Any
+    scheduler: Any
+    mcp_registry: Any
+    #: Built immediately after construction, because it needs the registry.
+    mcp_gateway: Any = None
+    integrations: Any = None
 
     @classmethod
     def open(
@@ -134,7 +169,7 @@ class App:
             profile=resolved_profile,
             grant=lambda: control.sessions.grant(),
         )
-        return cls(
+        instance = cls(
             root=data_root,
             workspace=workspace,
             db=db,
@@ -153,7 +188,32 @@ class App:
                 project_root=source_root(),
                 dev_root=data_root / 'selfdev',
             ),
+            voice=VoiceService.create(recorder=audit),
+            creative=build_creative_studio(workspace=data_root / 'creative'),
+            youtube=build_youtube_studio(db=db, workspace=data_root / 'youtube'),
+            # 'auto' means "measure and choose conservatively", which is the hardware
+            # manager's own default; only an explicit mode is an override.
+            hardware=build_hardware_manager(
+                data_root,
+                override=None if cfg.profile_mode == 'auto' else cfg.profile_mode,
+            ),
+            offline=build_offline_stack(),
+            mobile=build_mobile_companion(db, orchestrator=orchestrator, audit=audit, owner_id=owner_id),
+            # No executor is wired: an agent request carries no typed arguments, so mapping
+            # it onto a broker action is not yet reviewed. Agent side effects are therefore
+            # recorded and refused rather than executed.
+            agents=build_agent_stack(db, owner_id=owner_id, executor=None, audit=audit),
+            office=build_office_assistant(data_root / 'office'),
+            markets=build_paper_trading(db),
+            memory=build_memory_service(db, audit=audit, owner_id=owner_id),
+            scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
+            # An empty registry: no MCP server is trusted until the owner enables one.
+            mcp_registry=McpRegistry(),
+            integrations=build_default_registry(),
         )
+        # The gateway needs the registry, so it is built once both exist.
+        instance.mcp_gateway = McpToolGateway(instance.mcp_registry, db=db, audit=audit, owner_id=owner_id)
+        return instance
 
     def close(self) -> None:
         self.db.close()

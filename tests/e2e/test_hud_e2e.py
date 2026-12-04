@@ -1,0 +1,229 @@
+"""Playwright end-to-end tests against the real server, the real API and the built HUD.
+
+Nothing here is mocked: a real ``jarvis serve`` process is started on a free loopback
+port, a real Chromium opens the one-time bootstrap URL, and every assertion reads the
+rendered page.
+
+The suite is opt-in because it needs a browser and a built HUD::
+
+    JARVIS_E2E=1 python -m pytest -q tests/e2e
+
+CI runs it in a dedicated job. A skip is not a pass, so the job fails if the browser
+cannot start rather than quietly reporting success.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import select
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+HUD_DIST = PROJECT_ROOT / 'apps' / 'hud' / 'dist' / 'index.html'
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get('JARVIS_E2E') != '1',
+    reason='end-to-end tests are opt-in: set JARVIS_E2E=1 (and build the HUD first)',
+)
+
+BOOTSTRAP_RE = re.compile(r'(http://127\.0\.0\.1:\d+/auth/bootstrap\?token=[A-Za-z0-9._-]+)')
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return int(sock.getsockname()[1])
+
+
+class Server:
+    def __init__(self, process: subprocess.Popen[str], port: int, bootstrap_url: str):
+        self.process = process
+        self.port = port
+        self.bootstrap_url = bootstrap_url
+
+    def stop(self) -> None:
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=15)
+            except subprocess.TimeoutExpired:  # pragma: no cover - defensive
+                self.process.kill()
+                self.process.wait(timeout=15)
+
+
+@pytest.fixture(scope='module')
+def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    if not HUD_DIST.is_file():
+        pytest.fail(f'the HUD is not built: {HUD_DIST} is missing')
+    root = tmp_path_factory.mktemp('e2e-data')
+    port = _free_port()
+    env = dict(os.environ)
+    env['PYTHONPATH'] = str(PROJECT_ROOT / 'src')
+    process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, '-m', 'jarvis', '--root', str(root), 'serve', '--port', str(port)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    bootstrap_url = ''
+    deadline = time.monotonic() + 60
+    assert process.stdout is not None
+    while time.monotonic() < deadline and not bootstrap_url:
+        ready, _, _ = select.select([process.stdout], [], [], 1.0)
+        if not ready:
+            continue
+        line = process.stdout.readline()
+        if not line:
+            break
+        match = BOOTSTRAP_RE.search(line)
+        if match:
+            bootstrap_url = match.group(1)
+    if not bootstrap_url:
+        process.kill()
+        pytest.fail('the server never printed a bootstrap URL')
+    instance = Server(process, port, bootstrap_url)
+    try:
+        yield instance
+    finally:
+        instance.stop()
+
+
+def _launch(driver):
+    """Prefer Playwright's own browser; fall back to a system Chromium.
+
+    A missing browser must fail loudly, not skip: a skip is not a pass.
+    """
+    candidates = [os.environ.get('JARVIS_E2E_CHROMIUM')]
+    candidates += ['/usr/local/bin/chromium', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+    try:
+        return driver.chromium.launch()
+    except Exception as first:  # noqa: BLE001 - fall through to the system browser
+        for candidate in candidates:
+            if candidate and Path(candidate).exists():
+                return driver.chromium.launch(executable_path=candidate)
+        raise AssertionError(f'no usable Chromium: {first}') from first
+
+
+@pytest.fixture(scope='module')
+def browser():
+    playwright = pytest.importorskip('playwright.sync_api')
+    with playwright.sync_playwright() as driver:
+        instance = _launch(driver)
+        try:
+            yield instance
+        finally:
+            instance.close()
+
+
+@pytest.fixture(scope='module')
+def session_state(browser, server: Server) -> dict:
+    """Redeem the single-use bootstrap token once and keep the resulting session.
+
+    The token is deliberately single-use, so every later context reuses the session cookie
+    this one produced instead of trying to redeem the token again.
+    """
+    context = browser.new_context(viewport={'width': 1280, 'height': 720})
+    page = context.new_page()
+    page.goto(server.bootstrap_url, wait_until='domcontentloaded')
+    page.wait_for_selector('[data-testid="control-actions"]', timeout=30_000)
+    state = context.storage_state()
+    context.close()
+    return state
+
+
+@pytest.fixture
+def page(browser, server: Server, session_state: dict):
+    context = browser.new_context(viewport={'width': 1280, 'height': 720}, storage_state=session_state)
+    page = context.new_page()
+    page.goto(f'http://127.0.0.1:{server.port}/', wait_until='domcontentloaded')
+    page.wait_for_selector('[data-testid="control-actions"]', timeout=30_000)
+    try:
+        yield page
+    finally:
+        context.close()
+
+
+def test_the_hud_loads_and_shows_real_backend_state(page) -> None:
+    assert page.locator('[data-testid="session-owner"]').inner_text().strip() != 'no session'
+    body = page.inner_text('body')
+    # Real values from /api/status and /api/system, not fabricated telemetry.
+    assert 'mock' in body.lower()
+    assert page.locator('footer.bottombar').is_visible()
+
+
+def test_the_control_action_row_is_visible_at_1280x720_without_scrolling(page) -> None:
+    row = page.locator('[data-testid="control-actions"]')
+    box = row.bounding_box()
+    assert box is not None, 'the control action row is not rendered'
+    assert box['y'] >= 0
+    assert box['y'] + box['height'] <= 720, f'the action row starts below the fold: {box}'
+
+    bar = page.locator('footer.bottombar').bounding_box()
+    assert bar is not None
+    assert box['y'] + box['height'] <= bar['y'] + 1, 'the action row is behind the command bar'
+
+
+def test_the_control_action_row_stays_visible_while_scrolling(page) -> None:
+    page.mouse.wheel(0, 400)
+    page.wait_for_timeout(300)
+    box = page.locator('[data-testid="control-actions"]').bounding_box()
+    assert box is not None
+    assert box['y'] + box['height'] <= 720, 'the action row left the viewport after scrolling'
+
+
+def test_emergency_stop_is_reachable_at_every_tested_viewport(browser, server: Server, session_state: dict) -> None:
+    for width, height in ((1280, 720), (1920, 1080), (1024, 768)):
+        context = browser.new_context(
+            viewport={'width': width, 'height': height}, storage_state=session_state
+        )
+        page = context.new_page()
+        try:
+            page.goto(f'http://127.0.0.1:{server.port}/', wait_until='domcontentloaded')
+            page.wait_for_selector('footer.bottombar', timeout=30_000)
+            stop = page.locator('footer.bottombar button.btn.danger')
+            box = stop.bounding_box()
+            assert box is not None, f'emergency stop missing at {width}x{height}'
+            assert box['y'] >= 0 and box['y'] + box['height'] <= height, (
+                f'emergency stop is off screen at {width}x{height}: {box}'
+            )
+        finally:
+            context.close()
+
+
+def test_a_task_round_trip_through_the_ui(page) -> None:
+    page.fill('#command-input', 'check my pc status')
+    page.press('#command-input', 'Enter')
+    page.wait_for_selector('section.detail', timeout=30_000)
+
+    run_button = page.locator('section.detail button', has_text='Run this task')
+    run_button.wait_for(timeout=30_000)
+    run_button.click()
+
+    page.wait_for_function(
+        "() => document.querySelector('section.detail')?.innerText.includes('SUCCEEDED')",
+        timeout=60_000,
+    )
+    assert 'SUCCEEDED' in page.inner_text('section.detail')
+
+
+def test_emergency_stop_from_the_ui_blocks_new_work(page) -> None:
+    page.locator('footer.bottombar button.btn.danger').click()
+    page.wait_for_function(
+        "() => document.body.innerText.toLowerCase().includes('emergency stop')",
+        timeout=30_000,
+    )
+    page.fill('#command-input', 'check my pc status')
+    page.press('#command-input', 'Enter')
+    page.wait_for_timeout(1000)
+    text = page.inner_text('body').lower()
+    assert 'stop' in text

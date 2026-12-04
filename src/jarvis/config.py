@@ -34,6 +34,9 @@ KNOWN_FEATURES = (
     'scheduler',
     'computer_control',
     'self_development',
+    'creative_studio',
+    'youtube_studio',
+    'phase6',
 )
 
 #: Capabilities whose engine exists in this repository. Their flag may be true, because
@@ -42,6 +45,18 @@ KNOWN_FEATURES = (
 IMPLEMENTED_FEATURES = (
     'computer_control',
     'self_development',
+    # Phase 4 engines exist. Memory is owner-scoped and poisoning-protected, the scheduler
+    # is durable and at-most-once, and the MCP registry starts empty, so no server is
+    # trusted until the owner enables one. External integrations stay disabled.
+    'memory',
+    'mcp',
+    'scheduler',
+    # Phase 5 and Phase 6 engines exist and are fixture-backed. Their flags may be true
+    # because every live provider, upload, broker and device path inside them reports
+    # itself unauthorised or disabled; the flag never grants a capability.
+    'creative_studio',
+    'youtube_studio',
+    'phase6',
 )
 
 

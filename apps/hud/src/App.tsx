@@ -17,6 +17,7 @@ import { TaskDetail } from './components/TaskDetail';
 import { BottomBar, SettingsDialog } from './components/BottomBar';
 import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
+import { CapabilitiesPanel } from './components/CapabilitiesPanel';
 
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
 
@@ -335,6 +336,7 @@ export default function App() {
       <div className="grid-extra">
         <ControlPanel onNotice={notify} />
         <SelfDevPanel onNotice={notify} />
+        <CapabilitiesPanel onNotice={notify} />
       </div>
 
       <BottomBar

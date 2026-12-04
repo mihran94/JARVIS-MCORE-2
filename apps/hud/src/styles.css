@@ -14,6 +14,9 @@
   --warn: #ffb020;
   --danger: #ff4d5e;
   --radius: 10px;
+  /* The command bar is sticky at the viewport bottom. Panels that pin their own action
+     row offset it by this height so the two never overlap. */
+  --bottombar-h: 3.75rem;
   --mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', monospace;
   --sans: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
 }
@@ -638,6 +641,8 @@ h3 {
   position: sticky;
   bottom: 0;
   z-index: 5;
+  /* A floor, so a panel that pins itself above the bar can rely on the bar's height. */
+  min-height: var(--bottombar-h);
 }
 
 .command {
@@ -725,7 +730,7 @@ h3 {
 /* ------------------------------------------------- control / self-dev row */
 .grid-extra {
   display: grid;
-  grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 0.75rem;
   padding: 0 0.75rem 0.75rem;
   flex: 1 1 auto;
@@ -743,6 +748,27 @@ h3 {
   padding-bottom: 3.25rem;
 }
 
+/* A pinned panel is not itself a scroll container: its content scrolls inside
+   `.panel-scroll`, and its action row is a sibling of that area. That is what lets the
+   row's `position: sticky` resolve against the page instead of against the panel, so the
+   row stays on screen at 1280x720 without scrolling and never sits behind the command
+   bar. */
+.panel.block.panel-pinned {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  max-height: none;
+  padding-bottom: 0.9rem;
+  min-height: 0;
+}
+
+.panel-pinned .panel-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  max-height: 420px;
+  flex: 1 1 auto;
+}
+
 .panel-actions {
   position: sticky;
   bottom: 0;
@@ -751,6 +777,12 @@ h3 {
   border-top: 1px solid var(--line);
   padding: 0.45rem 0 0.2rem;
   margin-top: 0.5rem;
+}
+
+.panel-pinned .panel-actions {
+  /* Above the sticky command bar, never behind it. */
+  bottom: var(--bottombar-h);
+  z-index: 3;
 }
 
 .chip-row {

@@ -3,7 +3,7 @@
 **Date:** 2026-12-04
 **Project:** `%USERPROFILE%\Documents\MiniMax\JARVIS M-CORE 2.0\jarvis-mcore-2`
 **Repository:** `mihran94/JARVIS-MCORE-2` (public)
-**Branches:** `main` is the published baseline; `dev/master-development` carries the new work.
+**Branches:** `main` is the published baseline; `dev/master-development` carries the work.
 **No merge to `main` has been performed.**
 
 ## Phase status against Master Blueprint v1.2
@@ -11,112 +11,137 @@
 | Phase | Blueprint deliverables | State | Evidence |
 |---|---|---|---|
 | 0 | Local preflight and foundation | **Complete** | `docs/DEV_REPORT.md` records the actual hardware, the starter baseline and the Windows drive-root fix |
-| 1 | Safe core and HUD | **Complete** | 344 backend tests, 25 HUD tests, live browser verification |
-| 2 | Live voice | **Not started — BLOCKED** | Needs an authorised provider credential, an account entitlement and a spending cap |
-| 3 | Windows operator and browser agent | **Partial** | CTRL-01 engine exists and is tested; live desktop and browser acceptance outstanding |
-| 4 | Memory, MCP, personal assistant | Not started | — |
-| 5 | Developer, creative, self-development | **Partial** | DEV-SELF-01 engine exists and is tested; a real authorised AI request is outstanding |
-| 6 | Mobile, offline, extensions | Not started | — |
-| 7 | Security, reliability, release | Not started | — |
-| 8 | GitHub source sync and CI | **Complete** | Public repository, repaired CI, real runs reported in `docs/TEST_EVIDENCE.md` |
+| 1 | Safe core and HUD | **Complete** | Backend suite, HUD suite, live browser verification |
+| 2 | Live voice | **Engine complete, live blocked** | `src/jarvis/voice/` with 200 tests; no authorised credential and no transport, so no real provider round trip |
+| 3 | Windows operator and browser agent | **Partial** | CTRL-01 engine tested; live desktop and browser acceptance outstanding and additionally blocked by `mfc140u.dll` |
+| 4 | Memory, MCP, personal assistant | **Engines complete, integrations disabled** | `src/jarvis/memory/`, `mcp/`, `scheduler/`, `integrations/` with 186 tests; every external integration is disabled and no live service was contacted |
+| 5 | Developer, creative, self-development | **Partial → engines complete** | DEV-SELF-01, creative studio and YouTube studio exist and are tested; no live provider, no upload transport |
+| 6 | Mobile, offline, extensions | **Engines complete** | Hardware profiles, offline registry, mobile pairing, agent gateway, office assistant and paper-trading simulation, all tested |
+| 7 | Security, reliability, release | **Partial** | Supply-chain gates, verified isolation backend, backup/restore/retention and crash recovery are in place; soak and owner acceptance outstanding |
+| 8 | GitHub source sync and CI | **Complete and extended** | SHA-pinned actions, history secret scan, SBOM check, licence/vulnerability audit, real browser end-to-end job |
 
-## What was built this session
+## What was built in this session
 
-### CTRL-01 — Universal Computer Control Engine (`src/jarvis/control/`)
+### P0 — foundation and security hardening
 
-- 19 typed broker tools registered in the pinned registry, each with a declared effect list
-  and a strict argument schema. There is no free-form action string.
-- Owner-approved, time-limited **control sessions**. A session narrows risk; it never grants
-  it. An empty scope allows nothing, and a session must declare at least one application and
-  one operation category.
-- One **exclusive desktop input lease**, so two workflows cannot fight over the mouse and
-  keyboard.
-- **Target verification** before every effect: application, process id, window handle, DPI,
-  foreground focus and observation freshness. A stale or mismatched observation refuses.
-- **Re-observation** after every meaningful action.
-- **Owner takeover detection** — the owner's own input aborts the action.
-- **Emergency stop** ends the session, releases the lease and releases every pressed key
-  and mouse button.
-- Adapters: a deterministic **simulator** (used by CI, so the suite never touches the real
-  mouse), **Windows UI Automation** via pywinauto, **Playwright** for browser DOM control,
-  and a **screen capture** adapter with optional local OCR.
-- An installed-application inventory with a per-application capability status:
-  `supported` / `limited` / `blocked` / `not_tested`. An application that was never
-  exercised is never reported as working.
-- `R2` actions, such as a browser form submission, are **never** satisfied by a session
-  grant; they always need an exact, single-use approval.
+* **Python dependency lockfile.** `requirements.lock` is a universal, hash-pinned resolution of
+  the `metrics`, `api`, `test` and `lint` extras. `requirements-dev.lock` adds the `e2e` and
+  `audit` extras for the developer-only jobs. CI installs with `--require-hashes`.
+* **SBOM.** `scripts/generate_sbom.py` emits a deterministic CycloneDX 1.5 document from the
+  lockfile; `docs/SBOM.cdx.json` is committed and CI fails when it is stale.
+* **Secret scanning of source *and* history.** `scripts/secret_scan.py` scans the working tree
+  and every line ever added in any commit, reports a masked preview only, and honours an inline
+  allowlist marker for deliberate fixtures. The current tree and the whole history are clean.
+* **Dependency security and licence checks.** `scripts/dependency_audit.py` classifies every
+  locked package's licence as allowed / review / denied and runs `pip-audit`. A scan that did
+  not run fails the gate rather than reporting clean.
+* **Verified OS isolation backend.** `src/jarvis/selfdev/isolation.py` adds a Linux backend that
+  runs untrusted generated code inside new user, mount, PID and network namespaces and
+  `pivot_root`s into a minimal tmpfs. It **proves** the isolation at run time with a probe that
+  must fail to reach the network, fail to write outside the worktree, fail to see the host
+  repository, run as PID 1 and show applied resource limits and a scrubbed environment. The
+  default backend is still the null one, so the shipped behaviour remains "refuse". Windows keeps
+  refusing, because a job object cannot isolate the filesystem or the network.
+* **Database backup, restore and retention.** `src/jarvis/storage/backup.py` takes a consistent
+  `VACUUM INTO` snapshot with a manifest (SHA-256, size, schema version, counts, audit-chain
+  verdict), verifies before restoring, refuses to overwrite without `force`, refuses a symlink
+  target, removes stale WAL sidecars, and prunes by count and age without ever deleting the
+  newest backup. Wired into the CLI as `backup`, `backups`, `verify-backup`, `restore` and
+  `prune-backups`.
+* **Crash recovery.** `tests/integration/test_crash_recovery.py` kills a real child process with
+  SIGKILL while an effect is in flight and proves the task is reconciled, the claimed action is
+  refused as `already_claimed`, no result is invented, the effect is not applied twice and the
+  audit chain survives.
+* **CI.** Actions are pinned to immutable SHAs. New jobs: history secret scan, supply chain,
+  and a real-browser end-to-end job.
+* **Playwright end-to-end suite.** `tests/e2e/test_hud_e2e.py` starts a real server, opens the
+  one-time bootstrap URL in a real browser and asserts real backend state, the fixed action-row
+  visibility, emergency-stop reachability at three viewports, a full task round trip and the
+  stop behaviour.
 
-### DEV-SELF-01 — Autonomous Self-Development Engine (`src/jarvis/selfdev/`)
+### Phase 2 — intelligence and live voice
 
-- **Gap detection** against the blueprint's requirement ids, cross-checked against
-  `docs/TRACEABILITY.json`, which is itself verified against the filesystem. A claim of
-  "implemented" with no test file on disk is downgraded to `unverified` rather than
-  trusted.
-- **Provider-specific prompt generation** with minimal, filtered context. Approval, policy,
-  audit, sandbox, credential and configuration source are never carried to a provider, and
-  the total prompt is capped.
-- **Adapters** for MiniMax, OpenAI, Gemini, Codex and Ollama. Each reports its own
-  capability status. No credential or authorisation exists, so every one of them reports
-  `not_authorised` rather than pretending to have called an AI.
-- **Response sanitisation**: path escape, forbidden target paths, credential requests,
-  arbitrary commands and instruction injection are all rejected, with the reason recorded.
-- **Isolated Git worktree** outside the running source tree, on its own branch, with the
-  blueprint's `plan/ prompts/ responses/ workspace/ tests/ reports/ patches/ rollback/`
-  layout and a written rollback plan.
-- **Sandboxed test execution**: an allowlisted command, a scrubbed environment with no
-  credentials, a wall-clock ceiling, and a hard refusal to accept a run that cannot be
-  isolated.
-- **Bounded correction retry** that resets the worktree before re-applying.
-- A **reviewable change bundle**: diff, test results, secret scan, rollback plan, and
-  `activated: false` / `merged: false` always.
+`src/jarvis/voice/`: provider adapters for Gemini Live (first candidate), OpenAI, MiniMax, Groq
+and an optional local provider; recorded intelligent selection; typed streaming input and
+output; the "Hey Jarvis" wake word; VAD with hangover; a conversation state machine with
+barge-in; a mute that provably stops capture; device selection and recovery; echo and noise
+modes; Tamil / Tanglish / English / French detection; bounded redacted context; voice-to-task
+planning that never executes; timeout, reconnect and recorded fallback; and per-provider spend
+ceilings. No network client exists anywhere in the package.
+
+### Phase 5 — creative studio and YouTube studio
+
+`src/jarvis/creative/` and `src/jarvis/youtube/`: prompt engine, script and storyboard,
+character and scene consistency, camera / lighting / composition settings, image, video,
+voiceover, music and sound-effect adapters, FFmpeg argv building with no shell, subtitles,
+thumbnails, artifact verification, copyright checks, and a durable ten-stage YouTube workflow
+that cannot publish without a separate single-use owner token.
+
+### Phase 6 — offline AI, mobile and multi-agent
+
+`src/jarvis/hardware/`, `offline/`, `mobile/`, `agents/`, `office/`, `markets/`: hardware
+detection with honest `Unavailable` facts, Lite / Hybrid / Ultra budgets, an offline command
+registry, a loopback-only local model adapter, three-step device pairing with durable
+revocation, bounded multi-agent orchestration behind one permission gateway, read-only office
+helpers, and a clearly labelled paper-trading simulation with no live broker path.
+
+### Phase 4 — personal intelligence, memory and MCP
+
+`src/jarvis/memory/`: short and long-term, preference, episodic, task and workflow memory; a
+chunked document knowledge base with deterministic local retrieval; owner review, correction,
+deletion and export with proven index-entry removal; a quarantine and provenance path for
+untrusted content, with tests proving that an injected instruction cannot become active
+behaviour; and bounded, redacted prompt context.
+
+`src/jarvis/mcp/`: a trusted host with an allow-list, owner enablement, JSON-RPC over stdio
+proved against a real subprocess server, schema validation, credential-argument refusal, R3
+denial and a decision object for every call. The registry starts empty, so nothing is trusted.
+
+`src/jarvis/scheduler/` and `src/jarvis/integrations/`: a durable scheduler with at-most-once
+delivery proved across a restart, and typed Google, weather and news interfaces that are
+disabled by default. Gmail may create drafts only; there is no send path anywhere.
 
 ### HUD
 
-Two new panels with real backend data: **Computer control** (controller state, approved
-applications and operation categories, adapter status, observable targets) and
-**Self-development** (gap list, provider status, latest change bundle).
+* The Computer control action row is **fixed**: it now lives outside the panel's scroll area, so
+  its sticky offset resolves against the page and it stays visible at 1280x720 without
+  scrolling and never sits behind the command bar. Proven by the end-to-end suite.
+* A new **Delivered phases** panel renders the live capability reports for voice, creative,
+  YouTube, hardware, offline, mobile, agents, office and markets.
 
 ## Verification
 
 | Check | Command | Result |
 |---|---|---|
 | Lint | `python -m ruff check src tests scripts` | exit 0 |
-| Backend tests | `python -m pytest -q` | **344 passed**, 0 failed, 0 skipped |
-| Backend suites | unit 117, integration 71, security 156 | — |
+| Backend tests | `python -m pytest -q` | **1250 passed**, 3 failed, 0 skipped |
 | HUD typecheck | `npm run typecheck` | exit 0 |
-| HUD tests | `npm run test` | **25 passed** |
-| HUD build | `npm run build` | exit 0, 259 kB JS / 10 kB CSS |
-| Doctor | `python scripts/doctor.py` | exit 0, writes nothing |
-| Live server | `run_jarvis.cmd serve` | `/health` 200, `/api/*` 401 without a session |
-| Live control round trip | simulator-backed | session 201, action `QUEUED` → run → **SUCCEEDED** |
+| HUD tests | `npm run test` | 25 passed |
+| HUD build | `npm run build` | exit 0 |
+| End-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | 6 passed |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean (tree and history) |
+| SBOM | `python scripts/generate_sbom.py --check` | current |
+| Dependency audit | `python scripts/dependency_audit.py` | no denied licence, no known vulnerability |
+
+The three backend failures are `test_doctor_writes_nothing`, `test_doctor_reports_each_dependency`
+and `test_doctor_no_write`. They fail **only** because this build machine runs Python 3.11 and the
+doctor requires 3.12; they are not source defects and they pass on the CI matrix (3.12 and 3.13).
 
 ## Honest gaps
 
-1. **No live provider.** No credential, entitlement or budget has been authorised. Every
-   non-mock provider adapter reports `not_authorised`. A mock pass does not establish the
-   live AI integration that section 8B's acceptance requires.
-2. **No owner-observed live desktop workflow.** The control engine is exercised against the
-   deterministic simulator. The UI Automation and Playwright code paths exist and are
-   unit-tested, but they were **not** exercised live on this machine: the CTRL-01 Windows
-   adapter cannot send input here because `import pywinauto` fails on a missing native
-   dependency (`mfc140u.dll`, the Unicode MFC runtime), and the Playwright browser was never
-   launched against a real page. Two separate blockers sit in front of the desktop
-   acceptance: the owner's authorisation, **and** that missing runtime. The Windows adapter
-   reports itself `UNAVAILABLE` for exactly that reason and says so in the HUD.
-3. **No authorised real browser submission.** The DOM adapter exists and the origin
-   allow-list is enforced; a real submission still needs owner approval.
-4. **No application is reported as `supported`.** The blueprint requires that an untested
-   application is never reported as working, so `supported` is reserved for an application
-   whose adapter was exercised against it here. On this machine the live inventory reports
-   `not_tested` for every entry.
-5. **Network isolation is not enforced at the OS level** in the sandbox. The environment is
-   scrubbed and the command is allowlisted, but a firewall rule was not configured.
-6. **No Playwright end-to-end suite** for the HUD.
-7. **No Python dependency lockfile**; the HUD has one.
-8. **CI actions are not pinned to immutable SHAs** and still target Node 20.
-9. **No `LICENSE` file**; the repository is unlicensed until the owner chooses one.
-10. **The Computer control action row starts below the fold at 1280×720** and is not
-    viewport-pinned, because it sits inside the panel's own scroll container. It is fully
-    visible once the page is scrolled (from scrollY ≈ 42) and clear of the sticky command
-    bar from scrollY ≈ 92 onward. Measured in `docs/TEST_EVIDENCE.md`; recorded in
-    `docs/KNOWN_ISSUES.md`.
+1. **No live provider anywhere.** No credential, entitlement or budget has been authorised, so
+   every remote voice, creative and self-development adapter reports `not_authorised`. A mock or
+   fixture pass does not establish a live integration.
+2. **No owner-observed live desktop workflow.** Still blocked by the owner's authorisation and by
+   the missing `mfc140u.dll` runtime; see `docs/CTRL01_MFC140U_DIAGNOSIS.md`.
+3. **No authorised real browser submission.**
+4. **Generated-code execution is still refused by default.** The verified backend exists and is
+   proved on Linux, but it must be selected explicitly, and Windows cannot be verified at all.
+5. **Agent side effects are not wired to the broker.** An agent request carries no typed
+   arguments, so the mapping onto a broker action is not yet reviewed; the gateway records and
+   refuses instead of executing.
+6. **No external integration has ever been contacted.** Memory, MCP, the scheduler and the
+   Google, weather and news interfaces exist and are tested against fixtures only. No account,
+   OAuth grant or feed was used, so no live acceptance exists for any of them.
+7. **No `LICENSE` file.** The repository is unlicensed until the owner chooses one.
+8. **No soak or performance evidence** on a real profile.

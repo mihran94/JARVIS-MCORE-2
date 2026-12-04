@@ -115,11 +115,16 @@ def test_capabilities_and_status(api_client):
     assert status['audit']['chain']['intact'] is True
 
 
-def test_memory_endpoint_is_explicitly_not_configured(api_client):
+def test_memory_endpoint_is_owner_scoped_and_session_protected(api_client, api_factory):
     client, _ = api_client
     response = client.get('/api/memory')
-    assert response.status_code == 501
-    assert response.json()['error_code'] == 'not_configured'
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload['items'] == []
+    assert payload['counts']
+
+    anonymous, _ = api_factory(authenticated=False)
+    assert anonymous.get('/api/memory').status_code == 401
 
 
 def test_openapi_is_generated_but_session_protected(api_client, api_factory):

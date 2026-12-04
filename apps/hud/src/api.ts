@@ -129,6 +129,9 @@ export const api = {
   resumeControlSession: () => request<ControlSession | { state: string }>('/api/control/session/resume', { method: 'POST' }),
   controlEmergencyStop: () => request<Record<string, unknown>>('/api/control/emergency-stop', { method: 'POST' }),
 
+  // --------------------------------------------------- delivered phases (read-only)
+  extendedCapabilities: () => request<Record<string, unknown>>('/api/capabilities/extended'),
+
   // ------------------------------------------------------------------ selfdev
   selfDevStatus: () => request<SelfDevStatus>('/api/selfdev/status'),
   selfDevGaps: () => request<SelfDevGaps>('/api/selfdev/gaps'),

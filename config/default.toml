@@ -29,12 +29,25 @@ windows_uia = false
 memory = false
 mcp = false
 scheduler = false
+# The Phase 4 engines below are implemented; the flags stay false until the owner turns
+# them on, because each one is additionally gated by its own policy and by owner consent.
+# (They are listed here so an operator can see the knob exists.)
 # CTRL-01 Universal Computer Control Engine. Requires an owner-approved, time-limited
 # control session; the flag alone never grants control.
 computer_control = true
 # DEV-SELF-01 Autonomous Self-Development Engine. Prepares a reviewable change bundle;
 # it never activates, merges or deploys anything.
 self_development = true
+# Phase 5 creative studio. Fixture-backed; every live generation provider reports
+# not_authorised and no upload is possible.
+creative_studio = true
+# Phase 5 YouTube studio. The workflow runs to owner approval; publishing requires a
+# separate single-use token and no transport is wired.
+youtube_studio = true
+# Phase 6 hardware profiles, offline registry, mobile pairing, multi-agent gateway,
+# office assistant and paper-trading simulation. No live broker, no payments, no LAN or
+# public exposure.
+phase6 = true
 
 [limits]
 # Per-task resource ceilings. Every one is enforced.

@@ -183,9 +183,42 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             'events': app.audit.recent(limit),
         }
 
+    # ------------------------------------------------------------------ memory
+    # Owner-controlled memory. Listing, review, correction, deletion and export are all
+    # the owner's; deletion removes the record and its index entries.
     @api.get('/api/memory')
-    def memory() -> Any:
-        return _error('not_configured', 'Owner memory is a Phase 4 capability and is not implemented.', 501)
+    def memory_list(limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
+        items = app.memory.store.list_items(limit=limit)
+        return {
+            'items': [item.model_dump(mode='json') for item in items],
+            'counts': app.memory.store.counts(),
+        }
+
+    @api.get('/api/memory/capabilities')
+    def memory_capabilities() -> dict[str, Any]:
+        return app.memory.capability_report()
+
+    @api.get('/api/memory/export')
+    def memory_export() -> dict[str, Any]:
+        return app.memory.store.export()
+
+    @api.delete('/api/memory/{memory_id}')
+    def memory_delete(memory_id: str) -> dict[str, Any]:
+        app.memory.store.delete(memory_id)
+        hub.publish({'type': 'memory_changed', 'memory_id': memory_id, 'time': now()})
+        return {'deleted': memory_id, 'counts': app.memory.store.counts()}
+
+    @api.get('/api/mcp/capabilities')
+    def mcp_capabilities() -> dict[str, Any]:
+        return app.mcp_registry.capability_report()
+
+    @api.get('/api/scheduler/capabilities')
+    def scheduler_capabilities() -> dict[str, Any]:
+        return app.scheduler.capability_report()
+
+    @api.get('/api/integrations/capabilities')
+    def integrations_capabilities() -> dict[str, Any]:
+        return app.integrations.capability_report()
 
     # ----------------------------------------------------------------- writes
     @api.post('/api/tasks', status_code=201)
@@ -389,6 +422,85 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         )
         hub.publish({'type': 'selfdev_run', 'bundle_id': bundle.bundle_id, 'time': now()})
         return bundle.model_dump(mode='json')
+
+    # ------------------------------------------------- phase 2 / 5 / 6 status
+    # Read-only capability reports. Every one of them is honest about what is authorised,
+    # what is fixture-backed and what is deliberately disabled. None of them performs an
+    # effect, so none of them needs the CSRF header.
+    @api.get('/api/voice/capabilities')
+    def voice_capabilities() -> dict[str, Any]:
+        return app.voice.capability_report()
+
+    @api.get('/api/creative/status')
+    def creative_status() -> dict[str, Any]:
+        return app.creative.capability_report()
+
+    @api.get('/api/youtube/status')
+    def youtube_status() -> dict[str, Any]:
+        return app.youtube.capability_report()
+
+    @api.get('/api/phase6/hardware')
+    def phase6_hardware() -> dict[str, Any]:
+        return app.hardware.capability_report()
+
+    @api.get('/api/phase6/offline')
+    def phase6_offline() -> dict[str, Any]:
+        from ..offline import capability_report
+
+        return capability_report(
+            local_models=app.offline.local_models,
+            smart_home=app.offline.smart_home,
+        )
+
+    @api.get('/api/phase6/mobile')
+    def phase6_mobile() -> dict[str, Any]:
+        return app.mobile.capability_report()
+
+    @api.get('/api/phase6/agents')
+    def phase6_agents() -> dict[str, Any]:
+        from ..agents import capability_report
+
+        return capability_report(orchestrator=app.agents.orchestrator)
+
+    @api.get('/api/phase6/office')
+    def phase6_office() -> dict[str, Any]:
+        return app.office.capability_report()
+
+    @api.get('/api/phase6/markets')
+    def phase6_markets() -> dict[str, Any]:
+        from ..markets import capability_report
+
+        return capability_report()
+
+    @api.get('/api/capabilities/extended')
+    def extended_capabilities() -> dict[str, Any]:
+        """One aggregated, read-only view of every delivered phase, for the HUD."""
+        from ..agents import capability_report as agents_report
+        from ..markets import capability_report as markets_report
+        from ..offline import capability_report as offline_report
+
+        return {
+            'memory': app.memory.capability_report(),
+            'scheduler': app.scheduler.capability_report(),
+            'mcp': app.mcp_registry.capability_report(),
+            'integrations': app.integrations.capability_report(),
+            'voice': app.voice.capability_report(),
+            'creative': app.creative.capability_report(),
+            'youtube': app.youtube.capability_report(),
+            'hardware': app.hardware.capability_report(),
+            'offline': offline_report(
+                local_models=app.offline.local_models,
+                smart_home=app.offline.smart_home,
+            ),
+            'mobile': app.mobile.capability_report(),
+            'agents': agents_report(orchestrator=app.agents.orchestrator),
+            'office': app.office.capability_report(),
+            'markets': markets_report(),
+            'note': (
+                'Read-only capability reports. A capability that is not authorised, not '
+                'configured or not exercised says so; nothing here is simulated telemetry.'
+            ),
+        }
 
     # -------------------------------------------------------------------- HUD
     if serve_hud:
