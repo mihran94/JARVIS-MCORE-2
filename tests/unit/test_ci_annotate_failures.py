@@ -59,13 +59,35 @@ def test_an_annotation_carries_the_file_and_the_line() -> None:
     assert line.endswith('::boom')
 
 
-def test_the_first_annotation_carries_the_whole_failure_list() -> None:
+def test_the_first_annotation_carries_the_counts_on_one_line() -> None:
+    """A workflow command that spans lines is dropped by the runner.
+
+    The counts and the platform go into the first annotation, on one line, and each
+    failure is published on its own.
+    """
     lines = build_annotations(REPORT)
     assert len(lines) == 3
-    assert 'test_alpha' in lines[0]
-    assert 'test_beta' in lines[0]
     assert '2 failed' in lines[0]
     assert '8 passed' in lines[0]
+    assert '\n' not in lines[0]
+    assert 'test_alpha' in lines[1]
+    assert 'test_beta' in lines[2]
+    assert lines[1].startswith('::error ')
+    assert lines[2].startswith('::error ')
+
+
+def test_a_skipped_test_is_published_with_its_reason() -> None:
+    report = dict(REPORT)
+    report['skips'] = [
+        {
+            'nodeid': 'tests/security/test_isolation_windows.py::test_the_windows_backend_runs_an_allowlisted_command',
+            'outcome': 'skipped',
+            'reason': 'this Windows host did not demonstrate the isolation',
+        }
+    ]
+    lines = build_annotations(report)
+    assert any('did not demonstrate the isolation' in line for line in lines)
+    assert any(line.startswith('::notice ') for line in lines)
 
 
 def test_the_summary_names_every_failure_and_the_counters() -> None:

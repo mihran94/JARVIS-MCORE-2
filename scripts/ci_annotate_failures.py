@@ -131,25 +131,30 @@ def platform_line(report: dict[str, Any]) -> str:
 
 
 def summary_message(report: dict[str, Any]) -> str:
-    """The single annotation that carries the whole failure list."""
-    numbers = counts(report)
-    lines = failure_lines(report)
-    headline = (
-        f"pytest: {numbers['failed']} failed, {numbers['error']} error, "
-        f"{numbers['passed']} passed, {numbers['skipped']} skipped, "
-        f"{numbers['xfailed']} xfailed, {numbers['xpassed']} xpassed"
-    )
+    """The one-line annotation that carries the counts, the platform and the skips.
+
+    The message stays on one line on purpose: a workflow command that spans several
+    lines is dropped by the runner, and an annotation that is dropped is a failure
+    nobody can read.
+    """
     if not report:
         return 'pytest: no failure report was written, so the session did not run.'
-    detail = [headline, platform_line(report)]
-    if lines:
-        detail.append('failed:')
-        detail.extend(lines)
+    numbers = counts(report)
+    parts = [
+        (
+            f"pytest: {numbers['failed']} failed, {numbers['error']} error, "
+            f"{numbers['passed']} passed, {numbers['skipped']} skipped, "
+            f"{numbers['xfailed']} xfailed, {numbers['xpassed']} xpassed"
+        ),
+        platform_line(report),
+    ]
     skipped = skip_lines(report)
     if skipped:
-        detail.append('skipped:')
-        detail.extend(skipped)
-    return '\n'.join(detail)
+        shown = ' | '.join(line[:200] for line in skipped[:3])
+        parts.append(f'skipped: {shown}')
+        if len(skipped) > 3:
+            parts.append(f'(+{len(skipped) - 3} more skipped)')
+    return ' | '.join(parts)
 
 
 def build_annotations(report: dict[str, Any]) -> list[str]:
@@ -166,8 +171,8 @@ def build_annotations(report: dict[str, Any]) -> list[str]:
         if not numbers['failed'] and not numbers['error']:
             # A green run must not paint an error on the commit.
             lines.append(annotation(summary_message(report), title=title, level='notice'))
-            return lines
-        lines.append(annotation(summary_message(report), title=title))
+        else:
+            lines.append(annotation(summary_message(report), title=title))
         failures = report.get('failures')
         if isinstance(failures, list):
             for entry in failures:
@@ -184,6 +189,17 @@ def build_annotations(report: dict[str, Any]) -> list[str]:
                         line=int(entry.get('line') or 0),
                     )
                 )
+        # The runner keeps a bounded number of annotations per step, so the skips that
+        # carry a reason are the ones that are published individually.
+        skips = report.get('skips')
+        if isinstance(skips, list):
+            for entry in skips[:6]:
+                if not isinstance(entry, dict):
+                    continue
+                nodeid = str(entry.get('nodeid') or 'unknown test')
+                reason = str(entry.get('reason') or '').strip()
+                message = f'{nodeid} - {reason}' if reason else nodeid
+                lines.append(annotation(message, title='pytest skip', level='notice'))
     return lines
 
 

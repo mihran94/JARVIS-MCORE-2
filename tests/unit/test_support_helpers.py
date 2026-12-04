@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from support import run_python
+from support import find_interpreter, run_python
 
 
 def test_a_snippet_runs_in_a_fresh_interpreter() -> None:
@@ -14,6 +14,12 @@ def test_a_snippet_runs_in_a_fresh_interpreter() -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip() == '42'
+
+
+def test_the_interpreter_that_is_used_really_is_python() -> None:
+    interpreter = find_interpreter()
+
+    assert interpreter
 
 
 def test_a_failing_snippet_reports_its_own_output() -> None:
@@ -32,10 +38,12 @@ def test_every_attempt_is_reported_when_no_interpreter_can_be_started(monkeypatc
     monkeypatch.setattr(subprocess, 'run', refuse)
 
     with pytest.raises(AssertionError) as caught:
-        run_python('print(1)')
+        find_interpreter()
 
     message = str(caught.value)
     assert 'PermissionError' in message
     assert 'Access is denied' in message
+    assert 'sys.executable=' in message
+    assert 'PATH=' in message
     assert message.count('Access is denied') == len(attempts)
     assert len(attempts) >= 2

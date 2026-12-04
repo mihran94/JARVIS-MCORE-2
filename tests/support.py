@@ -117,38 +117,80 @@ def force_task_status(app: App, task_id: str, status: str) -> None:
         cur.execute('UPDATE tasks SET status = ? WHERE task_id = ?', (status, task_id))
 
 
-def run_python(code: str, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """Run a snippet in a fresh interpreter of the same Python.
+def _python_version_probe() -> str:
+    """A snippet that a real interpreter answers and a store alias stub does not."""
+    return 'import sys; print(sys.version_info[0])'
 
-    A child interpreter is not always startable: a hosted Windows runner can refuse to
-    create the process, and the reason is not obvious. Every attempt is recorded, so a
-    failure names exactly what was tried and what each attempt said, and a runner that
-    needs a different route to the same interpreter still gets one.
 
-    The test that uses this helper is about what the *child* imports, not about how the
-    child was started, so a working route proves the same thing.
-    """
-    attempts: list[str] = []
-    interpreters: list[str] = [sys.executable]
-    on_path = shutil.which('python')
-    if on_path and os.path.normcase(on_path) != os.path.normcase(sys.executable):
-        interpreters.append(on_path)
+def _interpreter_candidates() -> list[str]:
+    """Every interpreter that could run a snippet on this host, best first."""
+    candidates: list[str] = []
+    for candidate in (sys.executable, getattr(sys, '_base_executable', '') or ''):
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
+    for name in ('python', 'python3'):
+        found = shutil.which(name)
+        if found and found not in candidates:
+            candidates.append(found)
+    return candidates
+
+
+def _child_environments() -> list[tuple[str, dict[str, str] | None]]:
+    """The environments a child is tried with: inherited first, then a minimal one."""
     minimal = {
         name: os.environ[name]
         for name in ('PATH', 'SYSTEMROOT', 'WINDIR', 'SystemDrive', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP')
         if name in os.environ
     }
-    for interpreter in interpreters:
-        for label, environment in (('inherited', None), ('minimal', minimal)):
+    return [('inherited', None), ('minimal', minimal)]
+
+
+def find_interpreter() -> str:
+    """Find an interpreter that really is Python on this host.
+
+    A hosted Windows runner can refuse to create the process at all, and the python on the
+    path can be the Microsoft Store alias, which is not Python. Every attempt is recorded,
+    so a failure names exactly what was tried and what each attempt said.
+    """
+    attempts: list[str] = []
+    for interpreter in _interpreter_candidates():
+        for label, environment in _child_environments():
             try:
-                return subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
-                    [interpreter, '-c', code],
+                completed = subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
+                    [interpreter, '-c', _python_version_probe()],
                     capture_output=True,
                     text=True,
                     check=False,
-                    cwd=cwd,
                     env=environment,
                 )
             except OSError as exc:
                 attempts.append(f'{interpreter} ({label}): {type(exc).__name__}: {exc}')
-    raise AssertionError('no interpreter could be started: ' + ' | '.join(attempts))
+                continue
+            if completed.returncode == 0 and completed.stdout.strip() == '3':
+                return interpreter
+            attempts.append(
+                f'{interpreter} ({label}): not a usable interpreter: '
+                f'{(completed.stdout or "").strip()[:120]!r} {(completed.stderr or "").strip()[:120]!r}'
+            )
+    detail = ' | '.join(attempts)
+    raise AssertionError(
+        'no usable interpreter could be started. '
+        f'sys.executable={sys.executable!r} exists={os.path.exists(sys.executable)} '
+        f'PATH={os.environ.get("PATH", "")!r}. attempts: {detail}'
+    )
+
+
+def run_python(code: str, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Run a snippet in a fresh interpreter of the same Python.
+
+    The test that uses this helper is about what the child imports, not about how the child
+    was started, so a working route proves the same thing.
+    """
+    interpreter = find_interpreter()
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
+        [interpreter, '-c', code],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=cwd,
+    )
