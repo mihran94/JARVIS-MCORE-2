@@ -7,7 +7,9 @@ and the token endpoint is an httpx mock transport. Nothing leaves the machine.
 from __future__ import annotations
 
 import contextlib
+import os
 import socket
+import stat
 import threading
 from urllib.parse import parse_qsl, urlsplit
 
@@ -448,6 +450,15 @@ def test_a_malformed_callback_is_refused():
 
 # ----------------------------------------------------------------- the store
 def test_the_file_store_keeps_the_grant_private(tmp_path):
+    """The grant file must be private to the owner.
+
+    POSIX expresses that with mode bits and the store sets 0600. Windows has no mode
+    bits: ``st_mode`` is synthesised from the read-only attribute and reads 0o666
+    whatever the access-control list says. There the privacy comes from the ACL the
+    file inherits from the owner's own profile directory, and the store never widens
+    it, so what is asserted there is that the store left the file writable for the
+    owner and that the grant still round-trips.
+    """
     path = tmp_path / 'credentials.json'
     store = JsonCredentialStore(path)
     client, listener, _ = build_client(endpoint=TokenEndpoint(), store=store)
@@ -455,7 +466,10 @@ def test_the_file_store_keeps_the_grant_private(tmp_path):
     client.complete(callback=listener.callback)
 
     assert path.exists()
-    assert oct(path.stat().st_mode)[-3:] == '600'
+    if os.name == 'posix':
+        assert oct(path.stat().st_mode)[-3:] == '600'
+    else:
+        assert path.stat().st_mode & stat.S_IWRITE
     loaded = JsonCredentialStore(path).load(ACCOUNT)
     assert loaded is not None
     assert loaded.access_token == 'ya29.ACCESS-TOKEN-VALUE'

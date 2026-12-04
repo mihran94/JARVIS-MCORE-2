@@ -84,8 +84,10 @@ def capability_report() -> dict:
             'google_oauth': {
                 'status': 'not_configured',
                 'detail': (
-                    'The authorisation-code flow with PKCE exists. It needs a client id, a client secret, '
-                    'a credential store and the explicit authorisation flag.'
+                    'The authorisation-code flow with PKCE exists. It needs a client id, a '
+                    'credential store and the explicit authorisation flag. A client secret is '
+                    'optional: a public client, which is the desktop client type of a Google '
+                    'Cloud project, has none.'
                 ),
             },
             'google_transport': {

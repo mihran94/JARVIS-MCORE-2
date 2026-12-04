@@ -409,10 +409,30 @@ def build_command_line(argv: list[str]) -> ctypes.Array:
     return ctypes.create_unicode_buffer(' '.join(quote_argument(argument) for argument in argv))
 
 
+def encode_utf16le(text: str) -> bytes:
+    """Encode text as UTF-16LE without asking the codec registry.
+
+    The environment block is handed to Windows as raw bytes. Encoding it by hand
+    keeps the launcher independent of a codec lookup: a host whose registry does not
+    resolve ``utf-16-le`` would otherwise be unable to build a sandbox at all, and the
+    sandbox is exactly what such a host most needs.
+    """
+    out = bytearray()
+    for character in text:
+        code = ord(character)
+        if code > 0xFFFF:
+            code -= 0x10000
+            out += (0xD800 + (code >> 10)).to_bytes(2, 'little')
+            out += (0xDC00 + (code & 0x3FF)).to_bytes(2, 'little')
+        else:
+            out += code.to_bytes(2, 'little')
+    return bytes(out)
+
+
 def build_environment_block(env: dict[str, str]) -> ctypes.Array:
     """Build a Windows environment block: sorted, double-null terminated, Unicode."""
     entries = [f'{key}={value}' for key, value in sorted(env.items(), key=lambda item: item[0].upper())]
-    data = ('\0'.join(entries) + '\0\0').encode('utf-16-le')
+    data = encode_utf16le('\0'.join(entries) + '\0\0')
     return ctypes.create_string_buffer(data, len(data))
 
 

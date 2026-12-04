@@ -6,7 +6,6 @@ and a live session needs both a credential and the explicit authorisation flag.
 
 from __future__ import annotations
 
-import os
 import socket
 import subprocess
 import sys
@@ -115,8 +114,12 @@ def test_a_transport_without_a_credential_opens_no_socket(monkeypatch):
 def test_the_transport_package_loads_no_network_client_when_it_is_imported():
     # The socket module itself may be in sys.modules: the standard library pulls it
     # in. What must not be loaded is a network client.
+    # The package is put on the path from inside the child. Handing the child a
+    # rebuilt environment block is what breaks process creation on Windows, where the
+    # inherited block carries hidden per-drive entries that a rebuilt one must not.
     code = (
-        'import sys, jarvis.voice.transports, jarvis.voice.microphone;'
+        f'import sys; sys.path.insert(0, {SRC_DIR!r});'
+        'import jarvis.voice.transports, jarvis.voice.microphone;'
         "print('websockets' in sys.modules, 'httpx' in sys.modules)"
     )
     result = subprocess.run(
@@ -124,7 +127,6 @@ def test_the_transport_package_loads_no_network_client_when_it_is_imported():
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, 'PYTHONPATH': SRC_DIR},
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'False False'

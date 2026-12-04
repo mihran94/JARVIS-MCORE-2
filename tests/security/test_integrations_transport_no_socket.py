@@ -114,7 +114,7 @@ def test_the_authorisation_flow_opens_no_socket_without_the_flag(no_socket):
     assert failure.value.code == 'google_oauth_not_authorised'
 
 
-def test_the_authorisation_flow_opens_no_socket_without_the_credentials(no_socket):
+def test_the_authorisation_flow_opens_no_socket_without_a_client_id(no_socket):
     client = GoogleOAuthClient(
         authorised=True,
         store=InMemoryCredentialStore(),
@@ -124,7 +124,7 @@ def test_the_authorisation_flow_opens_no_socket_without_the_credentials(no_socke
     with pytest.raises(Refused) as failure:
         client.authorise(services=['calendar'])
 
-    assert failure.value.code == 'google_oauth_credentials_missing'
+    assert failure.value.code == 'google_oauth_client_id_missing'
 
 
 def test_the_authorisation_flow_opens_no_socket_without_the_store(no_socket):

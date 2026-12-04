@@ -6,7 +6,6 @@ write to the owner's disk and must stop capturing the moment the microphone is m
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -38,8 +37,12 @@ def backend():
 
 
 def test_importing_the_voice_package_does_not_import_the_task_layer():
+    # The package is put on the path from inside the child. Handing the child a
+    # rebuilt environment block is what breaks process creation on Windows, where the
+    # inherited block carries hidden per-drive entries that a rebuilt one must not.
     code = (
-        'import sys, jarvis.voice;'
+        f'import sys; sys.path.insert(0, {SRC_DIR!r});'
+        'import jarvis.voice;'
         "print('jarvis.tasks' in sys.modules, 'jarvis.tools' in sys.modules, 'jarvis.policy' in sys.modules)"
     )
     result = subprocess.run(
@@ -47,7 +50,6 @@ def test_importing_the_voice_package_does_not_import_the_task_layer():
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, 'PYTHONPATH': SRC_DIR},
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'False False False'

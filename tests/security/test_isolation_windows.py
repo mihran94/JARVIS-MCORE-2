@@ -14,6 +14,7 @@ Object and the real probe.
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import subprocess
@@ -515,9 +516,28 @@ def test_a_batch_file_is_refused_rather_than_run_through_a_shell() -> None:
 
 
 def test_the_environment_block_is_a_windows_environment_block() -> None:
+    """The block is the exact byte sequence Windows expects.
+
+    The bytes are compared directly instead of being decoded with a codec, so the
+    launcher does not depend on a codec lookup: a host that cannot resolve
+    ``utf-16-le`` must still be able to build a sandbox.
+    """
     block = isolation_windows_bootstrap.build_environment_block({'B': '2', 'A': '1'})
-    text = bytes(block.raw).decode('utf-16-le')
-    assert text == 'A=1\x00B=2\x00\x00'
+    raw = bytes(block.raw)
+    assert raw == b'A\x00=\x001\x00\x00\x00B\x00=\x002\x00\x00\x00\x00\x00'
+    assert raw[-4:] == b'\x00\x00\x00\x00'
+
+
+def test_the_environment_block_encoding_agrees_with_the_codec_when_there_is_one() -> None:
+    """The hand-written encoder is checked against the standard codec where it exists."""
+    try:
+        codecs.lookup('utf-16-le')
+    except LookupError:  # pragma: no cover - a host without the codec
+        pytest.skip('this host does not resolve the utf-16-le codec')
+    text = 'A=1\x00B=2\x00\x00'
+    assert isolation_windows_bootstrap.encode_utf16le(text) == text.encode('utf-16-le')
+    assert isolation_windows_bootstrap.encode_utf16le('\u20ac') == '\u20ac'.encode('utf-16-le')
+    assert isolation_windows_bootstrap.encode_utf16le('\U0001f600') == '\U0001f600'.encode('utf-16-le')
 
 
 def test_the_launcher_uses_the_documented_win32_constants() -> None:

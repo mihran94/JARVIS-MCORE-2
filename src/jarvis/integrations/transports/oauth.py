@@ -4,10 +4,11 @@ The flow is a real one: a loopback listener on the loopback interface, a single-
 state parameter, a strict redirect-URI match and a token exchange that travels in a
 request body and never in a URL.
 
-Nothing in this module can run until the owner injects four things: a client id, a
-client secret, a credential store and the explicit authorisation flag. The loopback
-socket is opened after those four checks, so the default wiring opens no socket at
-all.
+Nothing in this module can run until the owner injects a client id, a credential
+store and the explicit authorisation flag. A client secret is optional: the flow is a
+PKCE public-client flow, so a secret is sent only when the owner has one, and the
+*desktop* client type of a Google Cloud project has none. The loopback socket is
+opened after those checks, so the default wiring opens no socket at all.
 """
 
 from __future__ import annotations
@@ -281,8 +282,10 @@ class _PendingAuthorization:
 class GoogleOAuthClient:
     """The Google authorisation-code flow with PKCE.
 
-    The client is inert until the owner injects a client id, a client secret, a
-    credential store and the explicit authorisation flag.
+    The client is inert until the owner injects a client id, a credential store and the
+    explicit authorisation flag. A client secret is used when the owner has one and
+    omitted when the OAuth client is a public client, which is what the *desktop*
+    client type of a Google Cloud project is.
     """
 
     def __init__(
@@ -323,11 +326,17 @@ class GoogleOAuthClient:
         """The honest status of the authorisation."""
         if not self.authorised:
             return {'status': 'not_authorised', 'reason': 'google_oauth_not_authorised'}
-        if not self.client_id or not self.client_secret:
-            return {'status': 'not_configured', 'reason': 'google_oauth_credentials_missing'}
+        if not self.client_id:
+            return {'status': 'not_configured', 'reason': 'google_oauth_client_id_missing'}
         if self.store is None:
             return {'status': 'not_configured', 'reason': 'google_oauth_store_missing'}
-        return {'status': 'available', 'reason': 'authorised'}
+        return {
+            'status': 'available',
+            'reason': 'authorised',
+            # A public client is the *desktop* client type of a Google Cloud project: it has
+            # no secret and relies on PKCE and the loopback redirect instead.
+            'public_client': not bool(self.client_secret),
+        }
 
     def _require_ready(self) -> None:
         """Refuse unless every prerequisite of the flow is present."""
@@ -453,17 +462,18 @@ class GoogleOAuthClient:
         self._pending = None
         if not callback.code:
             raise Refused('The authorisation callback carried no code', code='oauth_callback_malformed')
-        payload = self._token_request(
-            {
-                'client_id': self.client_id or '',
-                'client_secret': self.client_secret or '',
-                'code': callback.code,
-                'code_verifier': pending.code_verifier,
-                'grant_type': 'authorization_code',
-                'redirect_uri': pending.redirect_uri,
-            },
-            forget_on_invalid_grant=False,
-        )
+        body = {
+            'client_id': self.client_id or '',
+            'code': callback.code,
+            'code_verifier': pending.code_verifier,
+            'grant_type': 'authorization_code',
+            'redirect_uri': pending.redirect_uri,
+        }
+        if self.client_secret:
+            # A public client has no secret. Sending an empty one would be a credential
+            # that does not exist, so the field is left out entirely.
+            body['client_secret'] = self.client_secret
+        payload = self._token_request(body, forget_on_invalid_grant=False)
         return self._store_token(
             payload,
             account=self.account,

@@ -113,10 +113,10 @@ def test_the_flow_refuses_without_the_authorisation_flag():
     assert failure.value.code == 'google_oauth_not_authorised'
 
 
-def test_the_flow_refuses_without_the_client_secret():
+def test_the_flow_refuses_without_the_client_id():
     client = GoogleOAuthClient(
-        client_id='client-id-value',
-        client_secret=None,
+        client_id=None,
+        client_secret=CLIENT_SECRET,
         authorised=True,
         store=InMemoryCredentialStore(),
         clock=lambda: NOW,
@@ -125,7 +125,41 @@ def test_the_flow_refuses_without_the_client_secret():
     with pytest.raises(Refused) as failure:
         client.begin(services=['calendar'])
 
-    assert failure.value.code == 'google_oauth_credentials_missing'
+    assert failure.value.code == 'google_oauth_client_id_missing'
+
+
+def test_a_public_client_without_a_secret_may_authorise():
+    """The desktop client type of a Google Cloud project has no client secret.
+
+    The flow is a PKCE public-client flow, so the secret is optional and the existing
+    client of an existing project can be used as it is.
+    """
+    client, _ = build_client(client_secret=None)
+
+    assert client.capability()['status'] == 'available'
+    assert client.capability()['public_client'] is True
+
+    request = client.begin(services=['calendar'])
+
+    assert request.url.startswith('https://accounts.google.com/o/oauth2/v2/auth?')
+    assert 'code_challenge=' in request.url
+    assert CLIENT_SECRET not in request.url
+    assert 'client_secret' not in request.url
+
+
+def test_a_public_client_sends_no_client_secret():
+    BODIES.clear()
+    client, listener = build_client(client_secret=None)
+    request = client.begin(services=['calendar'])
+    listener.callback = RedirectCallback(
+        path='/oauth2callback',
+        query={'state': request.state, 'code': 'the-code'},
+        redirect_uri=listener.redirect_uri,
+    )
+
+    client.complete(callback=listener.callback)
+
+    assert 'client_secret' not in BODIES[0]
 
 
 def test_the_flow_refuses_without_a_credential_store():
@@ -150,6 +184,7 @@ def test_the_capability_of_the_flow_is_honest():
         client_id='a', client_secret='b', authorised=True, store=InMemoryCredentialStore()
     )
     assert ready.capability()['status'] == 'available'
+    assert ready.capability()['public_client'] is False
 
 
 def test_a_scope_outside_the_catalogue_is_refused():

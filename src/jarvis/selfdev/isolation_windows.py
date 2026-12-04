@@ -492,6 +492,9 @@ class WindowsAppContainerIsolation:
             try:
                 result = self.runner(config)
             except Exception as exc:
+                # A probe that could not even be started is still a fact about the host,
+                # and it is reported with its evidence. A report without evidence would
+                # be a claim without proof.
                 return IsolationReport(
                     backend_id=self.backend_id,
                     available=True,
@@ -500,7 +503,8 @@ class WindowsAppContainerIsolation:
                     process_isolated=False,
                     credentials_scrubbed=False,
                     resource_limits=False,
-                    reason=f'the isolation probe could not run: {exc}',
+                    reason=f'the isolation probe could not run: {type(exc).__name__}: {exc}',
+                    evidence={'stage': 'probe', 'error': f'{type(exc).__name__}: {exc}'},
                 )
         finally:
             listener.close()
@@ -667,13 +671,22 @@ class WindowsAppContainerIsolation:
     # ------------------------------------------------------------------ runner
     def _run_bootstrap(self, config: dict[str, Any]) -> dict[str, Any]:
         """Run the trusted launcher and return its result document."""
-        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, str(self.bootstrap), json.dumps(config)],
-            capture_output=True,
-            text=True,
-            timeout=BOOTSTRAP_TIMEOUT_SECONDS,
-            check=False,
-        )
+        try:
+            completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                [sys.executable, str(self.bootstrap), json.dumps(config)],
+                capture_output=True,
+                text=True,
+                timeout=BOOTSTRAP_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            # The launcher could not be started at all. That is reported as a result
+            # document, not as an exception, so the report always carries its evidence.
+            return {
+                'status': 'error',
+                'stage': 'bootstrap',
+                'reason': f'the Windows sandbox launcher could not be started: {type(exc).__name__}: {exc}',
+            }
         for line in reversed((completed.stdout or '').splitlines()):
             line = line.strip()
             if not line.startswith('{'):
