@@ -147,6 +147,12 @@ def page(browser, server: Server, session_state: dict):
     page = context.new_page()
     page.goto(f'http://127.0.0.1:{server.port}/', wait_until='domcontentloaded')
     page.wait_for_selector('[data-testid="control-actions"]', timeout=30_000)
+    # The panel renders before the first API round trip finishes, so wait for the owner
+    # session to be established. Without this the suite races the HUD's own loading.
+    page.wait_for_function(
+        "() => document.querySelector('[data-testid=\"session-owner\"]')?.textContent?.trim() !== 'no session'",
+        timeout=30_000,
+    )
     try:
         yield page
     finally:

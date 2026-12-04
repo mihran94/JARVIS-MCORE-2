@@ -1,53 +1,74 @@
-# Acceptance matrix | Phases 0–6 as built on `dev/master-development`
+# Acceptance matrix | Master Blueprint v1.2 + Complete Execution Roadmap v1.3
 
-**Date:** 2026-12-04. Baseline: Master Blueprint v1.2, Execution Roadmap v1.3.
+**Date:** 2026-12-04. **Branch:** `dev/master-development`. **Commit:** see `docs/DEVELOPMENT_PROGRESS.md`.
 
-"Met" means implemented **and** covered by a passing test or a recorded live run. A skip is
-not a pass, and a mock is not a live integration.
+States used here, and only these:
 
-| Requirement | State | Evidence / remaining work |
+| State | Meaning |
+|---|---|
+| **VERIFIED** | Implemented **and** exercised by a passing test or a recorded run, on the platform named in the evidence. |
+| **PARTIAL** | The engine exists and is tested, but a named part of the blueprint's acceptance condition is not met. The row says which. |
+| **BLOCKED** | Cannot be progressed from this environment; the blocker is named and the owner action is stated. |
+| **NOT TESTED** | Implemented but never exercised — typically a live path that no credential, device or owner action has reached. |
+
+A mock, fixture or simulator pass is never a live integration. A skip is never a pass.
+
+## Requirements
+
+| ID | Capability | State | Evidence / what is missing |
+|---|---|---|---|
+| CORE-01 | Task orchestration | **VERIFIED** | Typed records, bounded steps, durable state. `tests/integration/test_orchestrator.py` |
+| CORE-02 | Persistent queue and recovery | **VERIFIED** | QUEUED survives restart; in-flight becomes `NEEDS_RECONCILIATION` and is never re-dispatched. A real process killed with SIGKILL mid-effect is proved by `tests/integration/test_crash_recovery.py` |
+| SEC-01 | Owner-controlled policy | **VERIFIED** | R0 allow, R1/R2 exact single-use approval, R3 denied. `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py` |
+| SEC-02 | Emergency stop | **VERIFIED** | Blocks dispatch immediately, cancels eligible work, releases held input, reports in-flight. Proven from the HUD in `tests/e2e/test_hud_e2e.py`; 25 tasks cancelled in 58 ms in `tests/integration/test_performance.py` |
+| FILE-01 | File workspace | **VERIFIED** | Fresh file, byte-verified read-back, checksum, exact path; traversal, overwrite and reparse points refused. `tests/security/test_workspace_escape.py` |
+| UI-01 | M-CORE HUD | **VERIFIED** | 25 unit tests plus a real-server/real-browser suite (`tests/e2e/test_hud_e2e.py`, 6 passed). The Computer control action row is visible at 1280×720 without scrolling and clear of the command bar |
+| **VOI-01** | Live multilingual voice | **PARTIAL** | Voice architecture + transports exist and are fixture-tested (282 tests): 5 provider adapters, recorded selection, streaming, wake word, VAD, barge-in, mute that provably stops capture, device recovery, echo/noise modes, four-language detection, context, voice-to-task planning, resilience, spend caps, Gemini Live transport, microphone backend. **Missing:** no credential, no authorisation flag and no transport wired, so no live session; the real `websockets` client and `sounddevice` are absent here; Tamil/Tanglish/French acceptance needs the owner's speech |
+| **WIN-01** | Windows operator | **PARTIAL** | Real system statistics; the control engine exists. **Missing:** an owner-observed live desktop workflow, additionally blocked by `mfc140u.dll` (see `docs/CTRL01_MFC140U_DIAGNOSIS.md`) |
+| **CTRL-01** | Universal app and browser control | **PARTIAL** | Typed tools, scoped sessions, exclusive lease, target/process/window/DPI/focus/freshness verification, owner takeover, emergency release; **plus** the restricted command broker, verified downloads, Chrome/Edge/Firefox engine selection and an evidence-backed compatibility matrix (126 new tests). **Missing:** an owner-observed mouse-and-keyboard workflow and one authorised real browser submission; `EXERCISED_APPS` is empty so no application is reported `supported` |
+| **BROW-01** | Authorized browser task | **PARTIAL** | Playwright DOM adapter, origin allow-list, engine selection. **Missing:** one real site workflow with explicit approval |
+| **MEM-01** | Owner memory | **PARTIAL** | Short/long-term, preference, episodic, task and workflow memory; document KB with deterministic retrieval; review/correct/delete/export with index-entry removal; quarantine + provenance. **Connected to the planner** through trusted preferences only. **Missing:** free-text facts and documents are retrievable but not injected into a plan |
+| **MCP-01** | Tool integration | **PARTIAL** | Trusted host: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial, a decision object per call. **Missing:** the registry starts empty, so no third-party server has been accepted |
+| **PA-01** | Personal assistant | **PARTIAL** | Durable scheduler with at-most-once delivery across restart, alarms/reminders/notifications/appointment/deadline/departure kinds, morning briefing; real Google OAuth (PKCE, loopback, minimum scopes, `gmail.compose` only) and Calendar/Tasks/Drive/Gmail/weather/news transports. **Missing:** no Google account, OAuth grant or feed has ever been contacted; departure reminders report `unavailable` |
+| **DEV-01** | Developer studio | **PARTIAL** | Isolated non-`main` branch, tests through the fail-closed sandbox, secret scan, dependency/licence delta, rollback plan; never merges, pushes or activates. **Missing:** no authorised provider, so no real change has been prepared from a real AI response |
+| **DEV-SELF-01** | Autonomous self-development | **PARTIAL** | Gap detection cross-checked against the filesystem, prompt minimisation, provider adapters, response sanitisation, isolated worktree, bounded retry, review bundle, value-based gap selection, independent reviewer. **Missing:** one authorised real AI request; Windows isolation is implemented but not yet verified on a Windows runner |
+| **CRE-01** | Creative studio | **PARTIAL** | Prompt engine, script/storyboard, consistency, camera/lighting/composition, image/video/voice/music/SFX transports, subtitles, thumbnails, artifact verification, copyright checks, and a **real verified FFmpeg `.mp4`** (encoded and probed here). **Missing:** no live generation provider; cost figures are placeholders |
+| **YT-01** | YouTube workflow | **PARTIAL** | Durable ten-stage workflow to owner approval, quality verification, single-use publish token, private-only visibility, read-only analytics, official Data API transport. **Missing:** no upload transport credential and no authorised API token, so no upload and no analytics |
+| **OFF-01** | Offline fallback | **PARTIAL** | Hardware detection with honest `Unavailable` facts, Lite/Hybrid/Ultra budgets, offline command registry, loopback-only local model adapter. **Missing:** no local model runtime here; Windows audio enumeration cannot run on Linux |
+| **MOB-01** | Phone companion | **PARTIAL** | Pairing, short-lived credentials, durable revocation, scoped approvals, remote task status, and a 9-route API surface with HMAC-signed single-use state changes and a loopback-only bind policy. **Missing:** no device has been paired; no packaging; bind authorisation has no UI entry point |
+| **EXT-01** | Business, smart home, market research | **PARTIAL** | Office assistant, financial research, clearly labelled paper-trading simulation, multi-agent orchestration behind one gateway with agent requests routed into the typed broker. **Missing:** no live broker path exists at all (by design); smart-home control is deliberately not implemented |
+
+## Foundation and security (roadmap Phase 0/7 items)
+
+| Item | State | Evidence |
 |---|---|---|
-| CORE-01 Task orchestration | **Met** | Typed records, bounded steps, durable state. `tests/integration/test_orchestrator.py` |
-| CORE-02 Persistent queue and recovery | **Met** | QUEUED survives a restart; in-flight becomes NEEDS_RECONCILIATION and is never re-dispatched. A real SIGKILL mid-effect is proved by `tests/integration/test_crash_recovery.py` |
-| SEC-01 Owner-controlled policy | **Met** | R0 allow, R1/R2 exact single-use approval, R3 denied. `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py` |
-| SEC-02 Emergency stop | **Met** | Blocks dispatch, cancels eligible work, releases held input, reports in-flight. Proven from the HUD in `tests/e2e/test_hud_e2e.py` |
-| **VOI-01 Live multilingual voice** | **Partial — engine implemented and tested, live blocked** | 200 tests over providers, recorded selection, streaming, wake word, VAD, barge-in, a mute that provably stops capture, device recovery, echo/noise modes, four-language detection, context assembly, voice-to-task planning, resilience and spend limits. **Outstanding:** no credential, no transport, no real microphone; no live provider round trip |
-| WIN-01 Windows operator | **Partial** | Real system statistics. Live desktop acceptance outstanding and additionally blocked by `mfc140u.dll` |
-| FILE-01 File workspace | **Met** | Fresh file, byte-verified read-back, checksum, exact path; traversal, overwrite and reparse points refused |
-| UI-01 M-CORE HUD | **Met** | React 19 + TypeScript + Vite HUD over real backend state, 25 unit tests, **and** a real-server/real-browser end-to-end suite that proves the Computer control action row is visible at 1280×720 without scrolling |
-| **CTRL-01 Universal computer control** | **Partial — engine implemented, live acceptance unverified** | Typed tools, scoped sessions, exclusive lease, target/process/window/DPI/focus/freshness verification, owner takeover, emergency release, honest per-app capability matrix. **Outstanding:** an owner-observed mouse-and-keyboard workflow and one authorised real browser submission |
-| **MEM-01 Owner memory** | **Partial — engine implemented and tested** | Short/long-term, preference, episodic, task and workflow memory; document knowledge base with deterministic local retrieval; owner review, correction, deletion (index entries removed) and export; quarantine and provenance for untrusted content. **Outstanding:** the planner does not yet read memory, so no conversation uses it |
-| BROW-01 Authorized browser task | **Partial** | Playwright DOM adapter and an enforced origin allow-list. A real site workflow still needs owner approval |
-| **MCP-01 Tool integration** | **Partial — host implemented and tested** | Allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial, a decision object per call. **Outstanding:** the registry starts empty, so no server is trusted |
-| **PA-01 Personal assistant** | **Partial — engine implemented, integrations disabled** | Durable scheduler with at-most-once delivery across a restart, alarms, reminders, notifications, appointment/deadline/departure kinds and a morning briefing; typed Google, weather and news interfaces, all disabled by default; Gmail drafts only, no send path. **Outstanding:** no account, OAuth grant or feed has ever been contacted; departure reminders report `unavailable` |
-| DEV-01 Developer studio | Not started | Phase 5 |
-| **DEV-SELF-01 Autonomous self-development** | **Partial — engine implemented, live provider unverified** | Gap detection cross-checked against the filesystem, prompt minimisation, provider adapters, response sanitisation, isolated worktree, bounded retry, review bundle; never activated or merged. A **verified** Linux isolation backend now exists and proves filesystem, network, process, credential and resource isolation at run time. **Outstanding:** one authorised real AI request; Windows cannot be verified, so execution stays blocked there |
-| **CRE-01 Creative studio** | **Partial — engine implemented and tested** | Prompt engine, script and storyboard, consistency, camera/lighting/composition settings, image/video/voice/music/SFX adapters, FFmpeg argv building with no shell, subtitles, thumbnails, artifact verification, copyright checks. **Outstanding:** no live generation provider; no test produces a real encoded video |
-| **YT-01 YouTube workflow** | **Partial — workflow implemented, upload blocked** | Durable ten-stage workflow to owner approval, quality verification that can send a bundle back, single-use publish token, private-only visibility, read-only analytics. **Outstanding:** no upload transport and no authorised API credential |
-| **OFF-01 Offline fallback** | **Partial — engine implemented and tested** | Hardware detection with honest `Unavailable` facts, Lite/Hybrid/Ultra budgets, offline command registry with honest degradation, loopback-only local model adapter. **Outstanding:** no local model runtime present here; the Windows audio enumeration path cannot run on Linux |
-| **MOB-01 Phone companion** | **Partial — engine implemented, not exposed** | Three-step pairing, short-lived credentials, durable revocation that blocks every operation, scoped approvals, remote task status. **Outstanding:** no transport is exposed by the API, no device has been paired, no packaging |
-| **EXT-01 Business, smart home, market research** | **Partial — implemented, simulated or read-only** | Office assistant, financial research and a clearly labelled paper-trading simulation; multi-agent orchestration behind one permission gateway. **Outstanding:** no live broker path exists at all (by design); smart-home control is deliberately not implemented |
+| Python dependency lockfile | **VERIFIED** | `requirements.lock` + `requirements-dev.lock`, installed with `--require-hashes`; the build machine installs from it successfully |
+| SBOM | **VERIFIED** | `docs/SBOM.cdx.json`, deterministic, `--check` passes (28 components) |
+| Secret scan of tree **and** history | **VERIFIED** | `scripts/secret_scan.py`: 447 files scanned, 0 findings in the tree and in every line ever added |
+| Dependency security and licence checks | **VERIFIED** | `scripts/dependency_audit.py`: no denied licence; `pip-audit` found no known vulnerability in the pinned set |
+| Immutable CI action pinning | **BLOCKED** | Prepared and verified in `ci/ci.yml` + `ci/ci-workflow.patch`; the connected GitHub identity has no `workflows` scope (`403 Resource not accessible by integration`). **Owner action:** apply the patch or grant `Workflows: write` |
+| Database backup, restore and retention | **VERIFIED** | `src/jarvis/storage/backup.py`, CLI-wired, 21 tests |
+| Crash recovery | **VERIFIED** | Real SIGKILL recovery test |
+| Playwright HUD end-to-end | **VERIFIED** | 6 tests against a real server and browser |
+| OWASP agentic regression coverage | **VERIFIED** | `tests/security/test_asi_regressions.py` plus the new refusal suites |
+| OS isolation for generated code | **PARTIAL** | Linux backend proves filesystem, network, process, credential and resource isolation at run time; Windows AppContainer backend is implemented but **NOT TESTED** on a Windows runner. Generated-code execution stays blocked unless a probe demonstrates isolation |
+| Windows CI | **BLOCKED** | See `docs/DEVELOPMENT_PROGRESS.md` for the exact failing jobs, the retrieved evidence and the owner action |
 
-## Supply chain and data protection (new this session)
+## Not tested anywhere
 
-| Requirement | State | Evidence |
-|---|---|---|
-| Python dependency lockfile | **Met** | `requirements.lock` and `requirements-dev.lock`, hash-pinned, installed with `--require-hashes` |
-| SBOM | **Met** | `docs/SBOM.cdx.json`, deterministic, checked in CI |
-| Secret scanning of source and history | **Met** | `scripts/secret_scan.py`; the tree and the whole history are clean |
-| Dependency security and licence checks | **Met** | `scripts/dependency_audit.py`; no denied licence, no known vulnerability in the pinned set |
-| Immutable CI action pinning | **Prepared, awaiting owner application** | `ci/ci.yml` and `ci/ci-workflow.patch`; the App has no `workflows` scope |
-| Database backup, restore and retention | **Met** | `src/jarvis/storage/backup.py`, CLI-wired, 21 tests |
-| Emergency stop and crash recovery | **Met** | Real SIGKILL recovery test; stop proven from the HUD |
-| Playwright HUD end-to-end | **Met** | `tests/e2e/test_hud_e2e.py`, 6 tests against a real server and browser |
-| Verified OS isolation for generated code | **Partial** | Verified on the build machine; hosted Ubuntu runners restrict unprivileged user namespaces, so CI proves the refusal path and the contract. Windows cannot be verified at all |
+* Any live AI provider, in any modality.
+* Any Google, weather, news, creative or YouTube network call.
+* A real microphone, speaker, camera or desktop input device.
+* A paired phone.
+* Soak, performance and language-accuracy measurements on the owner's hardware.
+* The Windows AppContainer isolation probe.
 
-## Not yet accepted
+## Owner-only actions, in roadmap order
 
-- Any live provider credential, entitlement or budget.
-- An owner-observed live desktop mouse and keyboard workflow (blocked by the owner's
-  authorisation **and** by `mfc140u.dll`).
-- One authorised real browser submission.
-- Any live Google, weather, news, YouTube, creative or broker integration.
-- A `LICENSE`.
-- Soak and performance evidence on a real profile.
+1. Apply `ci/ci-workflow-minimal.patch` (or the full patch) so Windows CI installs `tzdata`.
+2. Authorise exactly one AI/voice provider with a spending cap; the credential is entered locally, never in chat, source, a URL or a log.
+3. Approve installing the Visual C++ redistributable **with the MFC component** from Microsoft, if live desktop control is wanted (`docs/CTRL01_MFC140U_DIAGNOSIS.md`).
+4. Run the four-language voice acceptance, the scoped desktop workflow and one browser workflow.
+5. Configure Google Cloud OAuth, then approve a private YouTube upload separately.
+6. Authorise the Windows PC update (`docs/PC_UPDATE_PREPARATION.md`).
+7. Choose a `LICENSE`.
