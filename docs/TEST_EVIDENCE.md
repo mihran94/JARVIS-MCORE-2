@@ -38,7 +38,7 @@ Counts measured with `python -m pytest --collect-only -q <dir>`.
 |---|---|
 | Starter as shipped | 1 passed, 1 skipped, 2 failed, 11 errors |
 | After the `checked_directory` fix | 14 passed, 1 skipped |
-| Phase 1 suite | 262 passed |
+| Phase 1 suite | 263 passed |
 | Phase 1 suite plus CTRL-01 and DEV-SELF-01 | **344 passed** |
 
 The single starter skip was `test_symlink_directory`: directory symlink creation needs
