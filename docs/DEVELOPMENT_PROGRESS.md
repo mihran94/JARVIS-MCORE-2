@@ -197,6 +197,22 @@ could cross, and prints the measured values:
   log archive returns **HTTP 404** through the only GitHub identity available here, while
   Ubuntu logs download normally. The last Windows log that could be read (run `4a6f493`, one
   commit earlier) showed **12 failures, all `Refused: Unknown timezone`**, with 1289 passing.
+
+  **What the owner should check in the Actions UI**, because it cannot be read from here:
+
+  | Test | What it proves | Risk on a hosted runner |
+  |---|---|---|
+  | `test_the_windows_probe_demonstrates_every_isolation_property` | The real AppContainer, Job Object and probe demonstrate every isolation property | May fail: the AppContainer token may not traverse to a Python install outside `C:\Program Files` |
+  | `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox` | An allowlisted command really runs inside the sandbox | May fail: `AssignProcessToJobObject` fails when the runner's process is already in a job that forbids nesting |
+  | `test_the_windows_backend_refuses_when_its_probe_fails` | A failing probe leaves the backend unverified and the executor refuses | Should pass: it asserts the fail-closed contract |
+
+  All three are written to assert the **contract** — verified implies every property was
+  demonstrated, otherwise a reason and a refusal — so a runner that cannot demonstrate isolation
+  stays honest rather than falsely green. To run them locally on Windows:
+
+  ```cmd
+  python -m pytest -q tests/security/test_isolation_windows.py -rs
+  ```
 * **Demonstrated mechanism, not a guess:** `scripts/reproduce_windows_timezone_condition.py`
   reproduces the Windows condition on any machine — no `tzdata` importable and no timezone
   search path — and in that state exactly the **12 scheduler tests fail** with
