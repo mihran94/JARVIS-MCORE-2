@@ -13,9 +13,10 @@ test suite and in the running server, so it is not import-order dependent.
 ## Root cause
 
 `pywinauto`'s UI Automation wrapper imports `win32ui`, which ships as `win32ui.pyd`. That
-extension links against **`mfc140u.dll`** — the *Unicode* Microsoft Foundation Classes runtime
-that ships with the MFC component of the Visual C++ 2015–2022 redistributable. The DLL is not
-present on the machine, so the loader fails:
+extension links against **`mfc140u.dll`** — the *Unicode* Microsoft Foundation Classes DLL of the
+**v14** runtime, which Microsoft redistributes inside the ordinary `vc_redist.*.exe` package
+(there is no separate MFC installer for v14). The DLL is not present on the machine, so the
+loader fails:
 
 ```text
 ImportError: DLL load failed while importing win32ui
@@ -50,19 +51,71 @@ where mfc140u.dll
 reg query "HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" /v Version
 ```
 
-Expected: the first two raise `ImportError`, `where` finds nothing, and the runtime key either
-is absent or reports a version whose MFC component was not installed.
+Expected: the first two raise `ImportError` and `where` finds nothing. The runtime key may be
+present and still lack `mfc140u.dll`, because the v14 package is installed without the MFC DLL
+being present on this machine.
 
 ## Owner options (none performed here)
 
-1. **Install the Visual C++ Redistributable with the MFC component.** This is the supported fix.
-   It is an installation on the owner's PC, so it needs the owner's explicit approval, and the
-   owner must obtain the installer from Microsoft directly.
-2. **Approve wiring an alternative input backend** (for example `pyautogui`, which is already
-   installed). This is new scope: it would need its own review, its own target/focus verification
-   tests and its own emergency-release behaviour.
-3. **Defer.** The engine, the policy gates, the simulator and the browser adapter all work; only
-   the live desktop acceptance stays outstanding.
+### Option 1 — install the official Visual C++ v14 redistributable (recommended)
+
+`mfc140u.dll` is the Unicode MFC DLL of the **v14** runtime, and Microsoft redistributes the MFC
+DLLs inside the ordinary `vc_redist.*.exe` package — there is no separate "MFC component"
+installer for v14. One package is therefore enough.
+
+Official sources:
+
+* Microsoft, *Latest supported Visual C++ Redistributable downloads*:
+  <https://support.microsoft.com/en-us/topic/the-latest-supported-visual-c+-downloads-2647da03-1eea-4433-9aff-95f26a218cc0>
+* Microsoft, *Redistribute the MFC Library* (confirms `mfc140u.dll` belongs to the v14 runtime):
+  <https://learn.microsoft.com/en-us/cpp/windows/redistributing-the-mfc-library>
+
+Microsoft's own permalinks to the latest supported build:
+
+| Architecture | Official permalink |
+|---|---|
+| x64 | <https://aka.ms/vc14/vc_redist.x64.exe> |
+| x86 | <https://aka.ms/vc14/vc_redist.x86.exe> |
+| ARM64 | <https://aka.ms/vc14/vc_redist.arm64.exe> |
+
+For a 64-bit Python the **x64** package is the one that matters. Install the x86 package as well
+only if a 32-bit component is involved.
+
+**Exact, reversible steps — nothing here has been performed:**
+
+1. Download `vc_redist.x64.exe` from the Microsoft permalink above. Do not use a third-party
+   DLL site.
+2. Check the signature before running it. In File Explorer: right-click → Properties → Digital
+   Signatures → the signer must be **Microsoft Corporation**. From CMD:
+
+   ```cmd
+   powershell -NoProfile -Command "Get-AuthenticodeSignature .\vc_redist.x64.exe | Format-List Status,SignerCertificate"
+   ```
+
+   `Status` must be `Valid`.
+3. Run the installer (it needs administrator rights). A silent install is
+   `vc_redist.x64.exe /install /quiet /norestart`; an interactive install shows the licence.
+4. Verify, read-only:
+
+   ```cmd
+   where mfc140u.dll
+   python -c "import win32ui; print('win32ui ok')"
+   python -c "import pywinauto; print('pywinauto ok')"
+   ```
+
+5. **How to undo it.** The package is a normal installed program: Settings → Apps → *Microsoft
+   Visual C++ 2015–2026 Redistributable (x64)* → Uninstall. Removing it restores the previous
+   state; no JARVIS file is involved, and JARVIS itself needs no change.
+
+### Option 2 — approve an alternative input backend
+
+`pyautogui` is already installed on the machine. Wiring it in is **new scope**: it would need its
+own review, its own target/focus verification tests and its own emergency-release behaviour.
+
+### Option 3 — defer
+
+The engine, the policy gates, the deterministic simulator and the browser adapter all work; only
+the live desktop acceptance stays outstanding. Nothing else in the project is blocked by this.
 
 ## What is still required after the DLL is present
 

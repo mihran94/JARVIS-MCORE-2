@@ -509,3 +509,46 @@ this build machine runs Python 3.11 and the doctor requires 3.12. They are not s
   unprivileged user namespaces; CI therefore proves the refusal path and the contract. The
   positive path is proven on the build machine.
 * No soak, performance or language-accuracy measurement.
+
+---
+
+# Round 3 - safe core and HUD acceptance gates
+
+**Branch:** `dev/master-development`. **Platform:** Linux build machine, Python 3.11.2
+(the project targets 3.12; exactly three `doctor` checks fail here for that reason only).
+**Commit:** see `docs/DEVELOPMENT_PROGRESS.md` for the current head.
+
+## Gate evidence
+
+| Gate | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend suite | `python -m pytest -q` | **1958 passed, 3 failed, 3 skipped** |
+| The 3 failures | `tests/integration/test_cli.py::test_doctor_writes_nothing`, `::test_doctor_reports_each_dependency`, `tests/security/test_foundation_regressions.py::test_doctor_no_write` | fail only because this machine runs Python 3.11 and the doctor requires 3.12 |
+| HUD typecheck / test / build | `npm run typecheck`, `npm run test`, `npm run build` | exit 0, 25 passed |
+| HUD end-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | **6 passed** (real server, real browser) |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean; 447 files, tree **and** full history |
+| SBOM | `python scripts/generate_sbom.py --check` | current, 28 components |
+| Requirement reconciliation | `python scripts/reconcile_requirements.py --check` | current, 20 requirements |
+
+## The specific acceptance behaviours
+
+| Behaviour | Where it is proved |
+|---|---|
+| Task execution and result verification | `tests/integration/test_orchestrator.py`; the end-to-end round trip reaches `SUCCEEDED` through the real UI |
+| Exact approvals | `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py`; a wrong action hash is refused in `tests/security/test_agents_broker.py` |
+| Denial | a denied action leaves no file behind; the end-to-end stop test shows new work is refused |
+| Emergency stop | `tests/integration/test_orchestrator.py`, `tests/security/test_control_safety.py` and `tests/e2e/test_hud_e2e.py`; 25 tasks cancelled in 58 ms in `tests/integration/test_performance.py` |
+| Restart recovery | `tests/integration/test_durability.py`, and a **real SIGKILL** mid-effect in `tests/integration/test_crash_recovery.py`: reconciled, `already_claimed`, no re-execution, audit chain intact |
+| Security regressions | `tests/security/test_asi_regressions.py` plus the refusal suites for control, self-development, isolation, mobile, agents, creative, YouTube, voice and integrations |
+| HUD end-to-end | `tests/e2e/test_hud_e2e.py`: real backend state, the action row visible at 1280x720 without scrolling, emergency stop reachable at three viewports, a full task round trip, and stop blocking new work |
+
+## CI
+
+| Run | Commit | Result |
+|---|---|---|
+| see `docs/DEVELOPMENT_PROGRESS.md` | current head | secret scan pass, HUD pass, backend ubuntu 3.12 pass, backend ubuntu 3.13 pass, backend windows 3.12/3.13 **Test step fails** |
+
+The Windows test-step failure is diagnosed in `docs/DEVELOPMENT_PROGRESS.md`: the Windows job
+log archive is not retrievable through the available identity, and the mechanism is reproduced
+by `scripts/reproduce_windows_timezone_condition.py`.
