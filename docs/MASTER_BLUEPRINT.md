@@ -2,6 +2,17 @@
 ## Professional Personal AI & Agent Operating Platform
 **Master Blueprint | v1.0 draft | 2026-12-04**
 
+> **Status note added 2026-12-04, after this draft was written.** The statements below that
+> the repository is "not created" and that nothing is "implemented or tested" were accurate
+> when this specification was drafted and are now out of date. The repository
+> `mihran94/JARVIS-MCORE-2` exists and is public, and **Phase 0 and Phase 1 are implemented
+> and tested**. The original text is preserved unchanged below as a dated specification;
+> read it together with `docs/DEV_REPORT.md`, `docs/ACCEPTANCE_MATRIX.md`,
+> `docs/TEST_EVIDENCE.md` and `docs/THREAT_MODEL.md` for the delivered state.
+>
+> Still true: this remains a specification, not a certification. Phases 2-7 are not started.
+> The P2/P3 capabilities in section 2 are planned extensions, not working features.
+
 Status: proposed engineering specification, not implemented or tested. This is a separate greenfield project. Proposed repository: `mihran94/JARVIS-MCORE-2` (not created; confirm availability and owner approval). Existing `mihran94/JARVIS-AI`, its branches, PRs and data are protected. Do not copy its secrets or modify it. Reuse code only after explicit approval and license/security review.
 
 ## 1. Product contract
