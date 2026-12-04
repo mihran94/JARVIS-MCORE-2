@@ -128,6 +128,8 @@ def test_this_repository_is_clean() -> None:
     report = secret_scan.run(PROJECT_ROOT)
     assert report['ok'] is True, report['findings']
     assert report['counts']['total'] == 0
+    # A scan that read nothing must never be reported as a clean repository.
+    assert report['files_scanned'] > 100
 
 
 def test_a_broken_repository_is_reported_not_crashed(tmp_path: Path) -> None:

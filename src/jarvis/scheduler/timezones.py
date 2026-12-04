@@ -23,11 +23,21 @@ MAX_GAP_SEARCH_HOURS = 4
 
 
 def resolve_timezone(name: str) -> ZoneInfo:
-    """Return a timezone, refusing an unknown name."""
+    """Return a timezone, refusing an unknown name.
+
+    Windows has no system timezone database, so ``zoneinfo`` needs the ``tzdata``
+    package there. The refusal therefore says what to install rather than only naming
+    the zone, because "unknown timezone" on a correct name is otherwise baffling.
+    """
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise Refused(f'Unknown timezone: {name!r}', code='unknown_timezone') from exc
+        raise Refused(
+            f'Unknown timezone: {name!r}. If this is Windows, the tzdata package is required; '
+            'install the pinned dependencies with '
+            'python -m pip install --require-hashes -r requirements.lock.',
+            code='unknown_timezone',
+        ) from exc
 
 
 def local_to_epoch(

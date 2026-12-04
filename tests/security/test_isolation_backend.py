@@ -157,7 +157,11 @@ def test_a_backend_with_a_missing_launcher_reports_itself_unavailable(tmp_path: 
     report = backend.probe(_worktree(tmp_path))
     assert report.available is False
     assert report.verified is False
-    assert 'not installed' in report.reason
+    # On Windows the backend refuses earlier, for the platform rather than the binary.
+    if LINUX_NAMESPACES:
+        assert 'not installed' in report.reason
+    else:
+        assert 'unavailable' in report.reason
 
 
 def test_a_backend_with_a_missing_bootstrap_reports_itself_unavailable(tmp_path: Path) -> None:
@@ -165,7 +169,10 @@ def test_a_backend_with_a_missing_bootstrap_reports_itself_unavailable(tmp_path:
     report = backend.probe(_worktree(tmp_path))
     assert report.available is False
     assert report.verified is False
-    assert 'bootstrap' in report.reason
+    if LINUX_NAMESPACES:
+        assert 'bootstrap' in report.reason
+    else:
+        assert 'unavailable' in report.reason
 
 
 # ------------------------------------------------------- the real Linux backend

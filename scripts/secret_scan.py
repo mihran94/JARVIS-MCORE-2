@@ -143,13 +143,17 @@ def _git(root: Path, *args: str) -> str:
         check=False,
     )
     if completed.returncode != 0:
-        raise RuntimeError(f'git {" ".join(args)} failed: {completed.stderr.strip()}')
+        raise RuntimeError(f'git {" ".join(args)} failed: {(completed.stderr or "").strip()}')
+    if completed.stdout is None:
+        # A scan that silently read nothing would report a clean repository it never read.
+        raise RuntimeError(f'git {" ".join(args)} produced no output')
     return completed.stdout
 
 
 def scan_worktree(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS) -> list[Finding]:
     listing = _git(root, 'ls-files', '-c', '-o', '--exclude-standard')
     findings: list[Finding] = []
+    scanned = 0
     for relative in listing.splitlines():
         relative = relative.strip()
         if not relative or _allowed(relative, allowed):
@@ -163,7 +167,9 @@ def scan_worktree(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATH
             continue
         if b'\x00' in data[:8192]:
             continue  # binary
+        scanned += 1
         findings.extend(scan_text(data.decode('utf-8', 'replace'), source='worktree', path=relative))
+    scan_worktree.files_scanned = scanned  # type: ignore[attr-defined]
     return findings
 
 
@@ -177,7 +183,9 @@ def scan_history(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS
         check=False,
     )
     if log.returncode != 0:
-        raise RuntimeError(f'git log failed: {log.stderr.strip()}')
+        raise RuntimeError(f'git log failed: {(log.stderr or "").strip()}')
+    if log.stdout is None:
+        raise RuntimeError('git log produced no output')
 
     findings: list[Finding] = []
     commit: str | None = None
@@ -209,12 +217,14 @@ def scan_history(root: Path, *, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS
 
 def run(root: Path, *, include_history: bool = True, allowed: tuple[str, ...] = DEFAULT_ALLOWED_PATHS) -> dict[str, Any]:
     worktree = scan_worktree(root, allowed=allowed)
+    scanned = getattr(scan_worktree, 'files_scanned', 0)
     history = scan_history(root, allowed=allowed) if include_history else []
     findings = worktree + history
     return {
         'ok': not findings,
         'root': str(root),
         'scanned_worktree': True,
+        'files_scanned': scanned,
         'scanned_history': include_history,
         'allowed_paths': list(allowed),
         'counts': {'worktree': len(worktree), 'history': len(history), 'total': len(findings)},

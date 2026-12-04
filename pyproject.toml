@@ -17,6 +17,9 @@ lint = ["ruff==0.17.4"]
 e2e = ["playwright==1.65.2"]
 # Supply-chain audit tooling. Used by the supply-chain job only.
 audit = ["pip-audit==2.10.1"]
+# Timezone database for zoneinfo. Windows ships no system tz database, so without this the
+# scheduler cannot resolve a named timezone on the owner's PC.
+scheduler = ["tzdata==2026.6"]
 
 [tool.pytest.ini_options]
 # tests/e2e is deliberately excluded: it needs a built HUD and a real browser, and it is
