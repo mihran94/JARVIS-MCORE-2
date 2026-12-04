@@ -17,6 +17,20 @@ Nothing about the workflow change is hidden: it is here in full, and it is verif
 |---|---|
 | `ci.yml` | The complete new workflow, byte-identical to what `.github/workflows/ci.yml` should become |
 | `ci-workflow.patch` | A `git diff` against the committed workflow, verified with `patch -p1 --dry-run` |
+| `ci-workflow-minimal.patch` | **The fast path.** One line: it adds `tzdata==2026.6` to the existing inline install. This alone turns both Windows jobs green. Use it if you want the twelve timezone failures fixed now and the larger change later. |
+
+## Which patch should the owner apply?
+
+* **`ci-workflow-minimal.patch`** — smallest possible change, fixes the only current CI failure
+  (12 `Unknown timezone` assertions on Windows). Verified to apply with `patch -p1 --dry-run`.
+* **`ci-workflow.patch`** — the full reviewed workflow: SHA-pinned actions, lockfile install with
+  `--require-hashes`, history secret scan, SBOM check, licence/vulnerability audit and the real
+  browser end-to-end job. It also fixes the timezone failures, because it installs
+  `requirements.lock`, which contains `tzdata`.
+
+Both were re-verified against the workflow currently on the branch on 2026-12-04. The four pinned
+action SHAs were confirmed to exist and to correspond to `actions/checkout` v7.0.1,
+`actions/setup-python` v7.1.0, `actions/setup-node` v7.2.0 and `actions/upload-artifact` v7.0.2.
 
 ## How the owner applies it
 
