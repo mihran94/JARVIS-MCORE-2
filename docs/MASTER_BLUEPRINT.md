@@ -1,26 +1,59 @@
 # JARVIS M-CORE 2.0
 ## Professional Personal AI & Agent Operating Platform
-**Master Blueprint | v1.0 draft | 2026-12-04**
+**Master Blueprint | v1.2 | Self-Development + Universal Computer Control | 2026-12-04**
 
-> **Status note added 2026-12-04, after this draft was written.** The statements below that
-> the repository is "not created" and that nothing is "implemented or tested" were accurate
-> when this specification was drafted and are now out of date. The repository
-> `mihran94/JARVIS-MCORE-2` exists and is public, and the **Phase 0 and Phase 1 core
-> deliverables are implemented and tested**. A small number of Phase 0 hardening items
-> remain open — no `LICENSE` file yet, CI actions not yet pinned to immutable SHAs, and no
-> Python dependency lockfile; see `docs/CODEX_NEXT_TASK.md`. The original text is preserved
-> unchanged below as a dated specification; read it together with `docs/DEV_REPORT.md`,
-> `docs/ACCEPTANCE_MATRIX.md`, `docs/TEST_EVIDENCE.md` and `docs/THREAT_MODEL.md` for the
-> delivered state.
+Status: engineering specification with a partial Phase 0A CLI starter. The 15 portable prototype tests passed again on Linux; the complete product and Windows runtime are unverified. The owner selected local-first Windows development using MiniMax. Target project: `%USERPROFILE%\Projects\JARVIS-MCORE-2`. Continue the existing new-project directory; never overwrite existing development. The owner has authorized the initial source-only public GitHub repository `mihran94/JARVIS-MCORE-2`. Verify the remote and current commit before editing; preserve `main` as baseline and continue on `dev/master-development`. No merge to main without separate owner approval. Existing `mihran94/JARVIS-AI`, local copies, branches, PRs, credentials and data are protected. Do not copy its secrets or modify it. Reuse code only after explicit approval and license/security review. Section 14 and `docs/MINIMAX_NEXT_TASK.md` supersede the earlier remote-first handoff.
+
+> ### Implementation status note (added 2026-12-04)
 >
-> Still true: this remains a specification, not a certification. Phases 2-7 are not started.
-> The P2/P3 capabilities in section 2 are planned extensions, not working features.
-
-Status: proposed engineering specification, not implemented or tested. This is a separate greenfield project. Proposed repository: `mihran94/JARVIS-MCORE-2` (not created; confirm availability and owner approval). Existing `mihran94/JARVIS-AI`, its branches, PRs and data are protected. Do not copy its secrets or modify it. Reuse code only after explicit approval and license/security review.
+> The blueprint above is the owner's specification and is preserved unchanged. This note
+> records the delivered state so a reader is not misled by the "Phase 0A CLI starter"
+> description, which was accurate when this revision was drafted.
+>
+> **Actual project location:** `%USERPROFILE%\Documents\MiniMax\JARVIS M-CORE 2.0\jarvis-mcore-2`.
+> This is the working directory that was already in use; it was not moved, and no project
+> was recreated.
+>
+> **Delivered and tested on this Windows PC:**
+>
+> - Phase 0 and Phase 1: the safe core (durable queue, policy gateway, single-use
+>   approvals, audit hash chain, cancellation, emergency stop, real system statistics,
+>   byte-verified workspace files), the loopback authenticated API, and the React +
+>   TypeScript + Vite HUD.
+> - **CTRL-01 Universal Computer Control Engine** (`src/jarvis/control/`): typed broker
+>   tools, owner-approved time-limited sessions, one exclusive desktop input lease,
+>   target / process / window-handle / DPI / focus / observation-freshness verification,
+>   re-observation after each action, owner-takeover detection, emergency key and button
+>   release, a deterministic simulator for CI, and real Windows UI Automation and Playwright
+>   adapters. Section 8A's "prefer APIs, DOM and semantic UIA" order is implemented.
+> - **DEV-SELF-01 Autonomous Self-Development Engine** (`src/jarvis/selfdev/`): gap
+>   detection against a machine-readable traceability map that is cross-checked against
+>   the filesystem, provider-specific prompt generation, adapters for MiniMax, OpenAI,
+>   Gemini, Codex and Ollama, response sanitisation (path escape, forbidden paths,
+>   credential requests, arbitrary commands, instruction injection), an isolated Git
+>   worktree outside the source tree, a scrubbed and allowlisted sandboxed test runner, a
+>   bounded correction retry, and a reviewable change bundle. It never commits to the
+>   runtime branch, merges, pushes, activates or deploys.
+>
+> **Still unverified, and not claimed as working:**
+>
+> - **Live provider integration.** No provider credential, account entitlement or spending
+>   cap has been authorised, so every non-mock provider adapter reports `not_authorised`.
+>   Section 8B's acceptance requires one real authorised AI request and response; a mock
+>   pass does not establish it.
+> - **Live desktop and browser acceptance.** The control engine is proven against the
+>   simulator and against real Windows UI Automation and Playwright code paths, but an
+>   owner-observed mouse and keyboard workflow on the live desktop, and one authorised real
+>   browser submission, are still outstanding.
+> - Phases 2 to 7 are not started.
+>
+> Section 14's instruction to reconcile the reported Phase 1 results against the actual
+> code, CI and Windows evidence was carried out; see `docs/DEVELOPMENT_PROGRESS.md`,
+> `docs/TEST_EVIDENCE.md` and `docs/ACCEPTANCE_MATRIX.md`.
 
 ## 1. Product contract
 
-The owner can speak a goal in Tamil, Tanglish, English or French; JARVIS interprets it, proposes a bounded plan, selects an authorized capability, obtains appropriate approval, executes, verifies the result and reports in the spoken language. The HUD is in English. A typed command is an optional fallback, not required for normal operation. Keyboard/mouse simulation is prohibited by default, including PyAutoGUI, SendKeys and coordinate clicks. Prefer direct application APIs, browser DOM actions and Windows UI Automation semantic patterns. If an operation cannot be performed without prohibited input or an inaccessible application, report it as unsupported and offer a permitted alternative. Do not bypass UAC, MFA, CAPTCHAs or site controls.
+The owner can speak a goal in Tamil, Tanglish, English or French; JARVIS interprets it, proposes a bounded plan, selects an authorized capability, obtains appropriate approval, executes, verifies the result and reports in the spoken language. The HUD is in English. A typed command is an optional fallback, not required for normal operation. The owner explicitly supersedes the earlier prohibition on keyboard/mouse automation. JARVIS may use mouse movement, clicks, scrolling, dragging, keyboard typing, shortcuts and controlled clipboard operations in authorized interactive desktop and browser sessions. Prefer reliable direct application APIs, browser DOM and semantic Windows UI Automation when available; use verified screen-guided input when needed. Every input action must pass the same policy and tool broker as other actions. The owner may pause or revoke control. Unsupported or inaccessible applications must be reported honestly. Do not bypass UAC, MFA, CAPTCHAs or site controls.
 
 Voice-first means hands-free everyday operation, not an assurance of zero-touch initial Windows login, OAuth enrollment, recovery or OS security prompts. These may need the owner. Never treat a recognized voice alone as authorization for high-impact actions.
 
@@ -35,14 +68,16 @@ First release: Windows CMD launch, local HUD, one live provider plus determinist
 | SEC-01 | Owner-controlled policy | P0 | Invalid, unapproved, replayed and expired actions cannot execute. |
 | SEC-02 | Emergency stop | P0 | Stop prevents new side effects, cancels eligible work, stops audio and reports in-flight uncertainty. |
 | VOI-01 | Live multilingual voice | P0 | Real provider round trip, mute, barge-in, language detection, visible device state and disconnect recovery. |
-| WIN-01 | Windows operator | P0 | Read actual resource stats; open allowlisted app; perform a supported semantic UI action without simulated input. |
+| WIN-01 | Windows operator | P0 | Read actual resource stats; open allowlisted app; perform a supported semantic UI action and a verified keyboard/mouse action within an authorized session. |
 | FILE-01 | File workspace | P0 | Create a fresh file under permitted root, verify content, report exact path; reject traversal and overwrite. |
 | UI-01 | M-CORE HUD | P0 | Every status reflects backend state; voice commands can navigate and interrupt. |
 | MEM-01 | Owner memory | P1 | Owner can inspect, correct, export and delete memory; deletion removes index entries. |
+| CTRL-01 | Universal app and browser control | P1 | Inventory installed applications; operate approved desktop apps, IDEs and browser tabs through APIs/UIA/DOM or screen-guided keyboard/mouse; verify results, focus and emergency stop. |
 | BROW-01 | Authorized browser task | P1 | One allowed site workflow completes with verified result and explicit approval for external submissions. |
 | MCP-01 | Tool integration | P1 | Registered test MCP server works under common policy; unknown/untrusted servers blocked. |
 | PA-01 | Personal assistant | P1 | Calendar read and scheduled reminder delivered once across restart; email drafts require approval to send. |
 | DEV-01 | Developer studio | P2 | Approved repo task on a non-main branch, tests and evidence; no unapproved merge. |
+| DEV-SELF-01 | Owner-controlled autonomous self-development | P2 | Detect a low-risk missing capability, ask an authorized AI for code, create an isolated workspace, implement a patch, run tests and produce a reviewable diff; no self-deployment. |
 | CRE-01 | Creative studio | P2 | Produce and verify one image/audio/video artifact per enabled adapter, with cost and provenance tracked. |
 | YT-01 | YouTube workflow | P2 | Original script, media, metadata, approval; private upload via official API only when authorized. |
 | OFF-01 | Offline fallback | P2 | Local operations still work without internet; optional model and speech support based on hardware. |
@@ -103,12 +138,12 @@ At boot, inspect CPU, available memory, disk, compatible GPU/VRAM, audio devices
 | Credentials | Windows Credential Manager/DPAPI via reviewed library; secrets never in source, URLs, logs or UI state |
 | Live provider | Gemini Live candidate first; OpenAI Realtime alternative behind adapter; verify model/region/account before selecting |
 | Reasoning | Configurable provider adapter; deterministic fake provider for tests; Groq/MiniMax/OpenAI/others optional as supported |
-| Windows | psutil, Windows UIA via reviewed pywinauto adapter, direct OS/app APIs |
-| Browser | Playwright with isolated authorized context; no importing arbitrary personal cookies |
+| Windows | psutil, Windows UIA via reviewed adapter, direct OS/app APIs, scoped Windows input adapter (e.g. SendInput or reviewed library), local screen vision/OCR |
+| Browser | Playwright with isolated authorized context; screen-guided keyboard/mouse adapter for supported interactive browser workflows; no importing arbitrary personal cookies |
 | Tools | Official MCP SDK after policy gateway is proven |
 | Local models | Ollama optional, loopback-only, explicit approved model downloads and limits |
 | Media | FFmpeg for local processing after approval; generation through authorized adapters |
-| Engineering | Git, private GitHub repository candidate, Codex, pytest, Ruff, type checks, frontend unit tests, Playwright E2E, GitHub Actions |
+| Engineering | MiniMax local implementation; existing local Git if available, Codex review when authorized, pytest, Ruff, type checks, frontend unit tests, Playwright E2E; Windows/Linux GitHub Actions on the authorized new repository |
 
 Do not hard-code current provider model IDs or price assumptions. Pin validated dependency versions in lockfiles; record licenses and software bill of materials; scan dependencies and secrets. Verify any SDK/model changes against official documentation before upgrading. No paid API request without an owner-defined budget. A zero-budget mock mode must remain available. No provider account or subscription is assumed to include all API access.
 
@@ -175,12 +210,39 @@ Short-lived session context separate from owner-approved durable preferences, ta
 Common adapter contract: capabilities, health, streaming, structured actions, deadlines, cancellation, usage estimates/actuals and typed errors. Choose provider by capability, consent, cost, latency, availability and privacy. No silent fallbacks that send data to a new provider without applicable authorization. Record versions and usage. Default bounded single-agent planning; parallelize independent read-only work only. Every side effect uses the central tool broker and evidence check. Workflow templates have version, allowed tools, limits and tests.
 
 ### Windows and browser
-First implement read-only machine inspection, controlled workspace files and allowlisted app launch. Semantic UIA operations only, no synthetic physical input. An inaccessible or locked/elevated desktop is reported, not bypassed. One desktop action lease prevents conflicting workflows. Browser: dedicated authorized session, allowed origins, data minimization, exact submission preview, one submission, detect actual result, stage downloads to fresh approved path, validate type/size/checksum and report. Never bypass site policy, MFA or CAPTCHA, never automate a consumer AI site if unsupported or prohibited; prefer official APIs. Test on local fixture pages before any real site. Auth state kept out of Git and logs.
+First implement read-only machine inspection, controlled workspace files and allowlisted app launch. Use semantic UIA, direct APIs and scoped keyboard/mouse input as described in Section 8A. An inaccessible or locked/elevated desktop is reported, not bypassed. One desktop action lease prevents conflicting workflows. Browser: dedicated authorized session, allowed origins, data minimization, exact submission preview, one submission, detect actual result, stage downloads to fresh approved path, validate type/size/checksum and report. Never bypass site policy, MFA or CAPTCHA, never automate a consumer AI site if unsupported or prohibited; prefer official APIs. Test on local fixture pages before any real site. Auth state kept out of Git and logs.
 
 ### Personal assistant, developer, creative, and extensions
 Personal: scoped Google OAuth, Calendar/Tasks read first, durable reminders with timezone/DST and dedupe; next draft email, owner-approved send, calendar edits separately confirmed. Developer: inspect repo, plan changes, work on approved non-main branch, test with sandbox, produce diff/PR only with authorized scope; no self-merge. Creative: original script -> storyboard -> structured prompt -> asset generation -> FFmpeg composition -> subtitles -> quality/copyright review -> artifact manifest. Record source/licensing and provider/cost; verify output file and duration/format. YouTube private upload only via approved official integration; public scheduling separate approval; avoid copied content and deceptive synthetic media. Phone: explicit pairing, short-lived credentials, revocation, secure transport, no LAN/public exposure until reviewed. Offline: local files/reminders plus optional model and voice if supported. Smart home and market research later; no live trading or payment execution in initial scope.
 
-## 9. Development repository layout (proposed)
+## 8A. Universal Computer Control Engine (CTRL-01)
+
+**Goal:** JARVIS can operate installed Windows applications, IDEs and browsers on behalf of the owner via voice or text. Broad application coverage is a product goal, not a guarantee of compatibility with every app, website, protected window or service. Build an inventory and explicit supported/limited/blocked/not-tested capability matrix; never report untested apps as working.
+
+- Discover application names, launch paths, process IDs, window handles, display geometry, DPI, available accessibility trees and browser tabs. Ask the owner to approve target applications, origins, folders, and operation categories. Do not scan unrelated private content.
+- Provide typed broker tools for open/close/switch window, inspect visible state, move/click/double-click/right-click, scroll, drag/drop, press/release key, hotkey, type text, approved clipboard copy/paste, navigation, tab switching and verification. Prefer UIA/DOM and official APIs where more reliable; visual fallback must still enforce policy.
+- Use local screenshots/vision/OCR only during a visibly active, consented control session. Coordinate input requires matching current target window/process/tab, geometry, DPI, focused control and fresh observation; abort if focus or expected UI changes. Re-observe after each meaningful action. Avoid blind coordinate macros and unbounded action loops.
+- Support Chrome, Edge and Firefox when installed and authorized; VS Code and Google Antigravity when installed and supported; File Explorer, text editors, Office applications, media editors and other approved apps through reusable adapters. For AI websites (ChatGPT, Gemini, MiniMax), use authorized APIs/CLI/SDK or supported browser UI only; respect their terms and session limitations. Login, MFA, CAPTCHAs, payment, UAC, protected surfaces and unavailable permissions require the owner; never bypass them.
+- All control actions inherit target and risk constraints from the tool broker. R1 reversible actions may use a narrowly scoped, time-limited owner-approved control session. R2 consequential submissions, uploads, sensitive transfers, changes and sends require exact authenticated confirmation. R3 remains disabled by default; no injection on secure/elevated desktops, arbitrary shell, password extraction, or hidden remote control.
+- One exclusive desktop input lease; explicit HUD controller-on/off indicator and current app/tab/action. Provide manual takeover, voice/physical emergency stop, focus-loss abort, timeout, cancellation, release of all pressed keys/buttons, and no new dispatch until authorized resume. Do not suppress owner input or capture passwords/keystrokes. Do not copy secrets into clipboard, logs, screenshots or provider requests. Redact diagnostic evidence and store it privately.
+- Acceptance: execute a verified mouse/keyboard workflow in a safe test app (type text, select, copy/paste, save in approved workspace), a semantic UIA workflow, a browser fixture (navigate, type, select, scroll, submit only after applicable approval, verify result), and a real authorized browser/app workflow. Test target/focus mismatch, stale screen, unauthorized URL/window, malicious on-screen instructions, DPI/multi-display, owner interference, emergency stop, key/button release and uncertain external effect. Record actual Windows evidence and unsupported apps.
+
+## 8B. Autonomous Self-Development Engine (DEV-SELF-01)
+
+**Goal:** JARVIS can identify its own missing functionality, seek coding help from authorized AI providers and prepare independently tested improvements, without rewriting the active runtime or granting itself more access.
+
+1. Compare approved blueprint/roadmap/acceptance IDs with read-only source, tests, logs and capability inventory. Select a bounded low-risk task, record the reason, plan, acceptance test, required files and budget. Exclude credentials, private runtime data and the old JARVIS project.
+2. Automatically generate provider-specific coding prompts with minimal approved context. Adapters for ChatGPT/OpenAI, Gemini, MiniMax, Codex and other supported providers use official APIs, CLIs, SDKs or explicitly permitted browser workflows. VS Code and Google Antigravity are optional IDE adapters, not assumed available. Verify capabilities, account, model, cost and current terms before enabling. No undocumented interface or automatic installation.
+3. Collect real AI responses as untrusted data; record provenance, redacted prompt/response, model/version, usage and request IDs. Extract candidate code or structured patches, reject unexpected files, path escape, secret requests, arbitrary commands and malicious instructions. Use a second authorized reviewer when available; independent deterministic tests and security checks remain mandatory.
+4. Create a per-task isolated workspace/worktree under an approved development root, separate from the running app and owner data. Proposed layout: `plan/`, `prompts/`, `responses/`, `workspace/`, `tests/`, `reports/`, `patches/`, `rollback/`. Use scoped file editing or supported IDE interaction, not blind paste-and-run. Treat generated code as untrusted; execute only in a genuinely isolated test environment with limited filesystem, network, CPU, time and credentials. If isolation is unavailable, stop before executing it.
+5. Apply candidate changes only to allowed paths in the development workspace. Test, inspect failures, ask for a targeted correction, retest under bounded retries, time, token and cost limits. Record exact commands, exit codes, test evidence, diff, dependency/license/SBOM and secret/security scan results. Failed or skipped checks remain explicit.
+6. Produce a verified change bundle, development branch commit or draft PR only within authorized scope, with rollback plan and evidence. Owner reviews and independently approves deployment, restart, dependency changes and merge. JARVIS cannot modify its active runtime, approval mechanism, execution policy, sandbox, emergency stop, credentials, permissions or its own deployment controls. Never self-merge or self-activate. No continuous unbounded self-improvement loops.
+
+HUD: add Computer Control and Self-Development panels with real current app/window/tab, control method, input/action status, pause/stop, provider, generated prompt preview, collected code/diff, workspace, tests, modified files, budget, approvals, errors and progress derived from backend evidence. Sensitive data is masked; disabled integrations show Not configured.
+
+Acceptance: from an owner-approved bounded goal, detect a small missing feature, generate a prompt, submit it to one authorized real AI provider, collect response, create workspace, apply a reviewed patch, run real tests, correct one reproducible failure if present, and prepare a reviewable Git diff without changing the running app. Test provider failure, malicious output, unauthorized file writes, forbidden tool/permission changes, cost and retry limits, cancellation, review denial and rollback. Mock tests do not establish live AI integration. Every provider and IDE adapter receives its own capability status and live acceptance evidence.
+
+## 9. Local development project layout (target)
 
 ```text
 jarvis-mcore-2/
@@ -205,25 +267,30 @@ jarvis-mcore-2/
   docs/ACCEPTANCE_MATRIX.md
   docs/ADR/                     # recorded architecture decisions
   docs/TEST_EVIDENCE.md
-  .github/workflows/ci.yml
+  docs/MINIMAX_NEXT_TASK.md
+  docs/DEVELOPMENT_PROGRESS.md
+  docs/KNOWN_ISSUES.md
+  docs/SECURITY_REPORT.md
+  .github/workflows/ci.yml        # future CI template; do not activate remote yet
 ```
 
 Suggested command interface after implementation: `run_jarvis.cmd --profile lite --provider mock`, `run_jarvis.cmd --profile auto`. These commands are proposed contracts, not working commands today. A separate documented setup command may install reviewed dependencies only when the owner approves. `doctor.py` must diagnose missing components without changing the PC. No EXE/installer/APK yet.
 
-## 10. Phased engineering roadmap and exit gates
+## 10. Local-first phased engineering roadmap and exit gates
 
 | Phase | Deliverables | Exit gate |
 |---|---|---|
-| 0 Foundation | Repo scaffold, architecture decisions, schemas, threat model, mock provider, CI, launch/doctor scripts | Clean checkout builds/tests; no secrets or unapproved PC changes |
+| 0 Local preflight and foundation | Non-destructive PC inventory, separate local folder, verify starter archive, run baseline tests, isolate runtime data, dependency plan, schemas, threat model, mock provider, CMD launch/doctor scripts | Local baseline and mock report verified on Windows; missing dependencies documented; no secrets, overwrite or unapproved PC changes |
 | 1 Safe core + HUD | SQLite migrations, queue, policy, approvals, audit, cancellation, system stats, workspace creation, UI events | Mock end-to-end task and negative/security tests pass; restart and stop proven |
 | 2 Live voice | Real first provider, audio streaming, VAD, language, mute, barge-in, reconnect, task bridge | Real four-language test suite on Windows; permission and mute tests pass; report latency |
-| 3 Windows + browser | Allowlisted apps, semantic UIA, local browser fixture and one supported authorized real workflow | Verified result, one submission, cancellation and no simulated input; owner live acceptance |
+| 3 Windows + browser | App inventory, UIA, keyboard/mouse/vision controller, local browser fixture and supported authorized real workflows | Verified results through both semantic and physical input, focus guard, owner override, cancellation and one approved browser submission; owner live acceptance |
 | 4 Memory + MCP + personal | Reviewable memory, retrieval, trusted tool registry, Calendar/Tasks, reminders, email drafts | Retrieval/delete/poisoning tests, permission scopes, schedule dedupe and restore test |
-| 5 Developer + creative | Branch-scoped coding, artifact manifests, media workflow, optional private YouTube upload | Reviewable diffs/test evidence; valid artifact; external actions individually approved |
+| 5 Developer + creative + self-development | Branch-scoped coding, artifact manifests, media workflow, optional private YouTube upload | Reviewable diffs/test evidence including DEV-SELF-01; isolated AI-assisted patch; valid artifact; external actions individually approved |
 | 6 Optional expansion | Local AI, mobile pairing, smart home/business/market research | Profile-specific measured acceptance, security review, owner opt-in |
-| 7 Release readiness | Performance, soak, dependency/security scan, docs, backups and Windows acceptance | All release-blocking tests pass; owner signs off; packaging separately approved |
+| 7 Release readiness | Performance, soak, dependency/security scan, docs, tested local backups and Windows acceptance | All release-blocking tests pass; owner signs off; packaging separately approved |
+| 8 GitHub source backup and CI | Initial public source-only repository already authorized; secret scan, verify remote, preserve main baseline and development branch | Confirm remote SHA and actual CI evidence; no personal runtime data or unapproved main merge |
 
-No dates are promised. Each phase must include tests and evidence before the next phase expands scope. Do not mark planned or mocked integrations as working in production. Prefer one reviewed PR per coherent development phase in the new repo; no merge without owner approval. Keep the existing repository untouched. If an approach fails, record the failure, fix or reduce scope and rerun the gates.
+No dates are promised. Each phase must include tests and evidence before the next phase expands scope. Do not mark planned or mocked integrations as working in production. Initially use local-only snapshots or local Git if already available. Record exact changed files, local revision or source manifest hash, test commands and results. Use only the authorized new remote for reviewed, secret-free source updates; never publish runtime data or merge main without owner approval. Reconcile current remote/local history without force-push. Initial repository push is authorized; future consequential actions remain policy-controlled. Keep the old project untouched. If an approach fails, record the failure, fix or reduce scope and rerun the gates. MiniMax reconciles its current implementation and reported Phase 1 results against all gates, without restarting from the Phase 0A archive. Do not jump to live voice or external automation.
 
 ## 11. Test matrix and proposed performance targets
 
@@ -233,14 +300,15 @@ No dates are promised. Each phase must include tests and evidence before the nex
 | Integration | Real SQLite, migrations, durable queue, mock provider, local API, HUD event updates, staged file |
 | Security | All ASI regressions above; path traversal/reparse points, secret leakage, injection, forged approval, duplicate/replay and cross-session requests |
 | Browser fixture | Authorized navigation, approval, one submit, fresh download, type validation, blocked unapproved origin |
-| Windows live | Actual microphone/speakers, CPU/RAM, app launch, semantic UIA, file path, no physical-input simulation |
+| Windows live | Actual microphone/speakers, CPU/RAM, app launch, semantic UIA, verified mouse/keyboard control, focus/stop/owner-intervention tests and file path |
+| Self-development | Real authorized AI response, isolated worktree patch, independent checks, failed-test recovery, denied unsafe writes and reviewable Git diff; active runtime unchanged |
 | Languages | Minimum 10 representative commands in each of Tamil, Tanglish, English and French; measure accuracy and report failures, provisional >=90% intent success; no unauthorized side effects |
 | Recovery | Restart during work, provider timeout, offline mode, database backup/restore, idempotency and uncertainty reporting |
 | Performance | Benchmark on actual profiles: provisional cloud voice first-audio p50 <=1.5 s, p95 <=3 s on documented stable network; barge-in target p95 <=500 ms; stop blocks new dispatch immediately; report measured values, not assumed results |
 | Resource limits | Lite target supports cloud core without GPU; measure idle/active RAM/CPU, UI responsiveness, disk use, budget and concurrency; refine caps from evidence |
 | Reliability | Two-hour controlled soak first, then longer soak before release; no unbounded task growth, runaway retries, secret exposure or lost durable tasks |
 
-CI: Windows runner for OS-facing adapter tests where supported; Linux for portable core; frontend type/unit tests and browser fixture E2E. Real microphone, desktop and provider tests require owner-authorized live sessions; hosted CI alone is insufficient. No real credentials in CI except explicitly authorized scoped secrets for opt-in integration checks. Record commit SHA, OS, profile, provider/model, command, date, pass/fail/skip reason, logs and remediation. A skip is not a pass. No unresolved release-blocking security findings or fake success. Report failed tests, known limitations and remaining work honestly.
+Initial testing: run the available tests locally on the actual Windows PC in an isolated new project and test data root. Repair and run reproducible Windows/Linux CI in the authorized new public repository; record actual results. Include frontend type/unit tests and browser fixture E2E. Real microphone, desktop and provider tests require owner-authorized live sessions; hosted CI alone is insufficient. No real credentials in CI except explicitly authorized scoped secrets for opt-in integration checks. Record local revision or source manifest SHA-256 (remote commit SHA only if one exists), OS, profile, provider/model, command, date, pass/fail/skip reason, logs and remediation. A skip is not a pass. No unresolved release-blocking security findings or fake success. Report failed tests, known limitations and remaining work honestly.
 
 ## 12. First end-to-end demo and acceptance script
 
@@ -255,15 +323,21 @@ CI: Windows runner for OS-facing adapter tests where supported; Linux for portab
 
 ## 13. Owner prerequisites (only when needed)
 
-- Approval of this blueprint, separate private repository name and creation (if applicable).
+- Approval of this revision and the existing separate local project folder. Initial public source-only repository creation is authorized; verify it exists before using it.
 - Existing Windows PC: non-destructive hardware diagnostics during setup; no new PC purchase assumed.
-- Owner-approved dependency installation and workspace location; GitHub access for new repo.
+- Owner-approved dependency installation and workspace location; authorized GitHub access for source-only synchronization and CI; no remote required for local runtime.
 - Initially mock mode; then one explicitly authorized live voice provider credential and a spending cap. Enter credentials locally in the vault, never paste secrets into chat or Git.
 - Later Google OAuth enrollment, browser authorization, optional model downloads and optional phone pairing. Do not enroll all providers at once.
 
-## 14. Codex handoff: Phase 0 + Phase 1 only
+## 14. MiniMax handoff: reconcile current development and implement new modules
 
-> Act as senior engineering lead for **JARVIS M-CORE 2.0**, a new standalone voice-first Windows AI project. Read this entire blueprint and create an implementation plan with acceptance IDs. Work only in the newly owner-approved repository; do not modify `mihran94/JARVIS-AI`, its PRs, credentials or runtime data. Do not install software on the owner's PC, build installers/EXE/APK, merge main, use physical keyboard/mouse simulation, or make paid/real external calls without approval. Use a development branch. Start with Phase 0 and Phase 1 only: modular Python backend, typed contracts, loopback API, mock provider, SQLite migrations and durable queue, enforceable policy and single-use action approvals, audit and cancellation, system stats and safe file workspace, React HUD with real backend status, launch/doctor scripts and tests. Implement the demo in Section 12 in mock mode. Add threat model and acceptance matrix, include negative tests and recovery tests. Run available tests and report exact commands, outputs, skips, SHA and unresolved blockers. Do not fake live integrations or success. If dependencies are incompatible, document an ADR and propose a minimal supported alternative. Stop before Phase 2 until Phase 0/1 evidence is reviewed; no main merge without owner approval. Prepare the development PR for review if authorized.
+Read this revised blueprint and the matching v1.3 execution roadmap. Work in the existing M-CORE 2.0 project and `dev/master-development` branch (verify actual remote, branch and working tree first). Preserve all Phase 1 work. Do not re-extract the original archive over the current project. Reconcile reported tests and gates against actual code; repair CI, dependency reproducibility and missing HUD E2E tests before expanding live capabilities.
+
+1. Record the current revision, project location, hardware, dependencies, test commands, pass/fail/skip counts and existing blockers. Preserve current code and local data; exclude secrets and personal data from public GitHub.
+2. Add CTRL-01 and DEV-SELF-01 to the existing acceptance matrix, threat model, roadmap, development report, policy/tool contracts and test plan. Update all earlier no-keyboard/mouse restrictions to the scoped control rules in Section 8A.
+3. Implement CTRL-01 in Phase 3 after secure core and applicable voice prerequisites pass. Begin with fixtures; test real approved apps/browsers and owner override before enabling further actions.
+4. Implement DEV-SELF-01 in Phase 5 after provider routing, broker, workspace isolation and verification prerequisites pass. No unrestricted shell or active runtime modifications.
+5. Update the HUD with real control and self-development events. Record test evidence and present patches for review. Keep Windows CMD launch, old JARVIS protection, no unapproved installation, no packaging and no unapproved main merge.
 
 ## 15. Reference register and evidence limits
 
@@ -305,12 +379,17 @@ Additional implementation references to consult as phases begin: https://playwri
 
 ## 16. Decision log and current status
 
-- D01: Greenfield project, old repo protected, proposed new name not reserved.
+- D01: Greenfield project, old repo protected, local folder selected; initial public source-only remote is authorized, existence unverified.
 - D02: Cloud-first hybrid, Lite compatibility target; optional GPU/local AI, not a purchase request.
 - D03: Modular monolith, SQLite first, browser HUD first; defer optional Tauri shell and vector DB until justified.
 - D04: Gemini Live first candidate, mock-first engineering; all provider choices subject to real account/cost/compatibility checks.
-- D05: Voice-first, no synthetic keyboard/mouse input, strong owner approval for high-impact actions.
-- D06: Phase gates and scoped PRs, no main merge or packaging without approval.
+- D05: Voice-first with authorized keyboard/mouse and screen-guided control; strong owner approval for high-impact actions. This supersedes the previous input prohibition.
+- D06: Phase gates and source snapshots; initial public repository/push authorized by owner; no unapproved main merge or packaging.
 - D07: Performance values and language targets are proposed engineering acceptance thresholds, not benchmarks from the owner's computer.
 
-Blueprint drafted. No repository created, no source code implemented, no CI or Windows runtime tests performed, no PC settings changed, no software installed, no subscriptions purchased. Actual PC specs, credentials, provider entitlements, costs and live language quality remain unverified. Next action after approval: establish the new repository, then hand Phase 0/1 to Codex under Section 14.
+- D08: Owner selected MiniMax local Windows implementation instead of remote-first development. The CLI starter is retained unchanged in v1.1; the package and instructions are updated. The existing CI file is a future template only.
+
+- D09: Owner requested DEV-SELF-01 and explicitly permitted keyboard/mouse control (CTRL-01); these are required roadmap capabilities subject to phase gates and scoped authorization.
+- D10: Owner approved initial public repository creation; do not assume the push succeeded. Latest screenshot reported local commit `5bf588e`; verify actual repository state.
+
+Revision v1.2 updates requirements and acceptance plans only. Earlier archive evidence (15 Linux tests) remains historical; the supplied Phase 1 README reports 263 backend and 25 HUD tests, not independently verified here. Current MiniMax working tree, remote, Windows test results and new feature implementation remain unverified. No application code, live PC, GitHub branch or provider was changed in this revision.

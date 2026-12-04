@@ -187,10 +187,10 @@ cd apps/hud && npm run test                 -> 25 passed            (exit 0)
 
 | Suite | Count |
 |---|---|
-| `tests/unit` | 116 |
+| `tests/unit` | 117 |
 | `tests/integration` | 71 |
-| `tests/security` | 76 |
-| **Backend total** | **263 passed, 0 failed, 0 skipped** |
+| `tests/security` | 149 |
+| **Backend total** | **337 passed, 0 failed, 0 skipped** |
 | `apps/hud` vitest | **25 passed, 0 failed** |
 
 Counts measured with `python -m pytest --collect-only -q <dir>`.

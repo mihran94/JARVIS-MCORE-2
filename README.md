@@ -7,8 +7,18 @@ modified.
 with tamper detection, cancellation and emergency stop, real system statistics, safe
 workspace file creation, a loopback API and a local HUD.
 
-**Not in Phase 1:** no live AI provider, no microphone, no browser automation, no Windows UI
-Automation, no memory, no MCP, no scheduler. The `mock` provider label means exactly that —
+**CTRL-01 Universal Computer Control:** typed broker tools for mouse, keyboard, clipboard
+and window control, plus browser DOM control. Every action is scoped to an owner-approved,
+time-limited session and is verified against a fresh observation of the target.
+See `docs/ADR/ADR-0006-universal-computer-control-engine.md`.
+
+**DEV-SELF-01 Autonomous Self-Development:** JARVIS can find a missing capability, ask an
+authorised AI provider for code, apply it in an isolated Git worktree, run the tests under
+a sandbox, and prepare a reviewable change bundle. It never activates, merges or deploys
+anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
+
+**Not in this release:** no live AI provider, no microphone, no Windows UI Automation
+acceptance, no memory, no MCP, no scheduler. The `mock` provider label means exactly that —
 a deterministic rule-based planner, no inference. The single system report uses real local
 measurements.
 
@@ -156,7 +166,7 @@ npm run build
 npm run test
 ```
 
-263 backend tests: 116 unit, 71 integration, 76 security. Zero failures, zero skips.
+337 backend tests: 117 unit, 71 integration, 149 security. Zero failures, zero skips.
 Plus 25 HUD tests: 18 pure-derivation and 7 component.
 
 ## Documentation
@@ -166,18 +176,33 @@ Plus 25 HUD tests: 18 pure-derivation and 7 component.
 | `docs/MASTER_BLUEPRINT.md` | The specification this implements |
 | `docs/DEV_REPORT.md` | Hardware, starter baseline, what was built, errors fixed, remaining tasks |
 | `docs/THREAT_MODEL.md` | Controls, non-guarantees, OWASP ASI coverage, known gaps |
-| `docs/ACCEPTANCE_MATRIX.md` | Requirement-by-requirement state and the Phase 1 exit gate |
+| `docs/ACCEPTANCE_MATRIX.md` | Requirement-by-requirement state, including CTRL-01 and DEV-SELF-01 |
 | `docs/TEST_EVIDENCE.md` | Commands, exit codes, live-run observations, what was not tested |
-| `docs/ADR/` | Recorded architecture decisions, including `ADR-0002-react-typescript-vite-hud.md` |
+| `docs/DEVELOPMENT_PROGRESS.md` | Phase status, what was built, verification summary, honest gaps |
+| `docs/KNOWN_ISSUES.md` | Open defects and deferred items, most severe first |
+| `docs/SECURITY_REPORT.md` | Controls for both engines and the deliberate non-guarantees |
+| `docs/MINIMAX_NEXT_TASK.md` | The next agent's instructions |
+| `docs/ADR/` | Recorded architecture decisions |
 | `docs/legacy/PHASE0A_STARTER_TEST.md` | The original starter test, preserved for traceability |
 
 ## Known limitations
 
-- `WIN-01` is partial: app launch and semantic UI Automation are Phase 3.
+- **No live AI provider.** No credential, entitlement or spending cap has been authorised,
+  so every non-mock provider adapter reports `not_authorised` and a self-development run
+  reports *blocked*. A mock pass does not establish the live integration.
+- **No owner-observed live desktop workflow.** The control engine is proven against the
+  simulator and against the real UI Automation and Playwright code paths; the live desktop
+  acceptance run is outstanding, as is one authorised real browser submission.
+- `WIN-01` is partial: app launch and semantic UI Automation acceptance are Phase 3.
 - Approval is per-action only; narrowly scoped session permission for R1 is not implemented.
+- The self-development sandbox does not enforce OS-level network isolation.
 - No backup, restore or retention workflow yet.
 - No Python lockfile; versions are pinned in `pyproject.toml` extras. The HUD has a real
   lockfile.
-- `.github/workflows/ci.yml` is the starter's file, still references the removed Phase 0A
-  API, and has never run on GitHub. It needs rewriting.
+- `.github/workflows/ci.yml` still uses Node-20-era actions; they are not pinned to
+  immutable SHAs.
+- No Playwright end-to-end test for the HUD.
+- No `LICENSE` file; the repository is unlicensed until the owner chooses one.
+
+See `docs/KNOWN_ISSUES.md` for the full list.
 - No Playwright end-to-end test for the HUD.

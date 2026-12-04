@@ -257,6 +257,123 @@ export interface AuditResponse {
   events: AuditEvent[];
 }
 
+// --------------------------------------------------------------------- control
+export interface ControlSession {
+  session_id: string;
+  owner_id: string;
+  created_at: number;
+  expires_at: number;
+  max_actions: number;
+  actions_used: number;
+  allowed_apps: string[];
+  allowed_origins: string[];
+  allowed_categories: string[];
+  state: string;
+  lease_holder: string | null;
+  last_action: string | null;
+  last_error: string | null;
+}
+
+export interface ControlAdapterInfo {
+  available: boolean;
+  detail: string;
+  features: Record<string, boolean>;
+}
+
+export interface ControlStatus {
+  default_adapter: string;
+  adapters: Record<string, ControlAdapterInfo>;
+  session: ControlSession | null;
+  controller_on: boolean;
+  note?: string;
+}
+
+export interface ControlApp {
+  app_id: string;
+  name: string;
+  exe_path: string | null;
+  publisher: string | null;
+  version: string | null;
+  installed: boolean;
+  capability_status: string;
+  note: string;
+  source: string;
+}
+
+export interface ControlTarget {
+  target_id: string;
+  app_id: string;
+  kind: string;
+  pid: number | null;
+  hwnd: number | null;
+  window_title: string | null;
+  process_name: string | null;
+  geometry: { left: number; top: number; width: number; height: number } | null;
+  dpi_scale: number;
+  foreground: boolean;
+  selector: string | null;
+  url: string | null;
+}
+
+// -------------------------------------------------------------------- selfdev
+export interface SelfDevGap {
+  gap_id: string;
+  requirement_id: string;
+  title: string;
+  priority: string;
+  phase: string;
+  status: 'implemented' | 'partial' | 'unverified' | 'unimplemented';
+  reason: string;
+  evidence: string[];
+  suggested_paths: string[];
+  acceptance: string;
+  needs_owner_credential: boolean;
+  low_risk: boolean;
+}
+
+export interface SelfDevProviderInfo {
+  provider_id: string;
+  configured: boolean;
+  available: boolean;
+  status: string;
+  detail: string;
+  model: string | null;
+  transport: string;
+}
+
+export interface SelfDevStatus {
+  providers: SelfDevProviderInfo[];
+  workspace_root: string;
+  project_root: string;
+  note?: string;
+}
+
+export interface SelfDevGaps {
+  gaps: SelfDevGap[];
+  counts: Record<string, number>;
+}
+
+export interface SelfDevBundle {
+  bundle_id: string;
+  gap_id: string;
+  provider_id: string;
+  status: string;
+  summary: string;
+  workspace: string;
+  branch: string;
+  base_commit: string;
+  changed_files: string[];
+  diff: string;
+  test_command: string;
+  test_results: { exit_code: number; isolation_ok: boolean; duration_seconds: number }[];
+  secret_scan: { clean: boolean };
+  rollback_plan: string;
+  errors: string[];
+  requires_owner_review: boolean;
+  activated: boolean;
+  merged: boolean;
+}
+
 export interface ApiError {
   error_code: string;
   message: string;

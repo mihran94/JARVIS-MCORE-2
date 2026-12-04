@@ -1,9 +1,11 @@
 """Safe defaults and explicit feature flags.
 
 The config file exists so an operator can see every knob in one place. It cannot enable a
-capability: :meth:`Config.assert_features_disabled` refuses to start when any feature flag
-is true, because none of those capabilities is implemented or accepted in Phase 1. Editing
-the file therefore cannot turn on voice, a live provider or a browser.
+capability that does not exist: :meth:`Config.assert_no_pending_feature_enabled` refuses to
+start when a feature flag for an **unimplemented** capability is turned on, so editing the
+file cannot switch on voice, a live provider, memory or an MCP server. The two engines
+that do exist (computer control, self-development) may be enabled, because they are
+additionally gated by their own policy rather than by this flag.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / 'config' / 'default.
 
 PROFILE_MODES = ('auto', 'lite', 'hybrid', 'ultra')
 
-#: Capabilities that are named in the blueprint but not implemented in Phase 1.
+#: Capabilities that are named in the blueprint.
 KNOWN_FEATURES = (
     'voice',
     'live_provider',
@@ -30,6 +32,16 @@ KNOWN_FEATURES = (
     'memory',
     'mcp',
     'scheduler',
+    'computer_control',
+    'self_development',
+)
+
+#: Capabilities whose engine exists in this repository. Their flag may be true, because
+#: the engine is additionally gated by its own policy: a control session must be opened
+#: explicitly by the owner, and self-development can only prepare a reviewable bundle.
+IMPLEMENTED_FEATURES = (
+    'computer_control',
+    'self_development',
 )
 
 
@@ -72,13 +84,20 @@ class Config:
         if not 1 <= self.port <= 65535:
             raise Refused(f'server.port out of range: {self.port}')
 
-    def assert_features_disabled(self) -> None:
-        """Refuse to start if any unimplemented capability is flagged on."""
-        enabled = sorted(name for name, value in self.features.items() if value)
+    def assert_no_pending_feature_enabled(self) -> None:
+        """Refuse to start if a capability that is **not** implemented is flagged on.
+
+        Editing the file cannot switch on voice, a live provider, memory or an MCP server.
+        The implemented engines (computer control, self-development) may be enabled: they
+        are gated by their own policy, not by this flag.
+        """
+        enabled = sorted(
+            name for name, value in self.features.items() if value and name not in IMPLEMENTED_FEATURES
+        )
         if enabled:
             raise Refused(
-                'These features are flagged on in config but are not implemented or accepted in '
-                f'Phase 1: {", ".join(enabled)}. Set them to false.'
+                'These features are flagged on in config but are not implemented or accepted: '
+                f'{", ".join(enabled)}. Set them to false.'
             )
 
     def build_limits(self) -> Limits:

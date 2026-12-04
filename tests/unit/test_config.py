@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.app import App
-from jarvis.config import DEFAULT_CONFIG_PATH, PROFILE_MODES, Config
+from jarvis.config import DEFAULT_CONFIG_PATH, IMPLEMENTED_FEATURES, PROFILE_MODES, Config
 from jarvis.core.errors import Refused
 
 
@@ -23,19 +23,29 @@ def test_default_config_file_is_loaded():
 def test_every_feature_flag_is_disabled_by_default():
     config = Config.load()
     assert config.features, 'the config must name the features it withholds'
-    assert all(value is False for value in config.features.values())
-    config.assert_features_disabled()
+    pending = sorted(name for name, value in config.features.items() if value and name not in IMPLEMENTED_FEATURES)
+    assert pending == [], f'only implemented features may be enabled: {pending}'
+    config.assert_no_pending_feature_enabled()
 
 
 def test_enabling_an_unimplemented_feature_refuses_to_start(tmp_path: Path):
     config = Config.load()
     hostile = type(config)(**{**config.__dict__, 'features': {**config.features, 'voice': True}})
     with pytest.raises(Refused) as excinfo:
-        hostile.assert_features_disabled()
+        hostile.assert_no_pending_feature_enabled()
     assert 'voice' in str(excinfo.value)
 
     with pytest.raises(Refused):
         App.open(tmp_path / 'data', config=hostile)
+
+
+def test_implemented_features_may_be_enabled(tmp_path: Path):
+    config = Config.load()
+    assert 'computer_control' in IMPLEMENTED_FEATURES
+    assert 'self_development' in IMPLEMENTED_FEATURES
+    config.assert_no_pending_feature_enabled()
+    with App.open(tmp_path / 'data', config=config) as app:
+        assert app.profile in ('lite', 'hybrid', 'ultra')
 
 
 def test_limits_come_from_config():
@@ -51,7 +61,7 @@ def test_missing_config_file_falls_back_to_built_in_defaults(tmp_path: Path):
     config = Config.load(tmp_path / 'nope.toml')
     assert config.source == 'built-in defaults'
     assert config.host == '127.0.0.1'
-    config.assert_features_disabled()
+    config.assert_no_pending_feature_enabled()
 
 
 def test_invalid_profile_mode_is_refused():

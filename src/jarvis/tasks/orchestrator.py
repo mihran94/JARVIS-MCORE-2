@@ -7,8 +7,11 @@ machine; it never performs an effect itself.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from pydantic import ValidationError
 
 from ..approvals.service import ApprovalService
 from ..audit.log import AuditLog
@@ -16,7 +19,7 @@ from ..core.clock import monotonic, now
 from ..core.errors import InvalidState, Refused, ValidationFailed
 from ..core.hashing import digest
 from ..core.ids import new_id
-from ..policy.engine import PolicyEngine
+from ..policy.engine import ActionGrant, PolicyEngine
 from ..providers.base import PlanRequest
 from ..providers.router import ProviderRouter
 from ..storage.mapping import dumps, row_to_approval, row_to_evidence, row_to_proposal, row_to_result, row_to_task
@@ -50,6 +53,7 @@ class Orchestrator:
         owner_id: str = 'local-owner',
         limits: Limits | None = None,
         profile: str = 'unknown',
+        grant: Callable[[], ActionGrant | None] | None = None,
     ):
         self.repos = repos
         self.audit = audit
@@ -61,6 +65,7 @@ class Orchestrator:
         self.owner_id = owner_id
         self.limits = limits if limits is not None else Limits()
         self.profile = profile
+        self._grant = grant
 
     # -------------------------------------------------------------------- submit
     def submit(self, goal: str, *, locale: str = 'en', source: str = 'text') -> dict[str, Any]:
@@ -215,6 +220,118 @@ class Orchestrator:
             proposal.action_hash = proposal.compute_hash()
             proposals.append(proposal)
         return proposals
+
+    # ------------------------------------------------------- typed single action
+    def submit_typed_action(
+        self,
+        *,
+        tool_id: str,
+        typed_args: dict[str, Any],
+        scope_target: str | None = None,
+        source: str = 'control',
+        goal: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a task holding exactly one typed action, without going through the planner.
+
+        This is how a control action enters the system: it is an explicit, typed request
+        from the owner, it goes through the same policy gateway, approval service and
+        broker as any other action, and it is audited like any other action.
+        """
+        ts = now()
+        if self.repos.is_stopped():
+            raise Refused('Emergency stop is active')
+        spec, _ = self.policy.registry.get(tool_id)
+        try:
+            spec.args_model.model_validate(typed_args)
+        except ValidationError as exc:
+            raise ValidationFailed(f'invalid arguments for {tool_id}: {exc}') from exc
+
+        task_id = new_id('tsk')
+        action_id = new_id('act')
+        if spec.tool_id.startswith('control.'):
+            # The scope token is derived from the action's own arguments so a caller
+            # cannot omit the destination origin of a navigation.
+            from ..control.tools import scope_target_for
+
+            scope_target = scope_target_for(spec.tool_id, typed_args)
+        proposal = ActionProposal(
+            action_id=action_id,
+            task_id=task_id,
+            seq=1,
+            tool_id=spec.tool_id,
+            tool_version=spec.version,
+            typed_args=typed_args,
+            risk=spec.risk,
+            target=scope_target,
+            effects=tuple(spec.effects),
+            estimated_cost=0.0,
+            idempotency_key=digest(
+                {'task_id': task_id, 'tool_id': tool_id, 'seq': 1, 'typed_args': typed_args}
+            ),
+            expires_at=ts + PLAN_TTL_SECONDS,
+        )
+        proposal.action_hash = proposal.compute_hash()
+
+        # The task row exists before the decision, so a refusal is recorded rather than lost.
+        with self.repos.db.tx():
+            self.repos.insert_task(
+                task_id=task_id,
+                owner_id=self.owner_id,
+                locale='en',
+                goal=goal or f'{tool_id} via {source}',
+                source=source,
+                status=TaskStatus.RECEIVED.value,
+                plan_version=1,
+                plan_hash=None,
+                provider_id=None,
+                limits=dumps(self.limits.model_dump()),
+                error_code=None,
+                error_detail=None,
+                created_at=ts,
+                updated_at=ts,
+            )
+
+        decision = self.policy.evaluate(
+            proposal, stopped=False, ts=ts, grant=self._grant() if self._grant else None
+        )
+        if decision.denied:
+            return self._block(task_id, 'policy_denied', f'Policy denied the action: {decision.reason}')
+
+        action_status = ActionStatus.PROPOSED if decision.needs_approval else ActionStatus.APPROVED
+        with self.repos.db.tx():
+            self.repos.insert_action(
+                action_id=action_id,
+                task_id=task_id,
+                seq=1,
+                tool_id=proposal.tool_id,
+                tool_version=proposal.tool_version,
+                typed_args=dumps(proposal.typed_args),
+                risk=proposal.risk.value,
+                target=proposal.target,
+                effects=dumps(list(proposal.effects)),
+                estimated_cost=0.0,
+                idempotency_key=proposal.idempotency_key,
+                expires_at=proposal.expires_at,
+                action_hash=proposal.action_hash,
+                status=action_status.value,
+                created_at=ts,
+                updated_at=ts,
+            )
+            self.audit.append(
+                event='policy_decision',
+                actor='policy',
+                task_id=task_id,
+                action_id=action_id,
+                decision=decision.outcome,
+                reason=decision.reason,
+                metadata={'tool_id': tool_id, 'risk': proposal.risk.value},
+            )
+            assert_transition(TaskStatus.RECEIVED, TaskStatus.PLANNED)
+            self.repos.update_task(task_id, ts=ts, status=TaskStatus.PLANNED.value, plan_version=1)
+            target = TaskStatus.WAITING_APPROVAL if decision.needs_approval else TaskStatus.QUEUED
+            assert_transition(TaskStatus.PLANNED, target)
+            self.repos.update_task(task_id, ts=now(), status=target.value)
+        return self.get_task(task_id)
 
     def _block(self, task_id: str, code: str, detail: str) -> dict[str, Any]:
         ts = now()

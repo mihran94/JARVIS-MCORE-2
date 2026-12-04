@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
@@ -146,8 +146,11 @@ describe('App', () => {
     stubFetch({ '/api/status': { ...STATUS, stopped: true } });
     render(<App />);
     expect(await screen.findByText('PAUSED')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Resume execution' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Emergency stop' })).not.toBeInTheDocument();
+    // The bottom bar and the control panel both have an emergency stop, so scope the
+    // assertion to the bottom bar.
+    const footer = document.querySelector('footer') as HTMLElement;
+    expect(within(footer).getByRole('button', { name: 'Resume execution' })).toBeInTheDocument();
+    expect(within(footer).queryByRole('button', { name: 'Emergency stop' })).not.toBeInTheDocument();
   });
 
   it('marks listening and speaking as unavailable', async () => {

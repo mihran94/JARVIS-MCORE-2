@@ -19,8 +19,9 @@ hud = true
 selected = "mock"
 
 [features]
-# All false. Turning one on makes startup fail with a clear message rather than
-# pretending the capability works.
+# A flag for a capability that is NOT implemented makes startup fail with a clear
+# message rather than pretending the capability works. The two flags below are enabled
+# because their engines exist; they remain gated by their own policy.
 voice = false
 live_provider = false
 browser = false
@@ -28,6 +29,12 @@ windows_uia = false
 memory = false
 mcp = false
 scheduler = false
+# CTRL-01 Universal Computer Control Engine. Requires an owner-approved, time-limited
+# control session; the flag alone never grants control.
+computer_control = true
+# DEV-SELF-01 Autonomous Self-Development Engine. Prepares a reviewable change bundle;
+# it never activates, merges or deploys anything.
+self_development = true
 
 [limits]
 # Per-task resource ceilings. Every one is enforced.

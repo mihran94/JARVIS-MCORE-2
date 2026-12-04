@@ -38,11 +38,14 @@ body {
 }
 
 #root {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  /* A definite height, not just min-height: the middle row must resolve to the leftover
-     viewport height so each panel scrolls internally instead of the grid clipping it. */
-  height: 100vh;
+  /* A flex column, not a fixed grid: the dashboard now has four stacked sections
+     (header, main, control/self-development, footer) and the page scrolls to reach
+     them. Each panel keeps its own internal scroll, so nothing is ever clipped.
+     `height: auto` matters: a fixed-height flex container would let the extra row be
+     squeezed and overlap the sticky footer. */
+  display: flex;
+  flex-direction: column;
+  height: auto;
   min-height: 100vh;
 }
 
@@ -187,7 +190,10 @@ h3 {
   gap: 0.75rem;
   padding: 0.75rem;
   overflow: hidden;
-  min-height: 0;
+  /* A definite height so the panels scroll internally rather than growing without bound. */
+  height: 58vh;
+  min-height: 320px;
+  flex: 0 0 auto;
 }
 
 .panel {
@@ -628,6 +634,10 @@ h3 {
   padding: 0.6rem 1rem;
   background: #070c13;
   border-top: 1px solid var(--line);
+  /* Sticky so the command line is always reachable when the page scrolls. */
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
 }
 
 .command {
@@ -712,35 +722,80 @@ h3 {
   background: rgba(0, 0, 0, 0.65);
 }
 
-/* ------------------------------------------------------------ responsive */
-/* Below 1180px the panels stack, so a fixed viewport height would clip them. Switch to
+/* ------------------------------------------------- control / self-dev row */
+.grid-extra {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr);
+  gap: 0.75rem;
+  padding: 0 0.75rem 0.75rem;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.panel.block {
+  max-height: 420px;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.3rem 0;
+}
+
+.chip {
+  background: var(--panel-2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.16rem 0.55rem;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chip-on {
+  color: #001018;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.chip-on .muted {
+  color: #00344d;
+}
+
+/* ------------------------------------------------------------ responsive *//* Below 1180px the panels stack, so a fixed viewport height would clip them. Switch to
    natural page scrolling: the root grows and the grid no longer hides its overflow. */
 @media (max-width: 1180px) {
-  #root {
-    height: auto;
-  }
-
   .grid {
     grid-template-columns: minmax(230px, 30%) 1fr;
+    height: auto;
     overflow: visible;
   }
 
   .panel {
-    max-height: none;
+    max-height: 70vh;
   }
 
   .panel.right {
     grid-column: 1 / -1;
   }
+
+  .grid-extra {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 760px) {
-  #root {
-    height: auto;
-  }
-
   .grid {
     grid-template-columns: 1fr;
+    height: auto;
     overflow: visible;
   }
 

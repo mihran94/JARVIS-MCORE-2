@@ -1,69 +1,75 @@
-# Next task | Phase 2 and beyond
+# Next task | Phase 2, and the live acceptance still owed
 
 **Repository:** `mihran94/JARVIS-MCORE-2` (public).
 **Development branch:** `dev/master-development`. Never merge to `main` without owner approval.
 **Existing `mihran94/JARVIS-AI`:** out of scope. Do not read it for reuse, modify it, or copy
 its secrets or runtime data.
 
-The Phase 0 and Phase 1 **core deliverables** are implemented and tested. A small number of
-Phase 0 hardening items are still open and are listed under "Phase 0 residual" below; read
-them before treating Phase 0 as fully closed. Read `MASTER_BLUEPRINT`, `ACCEPTANCE_MATRIX`,
-`THREAT_MODEL`, `DEV_REPORT` and `TEST_EVIDENCE` before continuing. Do not recreate working
-code. No installer, EXE, APK, automatic software installation, paid API calls, or
-keyboard/mouse simulation.
+The Phase 0 and Phase 1 core, the **CTRL-01** computer control engine and the
+**DEV-SELF-01** self-development engine are implemented and tested. Read
+`MASTER_BLUEPRINT.md`, `COMPLETE_EXECUTION_ROADMAP_v1_3.md`, `DEVELOPMENT_PROGRESS.md`,
+`KNOWN_ISSUES.md`, `SECURITY_REPORT.md` and `TEST_EVIDENCE.md` first. Do not recreate
+working code. No installer, EXE, APK, automatic software installation, paid API calls
+without approval, or keyboard/mouse input outside an approved control session.
 
-## Delivered in Phase 0/1 — do not redo
+## 1. Close the live acceptance gaps
 
-- `src/jarvis` modular monolith with typed records, versioned SQLite migrations, durable
-  queue, policy engine, single-use hash-bound approvals, audit hash chain, cancellation and
-  emergency stop.
-- Loopback FastAPI API with session cookie, CSRF header, Origin and Host allow-lists, and a
-  WebSocket event stream.
-- React 19 + TypeScript + Vite HUD in `apps/hud`, served from the built `dist/`.
-- Real system statistics and a safe workspace file tool with byte-verified read-back.
-- 263 backend tests and 25 HUD tests, all passing; CI covers Windows, Linux and the HUD.
+These are the only things between the current state and an honest acceptance. Both need the
+owner, not more code.
 
-## Next: Phase 2, live voice
+- **A live provider.** Authorise exactly one provider and a spending cap. The credential is
+  entered locally into the credential store; it must never appear in chat, in source, in a
+  URL or in a log. Then run one real `SelfDevPipeline.run(provider_id='<provider>')` and
+  record the request id, model, usage and cost. Until then the adapters keep reporting
+  `not_authorised`, and a mock pass does not establish the live integration.
+- **An owner-observed desktop workflow.** Open a safe test application and type, select,
+  copy, paste and save into the approved workspace using the real Windows adapter. Record
+  the resulting file and its checksum.
+- **One authorised browser workflow.** The Playwright fixture first, then one real site
+  with an explicit approval, one submission and a verified result. No MFA, CAPTCHA or
+  payment.
 
-1. **Owner authorisation first.** One live provider, one credential entered locally into the
-   vault, and an explicit spending cap. No provider account, entitlement or budget is
-   assumed. Do not enrol several providers at once.
-2. Implement the provider adapter behind the existing contract in
-   `src/jarvis/providers/base.py`: capabilities, health, streaming, structured actions,
-   deadlines, cancellation, usage estimates and typed errors. The mock must remain
-   available at zero cost.
-3. Audio streaming, VAD, wake word, mute that actually stops capture, barge-in, device-change
-   detection, session reconnect, and a bridge from a spoken request to a proposed task. A
-   spoken request may propose a task; it must never bypass policy.
-4. Verify Tamil, Tanglish, English and French with **real owner speech**, not only synthetic
-   samples. Report per-language intent accuracy and failures honestly.
-5. Measure and report first-audio latency, interruption latency and failure rate. The
-   blueprint's targets are proposed thresholds, not measurements.
-6. Extend `tests/security` for the new surface. Every ASI control that the voice path could
-   weaken needs a regression test before the phase is accepted.
+## 2. Then, in dependency order
 
-## Phase 0 residual — still open
+- **Phase 2, live voice.** Gemini Live candidate first, behind the existing provider
+  contract. Mute must actually stop capture. Barge-in, device loss and reconnect tested.
+  Four languages with real owner speech, accuracy reported per language.
+- **Phase 3 completion.** Semantic UIA workflows for supported applications and the
+  per-application compatibility matrix filled in with real evidence rather than guesses.
+- **Phase 4.** Reviewable memory with deletion, a trusted MCP registry, a durable
+  scheduler, and scoped Google read access.
+- **Phase 5 completion.** The creative studio and a real DEV-SELF-01 round trip.
 
-- **No `LICENSE` file.** The repository is unlicensed until the owner chooses one. Record
-  the choice in `docs/DEV_REPORT.md`.
-- **CI actions are not pinned to immutable SHAs.** `actions/checkout@v4`,
-  `actions/setup-node@v4`, `actions/setup-python@v5` and `actions/upload-artifact@v4` target
-  Node 20 and are force-run on Node 24. Pin to reviewed SHAs or move to newer majors.
-- **No Python dependency lockfile.** Versions are pinned in `pyproject.toml` extras. The
-  HUD has a real one (`apps/hud/package-lock.json`).
-- Backup, restore and retention workflow.
-- Narrowly scoped R1 session permission (currently approval is per-action only).
-- Per-profile concurrency limits (profile currently affects reporting only).
-- A Playwright end-to-end test for the HUD.
-- Summarise the `system.stats` output in the task-detail panel.
+## 3. Phase 0 and Phase 1 residual
 
-Note on CI coverage: the `secret scan` job greps the **checked-out tree**, not the Git
-history. A credential that existed in an earlier commit and was later removed would not be
-caught by that job.
+- **No `LICENSE` file.** The repository is unlicensed until the owner chooses one.
+- **CI actions are not pinned to immutable SHAs** and still target Node 20.
+- **No Python dependency lockfile or SBOM.**
+- **No Playwright end-to-end suite** for the HUD.
+- **No OS-level network isolation** in the self-development sandbox, or a refusal to run.
+- **No backup, restore or retention workflow.**
+- **A stricter gap-selection rule**: score candidates by value, not alphabetically.
+- **A second AI reviewer** for generated patches, when an authorised provider exists.
 
-## Standing rules
+## 4. Standing rules
 
-- Stop at each phase gate for owner review. No merge to `main` without approval.
-- A skip is not a pass. Do not mark a mock or a planned integration as live.
-- Report exact commands, exit codes, commit SHA, failures and unresolved blockers.
-- Record a scope change with its reason and acceptance test.
+- Every input action and every generated change passes the same policy gateway, broker and
+  audit trail as everything else.
+- Never treat a mock or a planned integration as working.
+- Never modify the running runtime, the approval mechanism, the execution policy, the
+  sandbox, the emergency stop, credentials, permissions or the deployment controls.
+- Never commit to the runtime branch, merge, push, activate or deploy without the owner.
+- Never bypass UAC, MFA, CAPTCHAs or site controls.
+- Do not scan unrelated private content; observation requires an approved session.
+- Record exact commands, exit codes, evidence paths and remaining blockers.
+
+## 5. Current verified state
+
+| Check | Result |
+|---|---|
+| `python -m ruff check src tests scripts` | exit 0 |
+| `python -m pytest -q` | 337 passed, 0 failed, 0 skipped |
+| `npm run typecheck` | exit 0 |
+| `npm run test` | 25 passed |
+| `npm run build` | exit 0 |
+| `python scripts/doctor.py` | exit 0, writes nothing |

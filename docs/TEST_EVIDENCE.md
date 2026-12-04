@@ -12,21 +12,21 @@
 
 ```
 python -m ruff check src tests scripts   -> All checks passed!   exit 0
-python -m pytest -q                      -> 263 passed           exit 0
+python -m pytest -q                      -> 337 passed           exit 0
 python scripts/doctor.py <probe>         -> ok=true              exit 0
 cd apps/hud && npm run typecheck         -> no errors            exit 0
-cd apps/hud && npm run build             -> built in ~1.1 s      exit 0
 cd apps/hud && npm run test              -> 25 passed            exit 0
+cd apps/hud && npm run build             -> built in ~1.1 s      exit 0
 ```
 
 ## Suite breakdown
 
 | Suite | Tests |
 |---|---|
-| `tests/unit` | 116 |
+| `tests/unit` | 117 |
 | `tests/integration` | 71 |
-| `tests/security` | 76 |
-| **Backend total** | **263 passed, 0 failed, 0 skipped** |
+| `tests/security` | 146 |
+| **Backend total** | **337 passed, 0 failed, 0 skipped** |
 | `apps/hud` vitest | **25 passed, 0 failed** |
 
 Counts measured with `python -m pytest --collect-only -q <dir>`.
@@ -37,7 +37,8 @@ Counts measured with `python -m pytest --collect-only -q <dir>`.
 |---|---|
 | Starter as shipped | 1 passed, 1 skipped, 2 failed, 11 errors |
 | After the `checked_directory` fix | 14 passed, 1 skipped |
-| Phase 1 suite | 263 passed |
+| Phase 1 suite | 262 passed |
+| Phase 1 suite plus CTRL-01 and DEV-SELF-01 | **337 passed** |
 
 The single starter skip was `test_symlink_directory`: directory symlink creation needs
 Administrator rights or Developer Mode, neither enabled here. Phase 1 replaces it with a
@@ -117,6 +118,36 @@ and disabled, and a missing session or unreachable backend produces the right no
 There is no Playwright end-to-end test; the live browser verification above is the
 equivalent evidence for this phase.
 
+## CTRL-01 and DEV-SELF-01 evidence
+
+- **Input safety:** `tests/security/test_control_safety.py` covers focus mismatch, stale
+  observation, target, process, window-handle and DPI mismatch, out-of-scope application,
+  out-of-scope operation category, an unapproved origin refused at the policy layer, an R2
+  submission that a session can never grant, owner interference, emergency key release, the
+  exclusive lease, the action budget, session expiry, observation scoping, and the CSRF,
+  Origin and Host guards on every new POST route. A positive HTTP round trip starts and
+  stops a control session.
+- **Change isolation:** `tests/security/test_selfdev_isolation.py` covers path escape,
+  absolute paths, forbidden policy, approval, audit, sandbox, config and auth targets,
+  credential requests, instruction injection, arbitrary commands, too many files, the
+  secret scan, the sandbox command allowlist, worktree isolation, credential scrubbing, the
+  traceability cross-check, milestone exclusion, provider authorisation, and the refusal to
+  activate or merge.
+- **Live pipeline:** `SelfDevPipeline.run(provider_id='mock')` against this repository
+  produced a real isolated worktree under `%LOCALAPPDATA%\JarvisMCore2\selfdev`, a prompt, a
+  response, a sanitised patch applied by `git apply`, a sandboxed `python -m pytest -q` run
+  inside the worktree, a diff, a secret scan and a rollback plan, with
+  `activated: false` and `merged: false`.
+
+  The base commit of that worktree was the published baseline, whose HUD test predates the
+  fix that skips when the HUD has not been built, so the sandbox run reported that one
+  failure. The worktree base is the repository's HEAD, so this is expected for a change that
+  is not yet committed; the recorded result is reported as it was observed.
+
+  The requirement the mock provider selected is a roadmap bookkeeping task (F0-01). The mock
+  generates a placeholder module that records the requirement it was made for. It
+  demonstrates the machinery end to end; it does not implement a product capability.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` has three jobs, all `contents: read`:
@@ -148,8 +179,20 @@ GitHub's own secret scanning is additionally enabled for public repositories.
 
 ## Not tested
 
-- No real AI call, network action, credential, microphone, browser automation or Windows
-  UI Automation.
+- **No live AI provider.** No credential, entitlement or budget has been authorised, so
+  every non-mock provider adapter reports `not_authorised`. The blueprint's DEV-SELF-01
+  acceptance step "submit it to one authorised real AI provider" is **not** satisfied, and a
+  mock pass does not establish it.
+- **No owner-observed live desktop mouse and keyboard workflow.** The control engine is
+  proven against the deterministic simulator and against the real UI Automation and
+  Playwright code paths. An actual desktop acceptance run is outstanding.
+- **No authorised real browser submission.** The DOM adapter and the origin allow-list are
+  implemented and tested; a real submission still needs owner approval.
+- No real microphone, camera or screen-upload path exists.
+- No hosted CI run has been recorded for the commits on `dev/master-development` in this
+  revision; the CI results for the pushed SHA are reported in the session summary.
 - No performance benchmark, soak test or language-accuracy test. Those are Phase 2 and 7.
+- The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
+  recognises a few French keywords and no Tamil script.
 - The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
   recognises a few French keywords and no Tamil script.

@@ -22,7 +22,7 @@ time.
 
 | Control | Implementation |
 |---|---|
-| Fixed tool scope | Pinned registry; three tools; version-pinned; unknown tool refused |
+| Fixed tool scope | Pinned registry; every tool version-pinned; unknown tool refused |
 | Typed arguments | Per-tool pydantic schema; extra fields rejected |
 | Declared effects | Proposal effects must equal the registry spec exactly |
 | Risk honesty | A proposal cannot understate the tool's risk |
@@ -45,15 +45,25 @@ time.
 | CSRF | Custom header required on every state change; no CORS headers are returned |
 | Origin allow-list | A request carrying a foreign `Origin` is refused |
 | Host allow-list | Defeats DNS rebinding against a loopback service |
-| Config cannot enable a capability | Startup fails if any unimplemented feature flag is true |
+| Config cannot enable a capability | Startup fails if a flag for an unimplemented capability is turned on |
 | No shell | No shell tool exists; shell metacharacters are written as literal text |
+| **Scoped control session** | CTRL-01: an empty scope allows nothing; a session must declare an application and an operation category; the grant is checked per action |
+| **Target verification** | CTRL-01: application, process id, window handle, DPI, foreground focus and observation freshness are checked before every effect |
+| **Exclusive input lease** | CTRL-01: one controller at a time; the owner's own input aborts the action |
+| **Protected surfaces** | CTRL-01: credential, OS and elevated windows are blocked from the inventory and never driven |
+| **Untrusted provider reply** | DEV-SELF-01: path escape, forbidden targets, credential requests, arbitrary commands and instruction injection are rejected |
+| **Context minimisation** | DEV-SELF-01: approval, policy, audit, sandbox, credential and config source are never carried to a provider; the prompt is capped |
+| **Isolated workspace** | DEV-SELF-01: a Git worktree outside the running source tree, on its own branch, with a written rollback plan |
+| **Sandboxed execution** | DEV-SELF-01: allowlisted command, scrubbed environment, wall-clock ceiling; a run that cannot be isolated is refused |
+| **No self-activation** | DEV-SELF-01: the bundle never commits to the runtime branch, merges, pushes, activates or deploys |
 
 ## Explicit non-guarantees
 
 - **The audit chain detects tampering; it does not prevent it.** A process with the
   owner's filesystem privileges can rewrite the database and recompute the chain.
-- **Path checks are defence in depth, not a race-proof sandbox.** `exists()` then `mkdir()`
-  and `abspath()` then `lstat()` are not atomic against a hostile local process.
+- **Path checks are defence in depth, not a race-proof sandbox.**
+- **The self-development sandbox does not enforce OS-level network isolation.** The
+  environment is scrubbed and the command is allowlisted, but no firewall rule is applied.
 - **Redaction is a filter, not a guarantee** that arbitrary free text cannot leak a secret.
 - **The CLI is not a network security boundary.** It runs as the OS user and needs no
   session, by design.
@@ -61,6 +71,8 @@ time.
   cryptographic approval tokens, no sandbox, no rate limiting, no vault.
 - **Emergency stop is cooperative.** It blocks new dispatch immediately and reports
   in-flight work, but it does not undo an effect already underway.
+- **No live provider is authorised**, so no model output exists to threaten this boundary
+  today. The response sanitiser is the control that will apply once one is authorised.
 
 ## Before enabling external APIs, browsers, executables or remote sessions
 

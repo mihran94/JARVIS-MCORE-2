@@ -19,12 +19,19 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .. import __version__
 from ..app import App
+from ..control.models import ControlCategory
 from ..core.clock import now
 from ..core.errors import InvalidState, JarvisError, NotFound, Refused, UnsafePath, ValidationFailed
 from ..diagnostics.system_stats import collect
 from .auth import CSRF_HEADER, SESSION_COOKIE, SESSION_TTL_SECONDS, SessionAuth, assert_loopback
 from .events import EventHub
-from .schemas import ApproveActionRequest, SubmitTaskRequest
+from .schemas import (
+    ApproveActionRequest,
+    ControlActionRequest,
+    ControlSessionRequest,
+    SelfDevRunRequest,
+    SubmitTaskRequest,
+)
 
 #: ``src/jarvis/api/server.py`` -> project root -> ``apps/hud``.
 HUD_ROOT = Path(__file__).resolve().parents[3] / 'apps' / 'hud'
@@ -248,6 +255,137 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             pass
         finally:
             hub.unsubscribe(entry)
+
+    # ------------------------------------------------------------------- control
+    @api.get('/api/control/status')
+    def control_status() -> dict[str, Any]:
+        report = app.control.capability_report()
+        session = report.get('session')
+        report['session'] = session
+        report['note'] = (
+            'Control is off unless an owner-approved session is active. A session narrows '
+            'risk; it never grants it.'
+        )
+        return report
+
+    @api.get('/api/control/apps')
+    def control_apps() -> dict[str, Any]:
+        from ..control.inventory import build_inventory
+
+        return {
+            'apps': [item.model_dump(mode='json') for item in build_inventory()],
+            'note': 'capability_status is supported / limited / blocked / not_tested',
+        }
+
+    @api.get('/api/control/targets')
+    def control_targets(request: Request) -> dict[str, Any]:
+        adapter_id = request.query_params.get('adapter')
+        try:
+            adapter = app.control.adapter(adapter_id)
+        except Refused as exc:
+            return _error('unknown_adapter', str(exc), 400)
+        return {
+            'adapter_id': adapter.adapter_id,
+            'targets': [item.model_dump(mode='json') for item in adapter.list_targets()],
+        }
+
+    @api.post('/api/control/session', status_code=201)
+    def control_start_session(body: ControlSessionRequest) -> dict[str, Any]:
+        try:
+            categories = tuple(ControlCategory(item) for item in body.allowed_categories)
+        except ValueError as exc:
+            return _error('invalid_category', str(exc), 400)
+        try:
+            session = app.control.sessions.start(
+                allowed_apps=tuple(body.allowed_apps),
+                allowed_origins=tuple(body.allowed_origins),
+                allowed_categories=categories,
+                ttl_seconds=body.ttl_seconds,
+                max_actions=body.max_actions,
+            )
+        except Refused as exc:
+            return _error('control_session_refused', str(exc), 403)
+        return session.model_dump(mode='json')
+
+    @api.post('/api/control/session/stop')
+    def control_stop_session() -> dict[str, Any]:
+        session = app.control.sessions.stop(reason='owner_stopped')
+        app.control.release_all()
+        return session.model_dump(mode='json') if session else {'state': 'no_session'}
+
+    @api.post('/api/control/session/pause')
+    def control_pause_session() -> dict[str, Any]:
+        session = app.control.sessions.pause(reason='owner_paused')
+        app.control.release_all()
+        return session.model_dump(mode='json') if session else {'state': 'no_session'}
+
+    @api.post('/api/control/session/resume')
+    def control_resume_session() -> dict[str, Any]:
+        session = app.control.sessions.resume()
+        return session.model_dump(mode='json') if session else {'state': 'no_session'}
+
+    @api.post('/api/control/actions', status_code=201)
+    def control_action(body: ControlActionRequest) -> dict[str, Any]:
+        """Submit one typed control action. It goes through the normal policy and broker."""
+        try:
+            task = app.orchestrator.submit_typed_action(
+                tool_id=body.tool_id,
+                typed_args=body.typed_args,
+                source=body.source,
+            )
+        except (Refused, ValidationFailed) as exc:
+            return _error(getattr(exc, 'code', 'control_refused'), str(exc), 403)
+        hub.publish({'type': 'control_action', 'task_id': task['task']['task_id'], 'time': now()})
+        return task
+
+    @api.post('/api/control/emergency-stop')
+    def control_emergency_stop() -> dict[str, Any]:
+        report = app.control.emergency_stop(actor='owner')
+        hub.publish({'type': 'control_stopped', 'time': now()})
+        return report
+
+    # ------------------------------------------------------------------ selfdev
+    @api.get('/api/selfdev/status')
+    def selfdev_status() -> dict[str, Any]:
+        return {
+            'providers': app.selfdev.provider_status(),
+            'workspace_root': str(app.selfdev.dev_root),
+            'project_root': str(app.selfdev.project_root),
+            'note': (
+                'Self-development prepares a reviewable change bundle. It never commits to '
+                'the runtime branch, merges, pushes, activates or deploys.'
+            ),
+        }
+
+    @api.get('/api/selfdev/gaps')
+    def selfdev_gaps() -> dict[str, Any]:
+        gaps = app.selfdev.gaps()
+        return {
+            'gaps': [gap.model_dump(mode='json') for gap in gaps],
+            'counts': {
+                status: sum(1 for gap in gaps if gap.status.value == status)
+                for status in ('implemented', 'partial', 'unverified', 'unimplemented')
+            },
+        }
+
+    @api.get('/api/selfdev/providers')
+    def selfdev_providers() -> dict[str, Any]:
+        return {'providers': app.selfdev.provider_status()}
+
+    @api.post('/api/selfdev/run')
+    def selfdev_run(body: SelfDevRunRequest) -> dict[str, Any]:
+        from ..selfdev.models import Budget
+
+        bundle = app.selfdev.run(
+            gap_id=body.gap_id,
+            provider_id=body.provider_id,
+            budget=Budget(
+                max_retries=body.max_retries,
+                max_runtime_seconds=body.max_runtime_seconds,
+            ),
+        )
+        hub.publish({'type': 'selfdev_run', 'bundle_id': bundle.bundle_id, 'time': now()})
+        return bundle.model_dump(mode='json')
 
     # -------------------------------------------------------------------- HUD
     if serve_hud:

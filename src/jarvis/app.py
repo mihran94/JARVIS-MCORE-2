@@ -7,12 +7,14 @@ place where the permitted workspace root, the config and the profile are decided
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .approvals.service import ApprovalService
 from .audit.log import AuditLog
 from .config import PROFILE_MODES, Config
+from .control.runtime import ControlRuntime, build_default_runtime
 from .core.errors import Refused
 from .core.paths import checked_directory, default_root
 from .diagnostics.system_stats import collect
@@ -20,6 +22,7 @@ from .policy.engine import PolicyEngine
 from .policy.registry import ToolRegistry
 from .providers.mock import MockProvider
 from .providers.router import ProviderRouter
+from .selfdev.pipeline import SelfDevPipeline
 from .storage.db import Database
 from .storage.migrations import apply as apply_migrations
 from .storage.repositories import Repositories
@@ -28,6 +31,16 @@ from .tools.broker import ToolBroker
 from .tools.builtin import build_registry
 
 SUPPORTED_PROVIDERS = ('mock',)
+
+#: The repository root, used by the self-development engine to read the blueprint, the
+#: roadmap and the traceability map. Overridable so a packaged install can point at a
+#: checkout elsewhere.
+def source_root() -> Path:
+    override = os.environ.get('JARVIS_PROJECT_ROOT')
+    if override:
+        return Path(override).resolve()
+    # src/jarvis/app.py -> src/jarvis -> src -> <repository root>
+    return Path(__file__).resolve().parents[2]
 
 
 @dataclass
@@ -45,6 +58,8 @@ class App:
     orchestrator: Orchestrator
     config: Config
     profile: str
+    control: ControlRuntime
+    selfdev: SelfDevPipeline
 
     @classmethod
     def open(
@@ -59,7 +74,7 @@ class App:
         cfg = config if config is not None else Config.load()
         cfg.validate()
         # Editing config must not be able to switch on a capability that does not exist.
-        cfg.assert_features_disabled()
+        cfg.assert_no_pending_feature_enabled()
 
         if profile is not None:
             if profile not in PROFILE_MODES:
@@ -90,7 +105,8 @@ class App:
 
         repos = Repositories(db)
         audit = AuditLog(db)
-        registry = build_registry()
+        control = build_default_runtime(storage=data_root / 'control')
+        registry = build_registry(control)
         policy = PolicyEngine(registry, permitted_root=workspace)
         approvals = ApprovalService(repos, audit)
         broker = ToolBroker(
@@ -102,6 +118,7 @@ class App:
             workspace=workspace,
             data_root=data_root,
             actor=owner_id,
+            grant=lambda: control.sessions.grant(),
         )
         router = ProviderRouter({'mock': MockProvider(registry)}, selected=provider)
         orchestrator = Orchestrator(
@@ -115,6 +132,7 @@ class App:
             owner_id=owner_id,
             limits=cfg.build_limits(),
             profile=resolved_profile,
+            grant=lambda: control.sessions.grant(),
         )
         return cls(
             root=data_root,
@@ -130,6 +148,11 @@ class App:
             orchestrator=orchestrator,
             config=cfg,
             profile=resolved_profile,
+            control=control,
+            selfdev=SelfDevPipeline(
+                project_root=source_root(),
+                dev_root=data_root / 'selfdev',
+            ),
         )
 
     def close(self) -> None:

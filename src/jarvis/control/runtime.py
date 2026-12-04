@@ -1,0 +1,200 @@
+"""The control runtime: adapters, sessions and the guarded execution path.
+
+The service performs the whole guarded sequence for one action, in this order:
+
+1. session scope (app, origin, operation category, action budget, lease);
+2. a fresh observation of the target;
+3. the scope check again, now against that observation (freshness, identity, focus,
+   process, window handle, DPI);
+4. the adapter performs the action;
+5. the session budget is consumed.
+
+Any failure releases the adapter's held keys and buttons.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import time
+from pathlib import Path
+from typing import Any
+
+from ..core.errors import Refused
+from ..core.ids import new_id
+from .adapters.base import DesktopAdapter
+from .adapters.simulator import SimulatorAdapter
+from .models import ActionOutcome, ControlAction, ControlTarget, Observation
+from .session import ControlSessionManager
+
+
+class ControlRuntime:
+    """Holds the adapters and the session manager for one process."""
+
+    def __init__(
+        self,
+        *,
+        sessions: ControlSessionManager | None = None,
+        adapters: dict[str, DesktopAdapter] | None = None,
+        default_adapter: str = 'simulator',
+    ) -> None:
+        self.sessions = sessions or ControlSessionManager()
+        self._adapters: dict[str, DesktopAdapter] = dict(adapters or {})
+        self.default_adapter_id = default_adapter
+        if default_adapter not in self._adapters:
+            self._adapters[default_adapter] = SimulatorAdapter()
+
+    def register(self, adapter: DesktopAdapter) -> None:
+        self._adapters[adapter.adapter_id] = adapter
+
+    def adapter(self, adapter_id: str | None = None) -> DesktopAdapter:
+        key = adapter_id or self.default_adapter_id
+        if key not in self._adapters:
+            raise Refused(f'Unknown control adapter {key!r}; registered: {", ".join(sorted(self._adapters))}')
+        return self._adapters[key]
+
+    def adapters(self) -> dict[str, DesktopAdapter]:
+        return dict(self._adapters)
+
+    def execute(
+        self,
+        action: ControlAction,
+        *,
+        adapter_id: str | None = None,
+        observation: Observation | None = None,
+    ) -> ActionOutcome:
+        """Run one guarded action through the control service."""
+        return ControlService(self).execute(action, adapter_id=adapter_id, observation=observation)
+
+    def emergency_stop(self, *, actor: str = 'owner') -> dict[str, Any]:
+        """Stop every adapter, end the session and release the lease."""
+        return ControlService(self).emergency_stop(actor=actor)
+
+    def release_all(self, *, adapter_id: str | None = None) -> None:
+        """Release every pressed key and mouse button on one adapter."""
+        ControlService(self).release_all(adapter_id=adapter_id)
+
+    def capability_report(self) -> dict[str, Any]:
+        report: dict[str, Any] = {'default_adapter': self.default_adapter_id, 'adapters': {}}
+        for key, adapter in sorted(self._adapters.items()):
+            status = adapter.capability_status()
+            report['adapters'][key] = {
+                'available': status.available,
+                'detail': status.detail,
+                'features': status.features,
+            }
+        session = self.sessions.current()
+        report['session'] = session.model_dump(mode='json') if session else None
+        report['controller_on'] = bool(session and session.state == 'active')
+        return report
+
+
+class ControlService:
+    """Executes one typed control action under the session and observation guards."""
+
+    def __init__(self, runtime: ControlRuntime) -> None:
+        self.runtime = runtime
+
+    def observe(self, target: ControlTarget, *, adapter_id: str | None = None) -> Observation:
+        adapter = self.runtime.adapter(adapter_id)
+        return adapter.observe(target)
+
+    def execute(
+        self,
+        action: ControlAction,
+        *,
+        adapter_id: str | None = None,
+        observation: Observation | None = None,
+    ) -> ActionOutcome:
+        adapter = self.runtime.adapter(adapter_id)
+
+        # First pass: session scope only, before a fresh observation is taken.
+        decision = self.runtime.sessions.check_action(action, require_observation=False)
+        if not decision.granted:
+            return ActionOutcome(
+                ok=False, error_code=decision.reason, detail='the action is outside the approved control scope'
+            )
+
+        if observation is None:
+            try:
+                observation = adapter.observe(action.target)
+            except Exception as exc:
+                return ActionOutcome(
+                    ok=False, error_code='observation_failed', detail=f'{type(exc).__name__}: {exc}'
+                )
+
+        # Second pass: the same scope, now against the fresh observation.
+        decision = self.runtime.sessions.check_action(action, observation=observation)
+        if not decision.granted:
+            return ActionOutcome(
+                ok=False,
+                error_code=decision.reason,
+                detail='the fresh observation does not match the approved target',
+            )
+
+        try:
+            outcome = adapter.perform(action, observation)
+        except Exception as exc:
+            adapter.release_all()
+            return ActionOutcome(
+                ok=False, error_code='adapter_failed', detail=f'{type(exc).__name__}: {exc}', released=True
+            )
+
+        if outcome.ok:
+            self.runtime.sessions.consume_action(action)
+            self.runtime.sessions.note_success(action)
+        else:
+            self.runtime.sessions.note_error(outcome.error_code or 'action_failed')
+            if outcome.error_code == 'owner_intervened':
+                adapter.release_all()
+        return outcome
+
+    def release_all(self, *, adapter_id: str | None = None) -> None:
+        with contextlib.suppress(Refused):
+            self.runtime.adapter(adapter_id).release_all()
+
+    def emergency_stop(self, *, actor: str = 'owner') -> dict[str, Any]:
+        """Stop every adapter, end the session and release the lease."""
+        for adapter in self.runtime.adapters().values():
+            with contextlib.suppress(Exception):
+                adapter.release_all()
+        session = self.runtime.sessions.stop(reason=f'emergency_stop_by_{actor}')
+        return {
+            'stopped': True,
+            'session': session.model_dump(mode='json') if session else None,
+            'released_adapters': sorted(self.runtime.adapters()),
+            'at': time.time(),
+        }
+
+
+def build_default_runtime(*, storage: Path | None = None) -> ControlRuntime:
+    """Runtime with the simulator always available and the real adapters when present.
+
+    The default adapter is always the simulator. A plan can never silently select the
+    owner's real mouse and keyboard: real-desktop control requires an explicit
+    ``adapter_id`` in the action arguments.
+    """
+    runtime = ControlRuntime()
+    runtime.register(SimulatorAdapter())
+    try:
+        from .adapters.windows import WindowsAdapter
+
+        runtime.register(WindowsAdapter())
+    except Exception:
+        pass
+    try:
+        from .adapters.browser import BrowserAdapter
+
+        runtime.register(BrowserAdapter())
+    except Exception:
+        pass
+    try:
+        from .adapters.screen import ScreenAdapter
+
+        runtime.register(ScreenAdapter(storage=storage))
+    except Exception:
+        pass
+    return runtime
+
+
+def new_target_id() -> str:
+    return new_id('tgt')

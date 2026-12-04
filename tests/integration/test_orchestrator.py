@@ -231,6 +231,14 @@ def test_capabilities_lists_pinned_tools(orchestrator):
     caps = orchestrator.capabilities()
     assert caps['phase'] == 1
     tool_ids = {tool['tool_id'] for tool in caps['tools']}
-    assert tool_ids == {'system.stats', 'system.report', 'workspace.create_file'}
+    assert {'system.stats', 'system.report', 'workspace.create_file'} <= tool_ids
+
+    # The CTRL-01 control tools are registered too, with their declared risks.
+    control = {tool['tool_id']: tool for tool in caps['tools'] if tool['tool_id'].startswith('control.')}
+    assert control['control.type_text']['risk'] == 'R1'
+    assert control['control.browser_read']['risk'] == 'R0'
+    assert control['control.browser_submit']['risk'] == 'R2'
+    assert control['control.click']['effects'] == ['move_pointer', 'click_pointer']
+
     assert 'voice' in caps['not_configured']
     assert caps['limits']['max_cost'] == 0.0
