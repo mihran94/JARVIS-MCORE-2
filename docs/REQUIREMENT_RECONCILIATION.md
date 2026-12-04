@@ -20,7 +20,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 | BROW-01 | Authorized browser task | P1 | partial | **PARTIAL** | Partial | `src/jarvis/control/adapters/browser.py`<br>`tests/security/test_control_safety.py` |
 | MCP-01 | Tool integration | P1 | partial | **PARTIAL** | Partial — host implemented and tested | `src/jarvis/mcp/`<br>`tests/unit/test_mcp_registry.py`<br>`tests/unit/test_mcp_gateway.py`<br>`tests/security/test_mcp_trust.py` |
 | PA-01 | Personal assistant | P1 | partial | **PARTIAL** | Partial — engine implemented, integrations disabled | `src/jarvis/scheduler/`<br>`src/jarvis/integrations/`<br>`tests/unit/test_scheduler_service.py`<br>`tests/security/test_scheduler_dedupe.py`<br>`tests/unit/test_integrations_google.py`<br>`tests/unit/test_integrations_gmail.py` |
-| DEV-01 | Developer studio | P2 | unimplemented | **NOT STARTED** | Not started | — |
+| DEV-01 | Developer studio | P2 | partial | **PARTIAL** | Not started | `src/jarvis/devstudio/`<br>`src/jarvis/selfdev/selection.py`<br>`src/jarvis/selfdev/reviewer.py`<br>`tests/unit/test_devstudio_studio.py`<br>`tests/security/test_devstudio_forbidden_paths.py`<br>`tests/unit/test_selfdev_selection_priority.py`<br>`tests/security/test_selfdev_reviewer_refusal.py` |
 | DEV-SELF-01 | Owner-controlled autonomous self-development | P2 | implemented | **IMPLEMENTED** | Partial — engine implemented, live provider unverified | `src/jarvis/selfdev/`<br>`tests/security/test_selfdev_isolation.py`<br>`tests/security/test_isolation_backend.py` |
 | CRE-01 | Creative studio | P2 | partial | **PARTIAL** | Partial — engine implemented and tested | `src/jarvis/creative/`<br>`tests/unit/test_creative_studio.py`<br>`tests/security/test_creative_refusals.py` |
 | YT-01 | YouTube workflow | P2 | partial | **PARTIAL** | Partial — workflow implemented, upload blocked | `src/jarvis/youtube/`<br>`tests/unit/test_youtube_workflow.py`<br>`tests/security/test_youtube_publish_guard.py` |
@@ -124,9 +124,9 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 ### DEV-01 — Developer studio (P2)
 
 - Blueprint acceptance: Approved repo task on a non-main branch, tests and evidence; no unapproved merge.
-- Traceability status: `unimplemented` → **NOT STARTED**
+- Traceability status: `partial` → **PARTIAL**
 - Acceptance matrix says: Not started
-- Note: Developer studio is Phase 5.
+- Note: The Developer Studio prepares a reviewed change on a non-main branch with tests, a secret scan, a dependency and licence delta and a rollback plan, and it never merges, pushes or activates. Value-based gap selection and an independent reviewer exist; the reviewer refuses a same-provider review and treats the diff as untrusted data. Outstanding: no AI provider or reviewer is authorised, so no real review has happened.
 
 ### DEV-SELF-01 — Owner-controlled autonomous self-development (P2)
 

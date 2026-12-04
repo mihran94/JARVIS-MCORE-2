@@ -2,8 +2,21 @@
 
 The capability_report() function says what this build can actually do. It never claims
 that a live backend works: a remote provider is 'not_authorised' until a credential is
-present, and even with a credential it is 'authorised_no_transport', because this build
-performs no network call.
+present, and even with a credential it is 'no_transport', because this build wires no
+transport by default.
+
+The transport state of every provider is one of four values:
+
+no_transport
+    nothing is wired for the provider, so it cannot open a session;
+not_authorised
+    the credential is missing, or the explicit live authorisation flag is off;
+transport_ready
+    the credential and the flag are present and a transport is wired;
+live_tested
+    a real vendor session ran. A transport only reaches this state when a live
+    connector carried it and the vendor confirmed the session, so a test double can
+    never be reported as live.
 
 The report is shaped for the HUD and the API: a flat list of providers with their
 status, and a map of capability name to status and detail.
@@ -17,7 +30,9 @@ from typing import Any
 from ..core.clock import now
 from .adapters import build_default_providers
 from .credentials import CredentialStore
+from .devices import DeviceBackendState
 from .models import CapabilityState, ProviderStatus
+from .transports import TransportState
 
 #: Every capability this package implements, with its honest status and a reason.
 CAPABILITY_CATALOG: tuple[tuple[str, CapabilityState, str], ...] = (
@@ -109,16 +124,41 @@ CAPABILITY_CATALOG: tuple[tuple[str, CapabilityState, str], ...] = (
 )
 
 
+def transport_state(provider: object) -> tuple[TransportState, str]:
+    """The transport state of one provider and the reason for it.
+
+    A provider that carries a transport reports the transport's own state. A provider
+    without one is derived from its health: no credential means not_authorised, a
+    credential without a transport means no_transport.
+    """
+    status = getattr(provider, 'transport_status', None)
+    if callable(status):
+        transport_status = status()
+        if transport_status is not None:
+            return transport_status.state, transport_status.detail
+    health = provider.health()
+    if health.status is ProviderStatus.NOT_AUTHORISED:
+        return TransportState.NOT_AUTHORISED, health.detail
+    if health.status is ProviderStatus.AUTHORISED_NO_TRANSPORT:
+        return TransportState.NO_TRANSPORT, health.detail
+    return (
+        TransportState.TRANSPORT_READY,
+        'a transport is wired and the provider is authorised; no live vendor session has run',
+    )
+
+
 def capability_report(
     *,
     providers: Mapping[str, object] | None = None,
     credentials: CredentialStore | None = None,
+    devices: object | None = None,
     clock: Callable[[], float] = now,
 ) -> dict[str, Any]:
     """Report the honest status of every voice capability.
 
-    'providers' and 'credentials' are injected so the report reflects the running
-    system; without them the standard registry is described with no credential present.
+    'providers', 'credentials' and 'devices' are injected so the report reflects the
+    running system; without them the standard registry is described with no
+    credential present.
     """
     registry: Mapping[str, object] = (
         providers
@@ -131,6 +171,7 @@ def capability_report(
         provider = registry[provider_id]
         capabilities = provider.capabilities()
         health = provider.health()
+        state, detail = transport_state(provider)
         provider_rows.append(
             {
                 'provider_id': capabilities.provider_id,
@@ -138,6 +179,9 @@ def capability_report(
                 'status': health.status.value,
                 'detail': health.detail,
                 'authorised': bool(health.authorised),
+                'transport_state': state.value,
+                'transport_detail': detail,
+                'live_tested': state is TransportState.LIVE_TESTED,
                 'streaming_input': capabilities.streaming_input,
                 'streaming_output': capabilities.streaming_output,
                 'live_audio': capabilities.live_audio,
@@ -160,6 +204,31 @@ def capability_report(
         name: {'status': status.value, 'detail': detail} for name, status, detail in CAPABILITY_CATALOG
     }
 
+    live_providers = [row['provider_id'] for row in provider_rows if row['live_tested']]
+    if live_providers:
+        capabilities['live_audio'] = {
+            'status': CapabilityState.AVAILABLE.value,
+            'detail': f'a live vendor session ran for {", ".join(live_providers)}',
+        }
+
+    if devices is None:
+        capabilities['microphone_backend'] = {
+            'status': CapabilityState.NOT_CONFIGURED.value,
+            'detail': 'no audio device manager was injected, so no microphone was claimed',
+        }
+    else:
+        backend_status = devices.backend_status()
+        if backend_status.state is DeviceBackendState.AVAILABLE:
+            capabilities['microphone_backend'] = {
+                'status': CapabilityState.AVAILABLE.value,
+                'detail': backend_status.detail,
+            }
+        else:
+            capabilities['microphone_backend'] = {
+                'status': CapabilityState.UNAVAILABLE.value,
+                'detail': backend_status.detail,
+            }
+
     not_configured: list[str] = []
     remote_authorised = any(
         row['authorised'] for row in provider_rows if row['provider_id'] != 'local'
@@ -172,6 +241,12 @@ def capability_report(
     ]
     if any(row['status'] == ProviderStatus.AUTHORISED_NO_TRANSPORT.value for row in provider_rows):
         notes.append('A credential is present but this build has no transport, so no live audio can flow.')
+    if any(row['transport_state'] == TransportState.TRANSPORT_READY.value for row in provider_rows):
+        notes.append('A transport is wired and authorised, but no live vendor session has run yet.')
+    if any(row['transport_state'] == TransportState.NOT_AUTHORISED.value for row in provider_rows):
+        notes.append('A provider is not authorised for live use: no credential or the explicit live flag is off.')
+    if live_providers:
+        notes.append(f'A live vendor session ran for {", ".join(live_providers)}.')
 
     return {
         'package': 'jarvis.voice',
@@ -180,6 +255,7 @@ def capability_report(
         'network': False,
         'credentials_present': credentials_present,
         'providers': provider_rows,
+        'transport_states': {row['provider_id']: row['transport_state'] for row in provider_rows},
         'capabilities': capabilities,
         'not_configured': not_configured,
         'notes': notes,

@@ -152,10 +152,19 @@
       "note": "A durable scheduler exists with alarms, reminders, notifications, appointment, deadline and departure kinds, at-most-once delivery proved across a restart, and a morning briefing that names unavailable sources. Google Calendar, Tasks, Drive and Gmail plus weather and news exist as typed interfaces and are disabled by default. Outstanding: no Google account, OAuth grant, weather feed or news feed has ever been contacted, and departure reminders report unavailable because no travel-time provider exists."
     },
     "DEV-01": {
-      "status": "unimplemented",
-      "source": [],
-      "tests": [],
-      "note": "Developer studio is Phase 5."
+      "status": "partial",
+      "source": [
+        "src/jarvis/devstudio/",
+        "src/jarvis/selfdev/selection.py",
+        "src/jarvis/selfdev/reviewer.py"
+      ],
+      "tests": [
+        "tests/unit/test_devstudio_studio.py",
+        "tests/security/test_devstudio_forbidden_paths.py",
+        "tests/unit/test_selfdev_selection_priority.py",
+        "tests/security/test_selfdev_reviewer_refusal.py"
+      ],
+      "note": "The Developer Studio prepares a reviewed change on a non-main branch with tests, a secret scan, a dependency and licence delta and a rollback plan, and it never merges, pushes or activates. Value-based gap selection and an independent reviewer exist; the reviewer refuses a same-provider review and treats the diff as untrusted data. Outstanding: no AI provider or reviewer is authorised, so no real review has happened."
     },
     "DEV-SELF-01": {
       "status": "implemented",

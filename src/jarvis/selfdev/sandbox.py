@@ -12,6 +12,7 @@ no shell, and is still killed as a whole process group when the deadline passes.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import signal
@@ -189,8 +190,17 @@ def run_in_sandbox(
 
 
 def _terminate_process_group(process: subprocess.Popen[str]) -> None:
-    """Kill the whole process group, so a spawned tree cannot outlive the deadline."""
-    try:
-        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, OSError):  # pragma: no cover - platform dependent
+    """Kill the whole process tree, so a spawned tree cannot outlive the deadline.
+
+    POSIX has process groups; Windows does not, and ``os.getpgid`` does not exist there.
+    The Windows isolation backends kill the tree themselves through their job object, so
+    this only has to terminate the direct child there.
+    """
+    if hasattr(os, 'killpg') and hasattr(os, 'getpgid'):
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError, OSError):  # pragma: no cover - race
+            pass
+    with contextlib.suppress(OSError):  # pragma: no cover - already gone
         process.kill()

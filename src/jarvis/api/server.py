@@ -91,6 +91,20 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     api.state.hub = hub
     api.state.jarvis = app
 
+    # ------------------------------------------------------------------ mobile
+    # Mounted beside the API and deliberately **not** under /api/: a phone holds a device
+    # credential, never the owner's session cookie, and the two are never interchangeable.
+    # The routes are loopback-only unless an owner records an explicit bind authorisation.
+    from ..mobile import SessionOwnerAuthoriser
+    from ..mobile import mount as mount_mobile
+
+    api.state.mobile_router = mount_mobile(
+        api,
+        app.mobile,
+        prefix='/mobile',
+        owner_auth=SessionOwnerAuthoriser(auth),
+    )
+
     # ------------------------------------------------------------------ guard
     @api.middleware('http')
     async def guard(request: Request, call_next: Any) -> Any:
@@ -483,6 +497,14 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def phase6_office() -> dict[str, Any]:
         return app.office.capability_report()
 
+    @api.get('/api/devstudio/capabilities')
+    def devstudio_capabilities() -> dict[str, Any]:
+        return app.devstudio.capability_report()
+
+    @api.get('/api/phase6/mobile/api')
+    def mobile_api_capabilities() -> dict[str, Any]:
+        return api.state.mobile_router.capability_report()
+
     @api.get('/api/phase6/markets')
     def phase6_markets() -> dict[str, Any]:
         from ..markets import capability_report
@@ -497,6 +519,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         from ..offline import capability_report as offline_report
 
         return {
+            'devstudio': app.devstudio.capability_report(),
+            'mobile_api': api.state.mobile_router.capability_report(),
             'memory': app.memory.capability_report(),
             'scheduler': app.scheduler.capability_report(),
             'mcp': app.mcp_registry.capability_report(),

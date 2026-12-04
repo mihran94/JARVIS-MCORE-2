@@ -13,7 +13,7 @@ Two rules hold for every adapter in this package:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from ..core.clock import now
 from ..core.errors import Refused
@@ -25,6 +25,9 @@ from .models import (
     VoiceHealth,
     VoiceSessionSpec,
 )
+
+if TYPE_CHECKING:
+    from .transports.base import TransportStatus
 
 
 @runtime_checkable
@@ -206,3 +209,26 @@ class BaseVoiceProvider:
         session = self._sessions.pop(session_id, None)
         if session is not None:
             session.close()
+
+    @property
+    def transport_factory(self) -> object | None:
+        """The wired transport factory, when one is attached."""
+        return self._transport_factory
+
+    def transport_status(self) -> TransportStatus | None:
+        """The status of the wired transport, when the transport reports one.
+
+        A transport that does not report a status leaves the decision to the health
+        of the provider itself.
+        """
+        factory = self._transport_factory
+        if factory is None:
+            return None
+        status = getattr(factory, 'status', None)
+        if callable(status):
+            return status()
+        owner = getattr(factory, '__self__', None)
+        owner_status = getattr(owner, 'status', None)
+        if callable(owner_status):
+            return owner_status()
+        return None

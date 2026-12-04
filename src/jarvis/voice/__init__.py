@@ -69,6 +69,7 @@ from .devices import (
     FixtureAudioBackend,
 )
 from .language import SUPPORTED_LANGUAGES, detect_language, normalise_language
+from .microphone import SoundDeviceBackend, sounddevice_backend
 from .models import (
     AudioChunk,
     AudioDevice,
@@ -126,11 +127,39 @@ from .streaming import (
     build_fixture_chunks,
     transcript_text,
 )
+from .transports import (
+    GeminiLiveConfig,
+    GeminiLiveTransport,
+    GroqConfig,
+    GroqTransport,
+    LocalOfflineTransport,
+    MiniMaxConfig,
+    MiniMaxTransport,
+    OpenAIRealtimeConfig,
+    OpenAIRealtimeTransport,
+    TransportState,
+    TransportStatus,
+    live_transports,
+)
 from .vad import VadConfig, VadEvent, VadEventType, VoiceActivityDetector, frame_energy
 from .wake import WakeWordConfig, WakeWordDetector, WakeWordTemplate, normalised_correlation
 
 __all__ = [
     'AudioChunk',
+    'GeminiLiveConfig',
+    'GeminiLiveTransport',
+    'GroqConfig',
+    'GroqTransport',
+    'LocalOfflineTransport',
+    'MiniMaxConfig',
+    'MiniMaxTransport',
+    'OpenAIRealtimeConfig',
+    'OpenAIRealtimeTransport',
+    'SoundDeviceBackend',
+    'TransportState',
+    'TransportStatus',
+    'live_transports',
+    'sounddevice_backend',
     'AudioDevice',
     'AudioDeviceBackend',
     'AudioDeviceKind',

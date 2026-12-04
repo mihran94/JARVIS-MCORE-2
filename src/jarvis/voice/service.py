@@ -23,7 +23,7 @@ from .context import ConversationContext, assemble_context
 from .conversation import ConversationSession
 from .costs import CostGuard
 from .credentials import CredentialStore
-from .devices import AudioDeviceManager
+from .devices import AudioDeviceManager, DeviceBackendState, DeviceBackendStatus
 from .language import LanguageDetection, detect_language
 from .models import AudioChunk, SelectionDecision, VoicePlanRequest
 from .planning import plan_from_transcript
@@ -188,7 +188,7 @@ class VoiceService:
     # ------------------------------------------------------------------- reports
     def capability_report(self) -> dict[str, Any]:
         """The honest status of every voice capability."""
-        return capability_report(providers=self.providers, clock=self._clock)
+        return capability_report(providers=self.providers, devices=self.devices, clock=self._clock)
 
     def usage(self) -> dict[str, Any]:
         """The spend of every provider against its ceiling."""
@@ -218,3 +218,12 @@ class _EmptyDeviceBackend:
     def open_capture(self, device_id: str):
         """Refuses: there is no device backend."""
         raise Refused('No audio device backend is configured')
+
+    def status(self) -> DeviceBackendStatus:
+        """Reports that there is no backend at all."""
+        return DeviceBackendStatus(
+            backend='none',
+            state=DeviceBackendState.UNAVAILABLE,
+            detail='no audio device backend is configured',
+            device_count=0,
+        )

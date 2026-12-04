@@ -12,7 +12,10 @@ device is reported `unavailable` and every later use of it is refused.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from enum import StrEnum
 from typing import Protocol, runtime_checkable
+
+from pydantic import BaseModel, ConfigDict
 
 from ..core.clock import now
 from ..core.errors import NotFound, Refused
@@ -23,6 +26,24 @@ from .models import (
     DeviceRecoveryOutcome,
     RecoveryStatus,
 )
+
+
+class DeviceBackendState(StrEnum):
+    """The honest state of the device backend behind the manager."""
+
+    AVAILABLE = 'available'
+    UNAVAILABLE = 'unavailable'
+
+
+class DeviceBackendStatus(BaseModel):
+    """What the device backend can do right now. Never names a device it cannot see."""
+
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    backend: str
+    state: DeviceBackendState
+    detail: str
+    device_count: int = 0
 
 
 @runtime_checkable
@@ -50,6 +71,21 @@ class AudioDeviceBackend(Protocol):
 
     def open_capture(self, device_id: str) -> AudioCapture:
         """Open a capture on one device."""
+        ...
+
+
+@runtime_checkable
+class AudioPlayback(Protocol):
+    """Playback to one device."""
+
+    device_id: str
+
+    def write(self, payload: bytes) -> None:
+        """Play one block of audio."""
+        ...
+
+    def close(self) -> None:
+        """Release the device. Safe to call twice."""
         ...
 
 
@@ -229,6 +265,30 @@ class AudioDeviceManager:
         """Open a muted-able capture on one device."""
         self.select(device_id)
         return CaptureGate(self._backend.open_capture(device_id))
+
+    def open_playback(self, device_id: str) -> AudioPlayback:
+        """Open playback on one device.
+
+        Refuses when the backend cannot play back: a capture only backend is not a
+        speaker.
+        """
+        self.select(device_id)
+        opener = getattr(self._backend, 'open_playback', None)
+        if not callable(opener):
+            raise Refused('The audio device backend cannot play back')
+        return opener(device_id)
+
+    def backend_status(self) -> DeviceBackendStatus:
+        """The honest status of the device backend behind this manager."""
+        status = getattr(self._backend, 'status', None)
+        if callable(status):
+            return status()
+        return DeviceBackendStatus(
+            backend=type(self._backend).__name__,
+            state=DeviceBackendState.AVAILABLE,
+            detail='the injected backend enumerates the devices',
+            device_count=len(self.devices()),
+        )
 
     # ----------------------------------------------------------------- recovery
     def detect_loss(self, device_id: str) -> bool:

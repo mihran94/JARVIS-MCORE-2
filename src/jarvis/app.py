@@ -21,9 +21,10 @@ from .control.runtime import ControlRuntime, build_default_runtime
 from .core.errors import Refused
 from .core.paths import checked_directory, default_root
 from .creative import build_creative_studio
+from .devstudio import DeveloperStudio
 from .diagnostics.system_stats import collect
 from .hardware import build_hardware_manager
-from .integrations import build_default_registry
+from .integrations.transports import build_integration_registry
 from .markets import build_paper_trading
 from .mcp import McpRegistry, McpToolGateway
 from .memory import build_memory_service
@@ -92,6 +93,9 @@ class App:
     #: external integration is disabled until its permissions are configured.
     memory: Any
     scheduler: Any
+    #: Developer Studio (DEV-01). No provider and no reviewer are authorised, so it can only
+    #: prepare and refuse.
+    devstudio: Any
     mcp_registry: Any
     #: Built immediately after construction, because it needs the registry.
     mcp_gateway: Any = None
@@ -216,10 +220,16 @@ class App:
             office=build_office_assistant(data_root / 'office'),
             markets=build_paper_trading(db),
             memory=memory,
+            devstudio=DeveloperStudio(
+                project_root=source_root(),
+                dev_root=data_root / 'devstudio',
+            ),
             scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
             # An empty registry: no MCP server is trusted until the owner enables one.
             mcp_registry=McpRegistry(),
-            integrations=build_default_registry(),
+            # Every external integration stays disabled until the owner configures it and
+            # passes an explicit authorisation flag; the registry reports that honestly.
+            integrations=build_integration_registry(),
         )
         # The gateway needs the registry, so it is built once both exist.
         instance.mcp_gateway = McpToolGateway(instance.mcp_registry, db=db, audit=audit, owner_id=owner_id)

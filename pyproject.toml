@@ -20,6 +20,10 @@ audit = ["pip-audit==2.10.1"]
 # Timezone database for zoneinfo. Windows ships no system tz database, so without this the
 # scheduler cannot resolve a named timezone on the owner's PC.
 scheduler = ["tzdata==2026.6"]
+# HTTP client for the live provider transports (Google, weather, news, creative, YouTube).
+# The transports import it optionally and report themselves unavailable without it, so the
+# core still installs and runs; this extra is what makes them reachable.
+transports = ["httpx==0.28.1"]
 
 [tool.pytest.ini_options]
 # tests/e2e is deliberately excluded: it needs a built HUD and a real browser, and it is
