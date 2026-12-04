@@ -523,7 +523,7 @@ this build machine runs Python 3.11 and the doctor requires 3.12. They are not s
 | Gate | Command | Result |
 |---|---|---|
 | Lint | `python -m ruff check src tests scripts` | exit 0 |
-| Backend suite | `python -m pytest -q` | **1958 passed, 3 failed, 3 skipped** |
+| Backend suite | `python -m pytest -q` | **1983 passed, 3 failed, 3 skipped** |
 | The 3 failures | `tests/integration/test_cli.py::test_doctor_writes_nothing`, `::test_doctor_reports_each_dependency`, `tests/security/test_foundation_regressions.py::test_doctor_no_write` | fail only because this machine runs Python 3.11 and the doctor requires 3.12 |
 | HUD typecheck / test / build | `npm run typecheck`, `npm run test`, `npm run build` | exit 0, 25 passed |
 | HUD end-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | **6 passed** (real server, real browser) |
@@ -545,10 +545,17 @@ this build machine runs Python 3.11 and the doctor requires 3.12. They are not s
 
 ## CI
 
-| Run | Commit | Result |
-|---|---|---|
-| see `docs/DEVELOPMENT_PROGRESS.md` | current head | secret scan pass, HUD pass, backend ubuntu 3.12 pass, backend ubuntu 3.13 pass, backend windows 3.12/3.13 **Test step fails** |
+| Run | Commit | secret scan | hud | backend ubuntu 3.12 | backend ubuntu 3.13 | backend windows 3.12 | backend windows 3.13 |
+|---|---|---|---|---|---|---|---|
+| `47414411746` | `9be82f9` | pass | pass | pass | pass | **fail** | **fail** |
+| `47429960713` | `02d5032` | pass | pass | pass | pass | **fail** (5 failures, each named) | **fail** (5 failures, each named) |
+| `47432298164` | `79ccf53` | pass | pass | pass | pass | **fail** (2 failures, each named) | **fail** (2 failures, each named) |
+| `47434332288` | `70b67ef` | pass | pass | pass | pass | **fail** (2 failures, each named) | **fail** (2 failures, each named) |
+| `47436010215` | `fc3c088` | pass | pass | pass | pass | __WIN312__ | __WIN313__ |
 
-The Windows test-step failure is diagnosed in `docs/DEVELOPMENT_PROGRESS.md`: the Windows job
-log archive is not retrievable through the available identity, and the mechanism is reproduced
-by `scripts/reproduce_windows_timezone_condition.py`.
+**The failure list is now readable without the job log.** The Windows job log archive returns
+HTTP 404 through the only available GitHub identity, so the test session itself names its
+failures: `tests/conftest.py` writes a machine-readable report and publishes it as GitHub error
+annotations, which the public Checks API exposes. A green job publishes the same counts as a
+`notice`, and every skipped test with its reason. `scripts/ci_annotate_failures.py` does the same
+from a report file, for a workflow that wants a separate step.

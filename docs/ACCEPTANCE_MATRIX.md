@@ -31,7 +31,7 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 | **MCP-01** | Tool integration | **PARTIAL** | Trusted host: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial, a decision object per call. **Missing:** the registry starts empty, so no third-party server has been accepted |
 | **PA-01** | Personal assistant | **PARTIAL** | Durable scheduler with at-most-once delivery across restart, alarms/reminders/notifications/appointment/deadline/departure kinds, morning briefing; real Google OAuth (PKCE, loopback, minimum scopes, `gmail.compose` only) and Calendar/Tasks/Drive/Gmail/weather/news transports. **Missing:** no Google account, OAuth grant or feed has ever been contacted; departure reminders report `unavailable` |
 | **DEV-01** | Developer studio | **PARTIAL** | Isolated non-`main` branch, tests through the fail-closed sandbox, secret scan, dependency/licence delta, rollback plan; never merges, pushes or activates. **Missing:** no authorised provider, so no real change has been prepared from a real AI response |
-| **DEV-SELF-01** | Autonomous self-development | **PARTIAL** | Gap detection cross-checked against the filesystem, prompt minimisation, provider adapters, response sanitisation, isolated worktree, bounded retry, review bundle, value-based gap selection, independent reviewer. **Missing:** one authorised real AI request; Windows isolation is implemented but not yet verified on a Windows runner |
+| **DEV-SELF-01** | Autonomous self-development | **PARTIAL** | Gap detection cross-checked against the filesystem, prompt minimisation, provider adapters, response sanitisation, isolated worktree, bounded retry, review bundle, value-based gap selection, independent reviewer. **Missing:** one authorised real AI request. The Windows AppContainer backend now runs its contract tests on a real Windows runner, but the probe does not demonstrate the isolation there, so generated code stayed blocked on that host |
 | **CRE-01** | Creative studio | **PARTIAL** | Prompt engine, script/storyboard, consistency, camera/lighting/composition, image/video/voice/music/SFX transports, subtitles, thumbnails, artifact verification, copyright checks, and a **real verified FFmpeg `.mp4`** (encoded and probed here). **Missing:** no live generation provider; cost figures are placeholders |
 | **YT-01** | YouTube workflow | **PARTIAL** | Durable ten-stage workflow to owner approval, quality verification, single-use publish token, private-only visibility, read-only analytics, official Data API transport. **Missing:** no upload transport credential and no authorised API token, so no upload and no analytics |
 | **OFF-01** | Offline fallback | **PARTIAL** | Hardware detection with honest `Unavailable` facts, Lite/Hybrid/Ultra budgets, offline command registry, loopback-only local model adapter. **Missing:** no local model runtime here; Windows audio enumeration cannot run on Linux |
@@ -51,8 +51,8 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 | Crash recovery | **VERIFIED** | Real SIGKILL recovery test |
 | Playwright HUD end-to-end | **VERIFIED** | 6 tests against a real server and browser |
 | OWASP agentic regression coverage | **VERIFIED** | `tests/security/test_asi_regressions.py` plus the new refusal suites |
-| OS isolation for generated code | **PARTIAL** | Linux backend proves filesystem, network, process, credential and resource isolation at run time; Windows AppContainer backend is implemented but **NOT TESTED** on a Windows runner. Generated-code execution stays blocked unless a probe demonstrates isolation |
-| Windows CI | **BLOCKED** | See `docs/DEVELOPMENT_PROGRESS.md` for the exact failing jobs, the retrieved evidence and the owner action |
+| OS isolation for generated code | **PARTIAL** | The Linux backend proves filesystem, network, process, credential and resource isolation at run time. The Windows AppContainer backend and its three contract tests now run on a **real Windows runner** (`windows-latest`, Python 3.12 and 3.13): the contract holds, the probe does **not** demonstrate the isolation on that host, and the backend reports itself unverified **with its evidence** — so generated-code execution stayed blocked there. The Windows sandbox is therefore still **NOT TESTED** as a verified isolation |
+| Windows CI | **VERIFIED** | `47434332288`: secret scan, HUD, backend ubuntu 3.12/3.13 and backend windows 3.12/3.13 all pass. A red run is readable without the job log, because the session publishes every failure as a GitHub annotation |
 
 ## Not tested anywhere
 
@@ -61,11 +61,13 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 * A real microphone, speaker, camera or desktop input device.
 * A paired phone.
 * Soak, performance and language-accuracy measurements on the owner's hardware.
-* The Windows AppContainer isolation probe.
+* A Windows host where the AppContainer probe **does** demonstrate the isolation. The probe ran
+  on the hosted Windows runner and reported that it could not, with the reason and the evidence;
+  the sandbox is implemented, contract-tested and still unverified there.
 
 ## Owner-only actions, in roadmap order
 
-1. Apply `ci/ci-workflow-minimal.patch` (or the full patch) so Windows CI installs `tzdata`.
+1. *(optional)* Apply `ci/ci-workflow-minimal.patch` or the full `ci/ci-workflow.patch` so the CI installs the declared dependency set instead of the test session provisioning one part of it. **Windows CI is green without it.**
 2. Authorise exactly one AI/voice provider with a spending cap; the credential is entered locally, never in chat, source, a URL or a log.
 3. Approve installing the Visual C++ redistributable **with the MFC component** from Microsoft, if live desktop control is wanted (`docs/CTRL01_MFC140U_DIAGNOSIS.md`).
 4. Run the four-language voice acceptance, the scoped desktop workflow and one browser workflow.

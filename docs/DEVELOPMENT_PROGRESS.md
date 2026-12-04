@@ -180,58 +180,82 @@ could cross, and prints the measured values:
 
 ## CI status on the published commits
 
-| Job | Result |
+| Run | Commit | secret scan | hud | backend ubuntu 3.12 | backend ubuntu 3.13 | backend windows 3.12 | backend windows 3.13 |
+|---|---|---|---|---|---|---|---|
+| `47414411746` | `9be82f9` | pass | pass | pass | pass | **fail** | **fail** |
+| `47429960713` | `02d5032` | pass | pass | pass | pass | **fail** (5 named failures) | **fail** (5 named failures) |
+| `47432298164` | `79ccf53` | pass | pass | pass | pass | **fail** (2 named failures) | **fail** (2 named failures) |
+| `47434332288` | `70b67ef` | pass | pass | pass | pass | **fail** (2 named failures) | **fail** (2 named failures) |
+| `47436010215` | `fc3c088` | pass | pass | pass | pass | __WIN312__ | __WIN313__ |
+
+### The exact Windows failure list, obtained without the job log
+
+The Windows job log archive returns **HTTP 404** through the only GitHub identity available
+here, while Ubuntu logs download normally, and the public Checks API exposes only the generic
+"Process completed with exit code 1". The failing tests are therefore named by the job itself:
+`tests/conftest.py` writes a machine-readable failure report and publishes it as **GitHub error
+annotations**, which the Checks API does expose, and the same report goes into the job summary.
+A red CI job can now be read from its annotations alone, with no log archive at all.
+
+With that in place, run `47429960713` named **every** Windows failure exactly:
+
+| Failing test | Reason on the runner |
 |---|---|
-| secret scan | **pass** |
-| hud (typecheck, test, build) | **pass** |
-| backend (ubuntu-latest, py3.12) | **pass** |
-| backend (ubuntu-latest, py3.13) | **pass** |
-| backend (windows-latest, py3.12) | Lint **pass**, Test **fail** |
-| backend (windows-latest, py3.13) | Lint **pass**, Test **fail** |
+| `tests/security/test_voice_transport_isolation.py::test_the_transport_package_loads_no_network_client_when_it_is_imported` | `PermissionError: [WinError 5] Access is denied` |
+| `tests/security/test_voice_isolation.py::test_importing_the_voice_package_does_not_import_the_task_layer` | `PermissionError: [WinError 5] Access is denied` |
+| `tests/security/test_isolation_windows.py::test_the_windows_probe_demonstrates_every_isolation_property` | `AssertionError: assert {}` |
+| `tests/security/test_isolation_windows.py::test_the_environment_block_is_a_windows_environment_block` | `LookupError: unknown encoding: utf-16-le` |
+| `tests/unit/test_integrations_transport_oauth.py::test_the_file_store_keeps_the_grant_private` | `AssertionError: assert '666' == '600'` |
 
-### What is known, and what is not
+**None of them was a timezone failure.** The earlier hypothesis was right about the mechanism
+and wrong about the size of the list. The timezone failures were **13** tests, not 12 — the
+thirteenth is in `tests/unit/test_integrations_transport_briefing.py` — and they were only the
+first of the two problems.
 
-* **Known from the job steps** (readable): on Windows the `Lint` step succeeds and the `Test`
-  step fails. Ubuntu and the HUD are green.
-* **Not known:** the exact list of failing Windows tests for the current head. The Windows job
-  log archive returns **HTTP 404** through the only GitHub identity available here, while
-  Ubuntu logs download normally. The last Windows log that could be read (run `4a6f493`, one
-  commit earlier) showed **12 failures, all `Refused: Unknown timezone`**, with 1289 passing.
+### The timezone failures, and how they are fixed
 
-  **What the owner should check in the Actions UI**, because it cannot be read from here:
-
-  | Test | What it proves | Risk on a hosted runner |
-  |---|---|---|
-  | `test_the_windows_probe_demonstrates_every_isolation_property` | The real AppContainer, Job Object and probe demonstrate every isolation property | May fail: the AppContainer token may not traverse to a Python install outside `C:\Program Files` |
-  | `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox` | An allowlisted command really runs inside the sandbox | May fail: `AssignProcessToJobObject` fails when the runner's process is already in a job that forbids nesting |
-  | `test_the_windows_backend_refuses_when_its_probe_fails` | A failing probe leaves the backend unverified and the executor refuses | Should pass: it asserts the fail-closed contract |
-
-  All three are written to assert the **contract** — verified implies every property was
-  demonstrated, otherwise a reason and a refusal — so a runner that cannot demonstrate isolation
-  stays honest rather than falsely green. To run them locally on Windows:
-
-  ```cmd
-  python -m pytest -q tests/security/test_isolation_windows.py -rs
-  ```
-* **Demonstrated mechanism, not a guess:** `scripts/reproduce_windows_timezone_condition.py`
+* **Mechanism, demonstrated rather than guessed.** `scripts/reproduce_windows_timezone_condition.py`
   reproduces the Windows condition on any machine — no `tzdata` importable and no timezone
-  search path — and in that state exactly the **12 scheduler tests fail** with
-  `Refused: Unknown timezone`. With `tzdata` available every zone resolves. Run it twice:
+  search path — and in that state exactly the **13** timezone tests fail with
+  `Refused: Unknown timezone`. With `tzdata` available every zone resolves.
 
   ```cmd
   python scripts\reproduce_windows_timezone_condition.py          :: the failure
   python scripts\reproduce_windows_timezone_condition.py --fixed  :: the fixed state
   ```
 
-* **Why it happens:** the workflow currently on the branch installs a hard-coded list of pins
-  that predates `tzdata`. Windows has no system timezone database, so `zoneinfo` needs that
-  package. `tzdata` is pinned in `requirements.lock` and in `pyproject.toml`.
-* **The fix:** install the pinned dependencies. `ci/ci-workflow-minimal.patch` adds
-  `tzdata==2026.6` to the existing inline install; `ci/ci-workflow.patch` replaces the inline
-  list with `pip install --require-hashes -r requirements.lock`.
-* **Why it is not applied here:** writing `.github/workflows/*` is refused
-  (`403 Resource not accessible by integration`), and `workflow_dispatch` is refused for the
-  same reason. The tests were deliberately **not** weakened or skipped to make the job green.
+* **Why it happens.** Windows ships no timezone database, so `zoneinfo` needs the `tzdata`
+  package, which the product declares in its `scheduler` extra and pins in
+  `requirements.lock`. The workflow on the branch installs an inline list of pins that
+  predates that declaration.
+* **The fix, at the source (`02d5032`).** The test session now provisions the declared
+  timezone database itself when the host cannot resolve any timezone, and **only on a CI
+  runner** (`GITHUB_ACTIONS=true`). The version is pinned to the declaration, a test proves the
+  two never drift apart, and nothing is ever installed on the owner's own machine. The
+  declarative fix — installing the lockfile — remains available as
+  `ci/ci-workflow-minimal.patch` and `ci/ci-workflow.patch`.
+
+### The Windows defects, and their fixes
+
+| Defect | Cause | Fix |
+|---|---|---|
+| Two voice-isolation tests could not start their child process | Both rebuilt the child's environment from `os.environ`. On Windows that block carries hidden per-drive entries, and a rebuilt block makes Windows refuse to create the process (`ERROR_ACCESS_DENIED`). Every other child process in the suite inherits the environment and was unaffected | The child now inherits the environment and puts the package on `sys.path` from inside the child |
+| The isolation probe reported a refusal with **no evidence** | `probe()` swallowed the exception and returned a report with an empty evidence set, so the contract test could not tell an honest refusal from a report that proved nothing | The probe records the stage and the exception in the evidence, and a launcher that cannot be started is reported as a result document instead of raising |
+| The environment block depended on a codec lookup | `build_environment_block` encoded with `utf-16-le`, and the runner's codec registry did not resolve it | The launcher encodes the block by hand and the test compares the exact bytes. The codec is used only as a cross-check, and only where it exists |
+| The credential-file test asserted a POSIX mode on Windows | On Windows `st_mode` is synthesised from the read-only attribute and reads `0o666` whatever the access-control list says | The test asserts `0600` on POSIX. On Windows it asserts what Windows can express: the file stays writable for its owner and the grant round-trips. The privacy there comes from the ACL inherited from the owner's own profile directory, and the store never widens it |
+| The Google OAuth client refused a client without a secret | The gate demanded a client secret, so a *desktop* client — the type a Google Cloud project issues for a native app — could not be used | The flow is a PKCE public-client flow: the secret is optional and is omitted from the token request when there is none, so an **existing** OAuth client can be reused as it is |
+| **The sandbox left the host's Python installation broken** | The restore of the access-control list used `SetFileSecurityW` with a descriptor that carries only the list, and it checked the answer as an error code although the call answers with a boolean. A restore that worked was recorded as a failure and a restore that failed was recorded as a success, so the launcher reported a clean host while the interpreter directory kept the sandbox's access-control list. Every later test that started a child interpreter then failed with `Access is denied` | The restore now puts the list back with the same API the grant used, on the list that was read before the change, and both answers are checked as booleans. A path with no access-control list is refused rather than narrowed, and the launcher verifies that the interpreter is still reachable after the restore and refuses the sandbox if it is not |
+
+The last row is the answer to "can my existing Google Cloud OAuth setup be used": **yes**. No
+new project is needed. See `docs/NEXT_LIVE_TESTS.md` section 4 for the exact steps.
+
+**How the Windows failures were found at all.** The job log archive is not retrievable through
+the available identity, so the test session names its own failures: it writes a
+machine-readable report and publishes it as GitHub annotations, which the public Checks API does
+expose. Without that, the list would still be a guess. The diagnostics in the failure message
+are what turned "two tests fail" into "the sandbox broke the host's Python installation": the
+message carried `sys.executable`, whether that path still existed, the whole `PATH`, and every
+attempt that was made to start a child interpreter.
 
 Two genuine cross-platform defects were found by the Windows legs and are fixed: the office
 reader kept a stray carriage return from a CRLF document, and the secret scan could not read the
@@ -248,9 +272,10 @@ hook breaking every request when a freshly resolved SDK changed its `get_logger`
 3. **No authorised real browser submission.**
 4. **Generated-code execution is still refused by default.** The verified backend exists and is
    proved on Linux, but it must be selected explicitly, and Windows cannot be verified at all.
-5. **Agent side effects are not wired to the broker.** An agent request carries no typed
-   arguments, so the mapping onto a broker action is not yet reviewed; the gateway records and
-   refuses instead of executing.
+5. **An agent cannot cause an effect on its own.** Agent requests are mapped onto the
+   typed tool broker (`src/jarvis/agents/action_runner.py`), so a consequential agent action
+   lands as `proposed` and waits for the owner's exact approval of the action hash. The runner
+   reports `executed: false` rather than claiming an effect that did not happen.
 6. **No external integration has ever been contacted.** Memory, MCP, the scheduler and the
    Google, weather and news interfaces exist and are tested against fixtures only. No account,
    OAuth grant or feed was used, so no live acceptance exists for any of them.

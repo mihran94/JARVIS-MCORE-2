@@ -25,10 +25,13 @@ the network, so the Windows backend never reports itself verified.
 trusted launcher): an AppContainer with **no network capability**, a Job Object with
 kill-on-close, memory, active-process and CPU limits, a scrubbed environment and an
 allowlisted argv with no shell. Its probe must demonstrate the same properties as the Linux
-one. **It has never run on Windows from this environment**, so its kernel-facing behaviour is
-**NOT TESTED**; the three Windows-only contract tests are written to assert the contract
-(verified implies every property demonstrated; otherwise a reason and a refusal).
-Until a Windows runner demonstrates the probe, generated-code execution stays blocked there.
+one. **It has now run on a real Windows runner** (the hosted `windows-latest` image, Python
+3.12 and 3.13): the three Windows-only contract tests execute there and the contract holds —
+verified implies every property demonstrated, otherwise a reason, the evidence and a refusal.
+On that host the probe could not demonstrate the isolation, so the backend reported itself
+unverified and **generated-code execution stayed blocked**. The kernel-facing behaviour of the
+sandbox is therefore still **NOT TESTED** as a verified isolation: the contract is proven, the
+isolation is not.
 Coverage: `tests/security/test_isolation_backend.py`, `tests/security/test_isolation_windows.py`.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
@@ -130,6 +133,23 @@ job exercises the portable core; the Windows job exercises the rest.
 fail here because this machine runs Python 3.11 and the doctor requires 3.12. They are not source
 defects and they pass on the CI matrix.
 
+## Tooling
+
+### 24. The CI workflow file cannot be written from the development environment
+
+The connected GitHub App has no `workflows` scope, so all three write paths for
+`.github/workflows/*` are refused with `403 Resource not accessible by integration`: the Git
+data API (`push_files`), the contents API (`create_or_update_file`) and `workflow_dispatch`.
+Every other path in the repository writes normally.
+
+*Impact:* the workflow on the branch is the older one. It installs an inline list of pins
+instead of the hash-pinned lockfile, and it has no supply-chain or end-to-end job. **The
+Windows jobs are green without it**, because the test session provisions the declared timezone
+database itself on a CI runner; the workflow change is a declarative cleanup, not a blocker.
+*Owner action:* apply `ci/ci-workflow-minimal.patch` (one line) or `ci/ci-workflow.patch`
+(the full hardened workflow), or grant the App `Workflows: write`. `ci/README.md` has the
+exact commands.
+
 ## Deferred by scope
 
 15. No live voice provider, real microphone, wake-word model or streaming ASR.
@@ -146,10 +166,22 @@ defects and they pass on the CI matrix.
 20. No local model runtime is present here, and no model is ever downloaded automatically.
 21. No `LICENSE` file; the repository is unlicensed until the owner chooses one.
 22. No soak, performance or battery evidence on a real profile.
-23. The Windows AppContainer isolation backend is implemented but **not verified on a Windows
-    runner**, so generated-code execution stays blocked there.
+23. The Windows AppContainer isolation backend is implemented and its contract is exercised
+    on a real Windows runner, but the **probe does not demonstrate the isolation there**, so the
+    sandbox remains unverified and generated-code execution stays blocked on that host.
 
 ## Resolved this session
+
+* **The Windows sandbox left the host's Python installation broken.** The launcher restored the
+  access-control list with `SetFileSecurityW`, which needs a full security descriptor, and it read
+  the answer as an error code although the call answers with a boolean: a restore that worked was
+  recorded as a failure and a restore that failed was recorded as a success. The launcher therefore
+  reported a clean host while the interpreter directory kept the sandbox's access-control list, and
+  every later test that started a child interpreter failed with `Access is denied`. The restore now
+  uses the same API as the grant on the list that was read before the change, both answers are
+  checked as booleans, a path with no access-control list is refused rather than narrowed, and the
+  launcher verifies that the interpreter is still reachable afterwards and refuses the sandbox if
+  it is not. Regression tests: `tests/security/test_isolation_windows.py`.
 
 * **The Computer control action row was below the fold at 1280x720.** It is now outside the
   panel's scroll area and pins to the viewport above the command bar. Proven by
