@@ -231,7 +231,7 @@ def test_a_dpi_mismatch_is_refused(app, session, target):
 
 def test_a_window_that_is_not_foreground_is_refused(app, session, target):
     adapter = app.control.adapter('simulator')
-    window = adapter.windows[0]
+    window = next(item for item in adapter.windows if item.target_id == target.target_id)
     window.foreground = False
     observation = adapter.observe(target)
     action = ControlAction(kind=ControlActionKind.CLICK, target=target, x=10, y=10)
@@ -445,3 +445,137 @@ def test_a_selfdev_run_with_an_unauthorised_provider_is_blocked(api_client):
     assert bundle['status'] == 'blocked'
     assert bundle['activated'] is False
     assert bundle['merged'] is False
+
+
+# ------------------------------------------------------- application id agreement
+def test_a_process_name_resolves_to_the_id_the_inventory_publishes():
+    """The HUD approves a canonical id; the adapter must publish the same one.
+
+    The inventory publishes short ids such as ``notepad``. A live window is identified
+    by its process name. If the two spellings differ, an owner-approved session never
+    matches the real window and every action is refused as out of scope.
+    """
+    from jarvis.control.inventory import canonical_app_id
+
+    assert canonical_app_id('notepad.exe') == 'notepad'
+    assert canonical_app_id('chrome.exe') == 'chrome'
+    assert canonical_app_id('msedge.exe') == 'edge'
+    assert canonical_app_id('Code.exe') == 'vscode'
+    assert canonical_app_id('Antigravity.exe') == 'antigravity'
+
+
+def test_an_unknown_application_resolves_to_a_stable_id():
+    from jarvis.control.inventory import canonical_app_id
+
+    assert canonical_app_id('someunknownapp.exe') == canonical_app_id('someunknownapp.exe')
+    assert canonical_app_id('someunknownapp.exe')
+
+
+def test_a_similar_application_does_not_inherit_another_identity():
+    """A substring match would publish these under another application's id.
+
+    "Notepad++" must not become ``notepad`` and "Code::Blocks" must not become
+    ``vscode``: the owner approves one identity, and a different program must not
+    answer to it.
+    """
+    from jarvis.control.inventory import _inventory_app_id, canonical_app_id
+
+    assert _inventory_app_id('Notepad++', 'notepad++.exe') != 'notepad'
+    assert canonical_app_id('notepad++.exe') != 'notepad'
+    assert _inventory_app_id('Code::Blocks', 'codeblocks.exe') != 'vscode'
+    assert canonical_app_id('codeblocks.exe') != 'vscode'
+
+
+def test_a_credential_application_is_blocked():
+    """A password manager is a credential surface, never an ordinary application."""
+    from jarvis.control.inventory import classify
+
+    status, note = classify('passwordmanager', 'Password Manager', 'passwordmgr.exe')
+    assert status == 'blocked'
+    assert 'credential' in note
+
+    status, _note = classify('1password', '1Password', '1password.exe')
+    assert status == 'blocked'
+
+
+def test_an_operating_system_process_is_blocked():
+    """The blocked-process list is matched on the executable stem, not the raw name."""
+    from jarvis.control.inventory import BLOCKED_PROCESS_NAMES, classify
+
+    status, _note = classify('lsassexe', 'Windows', 'lsass.exe')
+    assert status == 'blocked'
+    status, _note = classify('credentialui', 'Security', 'credentialui.exe')
+    assert status == 'blocked'
+    # Every entry in the blocklist must be a bare stem, or it could never match.
+    assert all(not name.endswith('.exe') for name in BLOCKED_PROCESS_NAMES)
+    for name in BLOCKED_PROCESS_NAMES:
+        status, _note = classify(name, 'Windows', f'{name}.exe')
+        assert status == 'blocked', name
+
+
+def test_a_session_scoped_by_the_inventory_id_accepts_the_adapter_target(app):
+    """The end-to-end check the id agreement exists for.
+
+    The session is scoped with the id the inventory publishes, the target carries the
+    id the adapter resolves, and the scope check must grant it.
+    """
+    from jarvis.control.inventory import canonical_app_id
+
+    app_id = canonical_app_id('notepad.exe')
+    session = app.control.sessions.start(
+        allowed_apps=(app_id,),
+        allowed_categories=('text',),
+        ttl_seconds=60,
+    )
+    assert session.allowed_apps == ('notepad',)
+
+    window = app.control.adapter('simulator').add_window(app_id=app_id, title='Untitled - Notepad')
+    target = ControlTarget(
+        target_id=window.target_id,
+        app_id=app_id,
+        kind='window',
+        pid=window.pid,
+        hwnd=window.hwnd,
+        geometry=window.geometry,
+        dpi_scale=1.0,
+        foreground=True,
+    )
+    adapter = app.control.adapter('simulator')
+    observation = adapter.observe(target)
+    action = ControlAction(kind=ControlActionKind.TYPE_TEXT, target=target, text='hello')
+
+    decision = app.control.sessions.check_action(action, observation=observation)
+    assert decision.granted is True, decision.reason
+
+    outcome = app.control.execute(action, observation=observation)
+    assert outcome.ok is True, outcome.detail
+
+
+def test_an_application_outside_the_approved_scope_is_still_refused(app):
+    """A different application must not slip in once the ids agree."""
+    from jarvis.control.inventory import canonical_app_id
+
+    session = app.control.sessions.start(
+        allowed_apps=(canonical_app_id('notepad.exe'),),
+        allowed_categories=('text',),
+        ttl_seconds=60,
+    )
+    assert session.allowed_apps == ('notepad',)
+
+    other = app.control.adapter('simulator').add_window(app_id='word', title='Document1 - Word')
+    target = ControlTarget(
+        target_id=other.target_id,
+        app_id='word',
+        kind='window',
+        pid=other.pid,
+        hwnd=other.hwnd,
+        geometry=other.geometry,
+        dpi_scale=1.0,
+        foreground=True,
+    )
+    observation = app.control.adapter('simulator').observe(target)
+    action = ControlAction(kind=ControlActionKind.TYPE_TEXT, target=target, text='hello')
+
+    decision = app.control.sessions.check_action(action, observation=observation)
+    assert decision.granted is False
+    assert decision.reason == 'app_not_in_session_scope'

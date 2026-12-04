@@ -274,7 +274,10 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
         return {
             'apps': [item.model_dump(mode='json') for item in build_inventory()],
-            'note': 'capability_status is supported / limited / blocked / not_tested',
+            'note': (
+                'capability_status is supported (adapter exercised here) / limited '
+                '(adapter restricted) / blocked (never driven) / not_tested (never exercised)'
+            ),
         }
 
     @api.get('/api/control/targets')

@@ -732,8 +732,22 @@ h3 {
   min-height: 0;
 }
 
+/* The page's command bar is sticky, so it floats over the bottom of the viewport.
+   The control panel's own actions must never be hidden behind it, so the action row
+   sticks to the bottom of the panel and the panel keeps room for the page footer. */
 .panel.block {
   max-height: 420px;
+  padding-bottom: 3.25rem;
+}
+
+.panel-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding: 0.45rem 0 0.2rem;
+  margin-top: 0.5rem;
 }
 
 .chip-row {

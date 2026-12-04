@@ -2,9 +2,9 @@
 
 Coverage is a goal, not a guarantee. Every application is classified:
 
-``supported``   a reviewed adapter exists and was exercised
-``limited``    usable but with a named restriction
-``blocked``    must not be driven (secure desktop, elevated, credential surfaces)
+``supported``   a reviewed adapter exists and was exercised against it on this machine
+``limited``     the adapter is deliberately restricted, whatever the exercise state
+``blocked``     must not be driven (secure desktop, elevated, credential surfaces)
 ``not_tested``  present but never exercised, therefore never claimed as working
 """
 
@@ -24,6 +24,9 @@ CAPABILITY_BLOCKED = 'blocked'
 CAPABILITY_NOT_TESTED = 'not_tested'
 
 #: Process names that must never be driven by the control engine.
+#:
+#: These are executable stems, without the ``.exe`` suffix, because that is how a live
+#: process is compared. A name written with its suffix would never match.
 BLOCKED_PROCESS_NAMES: frozenset[str] = frozenset(
     {
         'lsass',
@@ -34,7 +37,7 @@ BLOCKED_PROCESS_NAMES: frozenset[str] = frozenset(
         'logonui',
         'securityhealthsystray',
         'securityhealthhost',
-        'winsp.exe',
+        'winsp',
         'spoolsv',
         'services',
         'smss',
@@ -46,21 +49,92 @@ CREDENTIAL_WINDOW_PATTERN = re.compile(
     r'(?i)(credential|password|sign[- ]?in|logon|unlock|pin entry|security|certificate)'
 )
 
-#: Known applications: canonical id, display names, capability status, note.
-_KNOWN: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
-    ('chrome', ('chrome', 'google chrome'), CAPABILITY_SUPPORTED, 'DOM adapter via Playwright; own profile only'),
-    ('edge', ('msedge', 'microsoft edge'), CAPABILITY_SUPPORTED, 'DOM adapter via Playwright; own profile only'),
-    ('firefox', ('firefox', 'mozilla firefox'), CAPABILITY_SUPPORTED, 'DOM adapter via Playwright; own profile only'),
-    ('vscode', ('code', 'visual studio code'), CAPABILITY_SUPPORTED, 'UIA and command-palette adapter'),
-    ('antigravity', ('antigravity', 'google antigravity'), CAPABILITY_LIMITED, 'not installed or not exercised here'),
-    ('notepad', ('notepad',), CAPABILITY_SUPPORTED, 'UIA text control; safe test application'),
-    ('explorer', ('explorer',), CAPABILITY_LIMITED, 'shell browsing only; elevated windows are blocked'),
-    ('word', ('winword',), CAPABILITY_LIMITED, 'UI Automation only; document content is not read'),
-    ('excel', ('excel',), CAPABILITY_LIMITED, 'UI Automation only; document content is not read'),
-    ('powerpoint', ('powerpnt',), CAPABILITY_LIMITED, 'UI Automation only; document content is not read'),
-    ('chatgpt', ('chatgpt',), CAPABILITY_LIMITED, 'prefer the official API over driving the site'),
-    ('gemini', ('gemini',), CAPABILITY_LIMITED, 'prefer the official API over driving the site'),
-    ('minimax', ('minimax',), CAPABILITY_LIMITED, 'prefer the official API or CLI over driving the site'),
+#: Applications for which a reviewed adapter exists.
+#:
+#: The adapter being implemented is not the same as the adapter being exercised. The
+#: blueprint is explicit that an untested application is never reported as working, so
+#: this table records the *adapter*, and the status is decided separately by whether the
+#: adapter was actually exercised against that application on this machine.
+#:
+#: Format: canonical id, executable names (without the .exe suffix), adapter note.
+#:
+#: Matching is on the whole executable name, never on a substring of a display name.
+#: A substring match would publish "Code::Blocks" as ``vscode`` and "Notepad++" as
+#: ``notepad``, which would both advertise an application under another application's
+#: identity and silently drop the real one from the inventory.
+_KNOWN: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ('chrome', ('chrome',), 'DOM adapter via Playwright; own profile only'),
+    ('edge', ('msedge',), 'DOM adapter via Playwright; own profile only'),
+    ('firefox', ('firefox',), 'DOM adapter via Playwright; own profile only'),
+    ('vscode', ('code',), 'UIA and command-palette adapter'),
+    ('antigravity', ('antigravity',), 'UIA adapter'),
+    ('notepad', ('notepad',), 'UIA text control; safe test application'),
+    ('explorer', ('explorer',), 'shell browsing only; elevated windows are blocked'),
+    ('word', ('winword',), 'UI Automation only; document content is not read'),
+    ('excel', ('excel',), 'UI Automation only; document content is not read'),
+    ('powerpoint', ('powerpnt',), 'UI Automation only; document content is not read'),
+    ('chatgpt', ('chatgpt',), 'prefer the official API over driving the site'),
+    ('gemini', ('gemini',), 'prefer the official API over driving the site'),
+    ('minimax', ('minimax',), 'prefer the official API or CLI over driving the site'),
+)
+
+#: Display names that identify a known application when no executable name is
+#: available. Matched whole, case-insensitively, never as a fragment.
+_KNOWN_DISPLAY_NAMES: dict[str, str] = {
+    'google chrome': 'chrome',
+    'microsoft edge': 'edge',
+    'mozilla firefox': 'firefox',
+    'visual studio code': 'vscode',
+    'google antigravity': 'antigravity',
+    'file explorer': 'explorer',
+    'windows explorer': 'explorer',
+    'microsoft word': 'word',
+    'microsoft excel': 'excel',
+    'microsoft powerpoint': 'powerpoint',
+}
+
+#: Applications whose adapter was exercised against the real application on this machine.
+#:
+#: Empty by design. A reviewed adapter existing is not evidence that it works; only an
+#: actual round trip against the live application is. An application is added here only
+#: after an owner-observed run against it, and it is never widened by name matching.
+EXERCISED_APPS: frozenset[str] = frozenset()
+
+#: Applications that cannot be driven even with an approved session, because the
+#: adapter is deliberately restricted. This is a property of the adapter, not of whether
+#: it was exercised.
+_ALWAYS_LIMITED: frozenset[str] = frozenset(
+    {
+        'explorer',
+        'word',
+        'excel',
+        'powerpoint',
+        'chatgpt',
+        'gemini',
+        'minimax',
+    }
+)
+
+
+#: Known applications for which a reviewed adapter exists.
+#:
+#: These are the only applications a control session can meaningfully be scoped to:
+#: a scope grant that names an application with no adapter would authorise nothing.
+#: The AI websites are deliberately absent: for those the official API or CLI is the
+#: supported path, not driving the site.
+_ADAPTER_APPS: frozenset[str] = frozenset(
+    {
+        'chrome',
+        'edge',
+        'firefox',
+        'vscode',
+        'antigravity',
+        'notepad',
+        'explorer',
+        'word',
+        'excel',
+        'powerpoint',
+    }
 )
 
 
@@ -74,6 +148,9 @@ class AppInfo(BaseModel):
     version: str | None = None
     installed: bool = False
     capability_status: str = CAPABILITY_NOT_TESTED
+    #: True when a reviewed adapter exists for this application, so a control session
+    #: scoped to it can actually drive something.
+    adapter_available: bool = False
     note: str = ''
     source: str = 'unknown'
 
@@ -91,19 +168,150 @@ def slugify(name: str) -> str:
     return re.sub(r'[^a-z0-9]+', '', name.lower())[:48]
 
 
+def display_slug(name: str) -> str:
+    """A slug for an application's display name that keeps distinguishing marks.
+
+    ``slugify`` would turn "Notepad++" into "notepad", which is the id of a different
+    application. The ``+`` is therefore preserved, so "Notepad++" keeps its own id.
+    """
+    return re.sub(r'[^a-z0-9+]+', '', name.lower())[:48]
+
+
+def _process_stem(process_name: str | None) -> str:
+    """The executable name without its directory or ``.exe`` suffix, lowercased."""
+    process = (process_name or '').strip().lower()
+    stem = os.path.basename(process)
+    if stem.endswith('.exe'):
+        stem = stem[:-4]
+    return stem
+
+
+def _known_by_executable(process_name: str | None) -> tuple[str | None, str]:
+    """Resolve a known application from its whole executable name."""
+    stem = _process_stem(process_name)
+    if not stem:
+        return None, ''
+    for known_id, executables, note in _KNOWN:
+        if stem in executables:
+            return known_id, note
+    return None, ''
+
+
+def _known_by_display_name(display_name: str | None) -> tuple[str | None, str]:
+    """Resolve a known application from its whole display name."""
+    name = (display_name or '').strip().lower()
+    if not name:
+        return None, ''
+    known_id = _KNOWN_DISPLAY_NAMES.get(name)
+    if known_id is None:
+        return None, ''
+    for candidate_id, _executables, note in _KNOWN:
+        if candidate_id == known_id:
+            return known_id, note
+    return None, ''
+
+
+def _inventory_app_id(display_name: str, process_name: str | None = None) -> str:
+    """The id an installed program publishes in the inventory.
+
+    A known application keeps its canonical id. Otherwise the display name is used,
+    because the registry's ``DisplayIcon`` usually points at a shared uninstaller such
+    as ``uninst.exe``: keying on that would collapse many different applications onto
+    one id.
+    """
+    known_id, _note = _known_by_executable(process_name)
+    if known_id is None:
+        known_id, _note = _known_by_display_name(display_name)
+    if known_id is not None:
+        return known_id
+    return display_slug(display_name)
+
+
+def canonical_app_id(process_name: str | None = None, window_title: str | None = None) -> str:
+    """Resolve a running window to the same application id the inventory publishes.
+
+    The inventory publishes short canonical ids such as ``notepad`` and ``chrome``, and
+    the owner approves an application by selecting one of those ids in the HUD. A live
+    window, however, is identified by its process name (``notepad.exe``). If the two
+    spellings differ, an owner-approved session would never match the real window and
+    every action would be refused as out of scope.
+
+    So the process name is resolved in three steps:
+
+    1. through the known-application table, onto its canonical id;
+    2. through the installed-program index, which maps a program's process name and
+       its display name onto the id that program publishes;
+    3. otherwise, onto a stable process-derived id.
+
+    Step 2 is what makes an application outside the known table selectable: the
+    inventory publishes that program's id, and the adapter finds the same program by
+    its process name.
+    """
+    known_id, _note = _known_by_executable(process_name)
+    if known_id is not None:
+        return known_id
+    stem = _process_stem(process_name)
+    if stem:
+        indexed = _installed_process_index().get(stem)
+        if indexed:
+            return indexed
+    if not stem and window_title:
+        return display_slug(window_title)
+    return display_slug(stem or (process_name or '') or window_title or '')
+
+
+#: Playwright engine names mapped onto the browser ids the inventory publishes, so a
+#: tab in the isolated Playwright context and the owner's own browser window are
+#: approved under one name.
+PLAYWRIGHT_ENGINE_IDS: dict[str, str] = {
+    'chromium': 'chrome',
+    'chrome': 'chrome',
+    'firefox': 'firefox',
+    'webkit': 'webkit',
+}
+
+
+def canonical_browser_id(engine: str) -> str:
+    """Resolve a Playwright engine to the application id the inventory publishes."""
+    return PLAYWRIGHT_ENGINE_IDS.get(engine.strip().lower(), slugify(engine))
+
+
 def classify(app_id: str, display_name: str, process_name: str | None, window_title: str | None = None) -> tuple[str, str]:
-    """Return ``(capability_status, note)`` for an application."""
-    haystack = ' '.join(part for part in (app_id, display_name, process_name) if part).lower()
-    if process_name and process_name.lower() in BLOCKED_PROCESS_NAMES:
+    """Return ``(capability_status, note)`` for an application.
+
+    The status is never inferred from the application merely being recognised:
+
+    * ``blocked``    - an operating-system or credential surface. Never driven. The
+      credential check covers the display name too, so a password manager is blocked
+      rather than published as an ordinary application.
+    * ``limited``    - the adapter is deliberately restricted, whatever the exercise
+      state: the restriction is a property of the adapter, not of the run.
+    * ``supported``  - a reviewed adapter exists *and* was exercised against this
+      application on this machine.
+    * ``not_tested`` - present but never exercised, therefore never claimed as
+      working. The note names the adapter that exists for it.
+    """
+    if process_name and _process_stem(process_name) in BLOCKED_PROCESS_NAMES:
         return CAPABILITY_BLOCKED, 'operating-system or credential surface; never driven'
     if window_title and CREDENTIAL_WINDOW_PATTERN.search(window_title):
         return CAPABILITY_BLOCKED, 'credential surface; typed input is refused'
-    for _known_id, names, status, note in _KNOWN:
-        if any(name.lower() in haystack for name in names):
-            return status, note
-    if not app_id:
-        return CAPABILITY_NOT_TESTED, 'unrecognised application; not exercised'
-    return CAPABILITY_NOT_TESTED, 'present but never exercised, therefore not claimed as working'
+    if display_name and CREDENTIAL_WINDOW_PATTERN.search(display_name):
+        return CAPABILITY_BLOCKED, 'credential surface; typed input is refused'
+
+    known_id, note = _known_by_executable(process_name)
+    if known_id is None:
+        known_id, note = _known_by_display_name(display_name)
+
+    if known_id is None:
+        if not app_id:
+            return CAPABILITY_NOT_TESTED, 'unrecognised application; not exercised'
+        return CAPABILITY_NOT_TESTED, 'present but never exercised, therefore not claimed as working'
+
+    if known_id in _ALWAYS_LIMITED:
+        return CAPABILITY_LIMITED, f'{note}; not exercised on this machine'
+    if known_id in EXERCISED_APPS:
+        return CAPABILITY_SUPPORTED, f'{note}; exercised on this machine'
+    return CAPABILITY_NOT_TESTED, f'{note}; not exercised on this machine'
 
 
 def _windows_installed_apps() -> list[AppInfo]:
@@ -146,8 +354,13 @@ def _windows_installed_apps() -> list[AppInfo]:
                         if not display:
                             continue
                         exe_path = value('DisplayIcon').split(',')[0] or None
-                        app_id = slugify(exe_path or display)
-                        status, note = classify(app_id, display, os.path.basename(exe_path) if exe_path else None)
+                        process = os.path.basename(exe_path) if exe_path else None
+                        # The id is derived from the program's own name, not from the
+                        # shared uninstaller the registry usually points at, so it stays
+                        # unique per application and matches the id the live adapter
+                        # resolves from the same program's process name.
+                        app_id = _inventory_app_id(display, process)
+                        status, note = classify(app_id, display, process)
                         found.setdefault(
                             app_id,
                             AppInfo(
@@ -158,6 +371,7 @@ def _windows_installed_apps() -> list[AppInfo]:
                                 version=value('DisplayVersion') or None,
                                 installed=True,
                                 capability_status=status,
+                                adapter_available=app_id in _ADAPTER_APPS,
                                 note=note,
                                 source='registry',
                             ),
@@ -204,6 +418,7 @@ def _well_known_apps() -> list[AppInfo]:
                 exe_path=exe,
                 installed=exe is not None,
                 capability_status=status if exe else CAPABILITY_NOT_TESTED,
+                adapter_available=app_id in _ADAPTER_APPS,
                 note=note if exe else 'not installed on this machine',
                 source='filesystem',
             )
@@ -220,6 +435,65 @@ def build_inventory(*, include_registry: bool = True) -> list[AppInfo]:
         for app in _windows_installed_apps():
             apps.setdefault(app.app_id, app)
     return sorted(apps.values(), key=lambda item: (not item.installed, item.name.lower()))
+
+
+#: Cache of process stem -> inventory application id, so a running window resolves to
+#: the same id the inventory publishes without re-reading the registry for every window.
+_INSTALLED_INDEX: dict[str, str] | None = None
+
+
+#: Executable names that are shared by many installers and therefore identify no
+#: particular application. They are never used as an alias.
+_GENERIC_EXE_STEMS: frozenset[str] = frozenset(
+    {
+        'uninst',
+        'uninstall',
+        'uninstaller',
+        'setup',
+        'installer',
+        'install',
+        'update',
+        'updater',
+        'remove',
+        'cleanup',
+    }
+)
+
+
+def _installed_process_index() -> dict[str, str]:
+    """Map a process name stem onto the application id the inventory publishes.
+
+    Two aliases are registered for each installed program: the stem of the executable
+    it was registered with, and the slug of its display name. The second alias is what
+    lets a running window whose process name differs from the registered executable
+    still resolve to the id the HUD published for that program.
+
+    Generic installer stems are skipped: many programs register ``uninst.exe``, so such
+    a stem identifies no particular application and must not shadow a real one.
+
+    Built from the raw registry scan and the well-known table, never through
+    ``build_inventory`` itself, so resolving an id cannot recurse back into the scan.
+    """
+    global _INSTALLED_INDEX
+    if _INSTALLED_INDEX is None:
+        # The empty mapping is installed first as a re-entrancy guard.
+        _INSTALLED_INDEX = {}
+        index: dict[str, str] = {}
+        entries: list[AppInfo] = list(_well_known_apps())
+        if os.name == 'nt':
+            entries.extend(_windows_installed_apps())
+        for app in entries:
+            aliases = {display_slug(app.name)}
+            exe = app.exe_path
+            if exe:
+                stem = _process_stem(exe)
+                if stem and stem not in _GENERIC_EXE_STEMS:
+                    aliases.add(stem)
+            for alias in aliases:
+                if alias and alias not in index:
+                    index[alias] = app.app_id
+        _INSTALLED_INDEX = index
+    return _INSTALLED_INDEX
 
 
 def adapter_capabilities() -> dict[str, Any]:

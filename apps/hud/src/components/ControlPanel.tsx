@@ -96,8 +96,11 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
     setter(list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
   };
 
-  const installedApps = apps.filter((app) => app.installed);
-  const otherApps = apps.filter((app) => !app.installed);
+  // Only applications with a reviewed adapter can be scoped: a session that named an
+  // application with no adapter would authorise nothing. The rest of the inventory stays
+  // available through /api/control/apps, but it is not an approval choice.
+  const driveableApps = apps.filter((app) => app.installed && app.adapter_available);
+  const adapterlessCount = apps.filter((app) => app.installed && !app.adapter_available).length;
 
   return (
     <section className="panel block" aria-label="Computer control">
@@ -150,7 +153,7 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
 
       <h3>Approved applications</h3>
       <div className="chip-row">
-        {installedApps.map((app) => (
+        {driveableApps.map((app) => (
           <button
             key={app.app_id}
             type="button"
@@ -161,8 +164,17 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
             {app.name} <span className="muted">{app.capability_status}</span>
           </button>
         ))}
-        {otherApps.length === 0 ? <span className="muted">no other applications detected</span> : null}
+        {driveableApps.length === 0 ? (
+          <span className="muted">no application with a reviewed adapter was detected</span>
+        ) : null}
       </div>
+      {adapterlessCount > 0 ? (
+        <p className="muted">
+          {adapterlessCount} other installed{' '}
+          {adapterlessCount === 1 ? 'program has' : 'programs have'} no reviewed adapter and cannot be
+          scoped.
+        </p>
+      ) : null}
 
       <h3>Approved operations</h3>
       <div className="chip-row">
@@ -178,7 +190,7 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
         ))}
       </div>
 
-      <div className="btn-row">
+      <div className="btn-row panel-actions">
         <button type="button" className="btn small primary" disabled={busy} onClick={startSession}>
           Start scoped session
         </button>

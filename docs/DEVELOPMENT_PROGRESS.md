@@ -11,7 +11,7 @@
 | Phase | Blueprint deliverables | State | Evidence |
 |---|---|---|---|
 | 0 | Local preflight and foundation | **Complete** | `docs/DEV_REPORT.md` records the actual hardware, the starter baseline and the Windows drive-root fix |
-| 1 | Safe core and HUD | **Complete** | 337 backend tests, 25 HUD tests, live browser verification |
+| 1 | Safe core and HUD | **Complete** | 344 backend tests, 25 HUD tests, live browser verification |
 | 2 | Live voice | **Not started — BLOCKED** | Needs an authorised provider credential, an account entitlement and a spending cap |
 | 3 | Windows operator and browser agent | **Partial** | CTRL-01 engine exists and is tested; live desktop and browser acceptance outstanding |
 | 4 | Memory, MCP, personal assistant | Not started | — |
@@ -81,13 +81,14 @@ applications and operation categories, adapter status, observable targets) and
 | Check | Command | Result |
 |---|---|---|
 | Lint | `python -m ruff check src tests scripts` | exit 0 |
-| Backend tests | `python -m pytest -q` | **337 passed**, 0 failed, 0 skipped |
-| Backend suites | unit 117, integration 71, security 146 | — |
+| Backend tests | `python -m pytest -q` | **344 passed**, 0 failed, 0 skipped |
+| Backend suites | unit 117, integration 71, security 156 | — |
 | HUD typecheck | `npm run typecheck` | exit 0 |
 | HUD tests | `npm run test` | **25 passed** |
 | HUD build | `npm run build` | exit 0, 259 kB JS / 10 kB CSS |
 | Doctor | `python scripts/doctor.py` | exit 0, writes nothing |
 | Live server | `run_jarvis.cmd serve` | `/health` 200, `/api/*` 401 without a session |
+| Live control round trip | simulator-backed | session 201, action `QUEUED` → run → **SUCCEEDED** |
 
 ## Honest gaps
 
@@ -95,13 +96,22 @@ applications and operation categories, adapter status, observable targets) and
    non-mock provider adapter reports `not_authorised`. A mock pass does not establish the
    live AI integration that section 8B's acceptance requires.
 2. **No owner-observed live desktop workflow.** The control engine is exercised against the
-   simulator and against real UI Automation and Playwright code paths, but the actual
-   mouse-and-keyboard acceptance on the owner's desktop is outstanding.
+   deterministic simulator. The UI Automation and Playwright code paths exist and are
+   unit-tested, but they were **not** exercised live on this machine: the CTRL-01 Windows
+   adapter cannot send input here because `import pywinauto` fails on a missing native
+   dependency (`mfc140u.dll`, the Unicode MFC runtime), and the Playwright browser was never
+   launched against a real page. Two separate blockers sit in front of the desktop
+   acceptance: the owner's authorisation, **and** that missing runtime. The Windows adapter
+   reports itself `UNAVAILABLE` for exactly that reason and says so in the HUD.
 3. **No authorised real browser submission.** The DOM adapter exists and the origin
    allow-list is enforced; a real submission still needs owner approval.
-4. **Network isolation is not enforced at the OS level** in the sandbox. The environment is
+4. **No application is reported as `supported`.** The blueprint requires that an untested
+   application is never reported as working, so `supported` is reserved for an application
+   whose adapter was exercised against it here. On this machine the live inventory reports
+   `not_tested` for every entry.
+5. **Network isolation is not enforced at the OS level** in the sandbox. The environment is
    scrubbed and the command is allowlisted, but a firewall rule was not configured.
-5. **No Playwright end-to-end suite** for the HUD.
-6. **No Python dependency lockfile**; the HUD has one.
-7. **CI actions are not pinned to immutable SHAs** and still target Node 20.
-8. **No `LICENSE` file**; the repository is unlicensed until the owner chooses one.
+6. **No Playwright end-to-end suite** for the HUD.
+7. **No Python dependency lockfile**; the HUD has one.
+8. **CI actions are not pinned to immutable SHAs** and still target Node 20.
+9. **No `LICENSE` file**; the repository is unlicensed until the owner chooses one.

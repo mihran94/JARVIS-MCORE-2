@@ -296,6 +296,8 @@ export interface ControlApp {
   version: string | null;
   installed: boolean;
   capability_status: string;
+  /** True when a reviewed adapter exists, so a session scoped to it can drive something. */
+  adapter_available: boolean;
   note: string;
   source: string;
 }

@@ -6,8 +6,9 @@
 **Data root:** `%LOCALAPPDATA%\JarvisMCore2`
 **Provider:** `mock` (deterministic rule-based planner, no AI inference)
 **Phase reached:** Phase 1 core deliverables complete; Phase 2 not started.
-**Repository:** `mihran94/JARVIS-MCORE-2` (public). `main` and `dev/master-development`
-both carry the same commit; no development branch has been merged into `main`.
+**Repository:** `mihran94/JARVIS-MCORE-2` (public). `main` is the published baseline frozen at
+`72af824`; `dev/master-development` carries the CTRL-01 and DEV-SELF-01 work. No development
+branch has been merged into `main`.
 
 No installer or EXE was built. The existing JARVIS project was not read for reuse,
 modified, or referenced at runtime.
@@ -178,7 +179,7 @@ Commands run from the project root:
 
 ```
 python -m ruff check src tests scripts      -> All checks passed!   (exit 0)
-python -m pytest -q                         -> 263 passed           (exit 0)
+python -m pytest -q                         -> 344 passed           (exit 0)
 python scripts/doctor.py <probe>            -> ok=true              (exit 0)
 cd apps/hud && npm run typecheck            -> no errors            (exit 0)
 cd apps/hud && npm run build                -> built in ~1.1 s      (exit 0)
@@ -189,8 +190,8 @@ cd apps/hud && npm run test                 -> 25 passed            (exit 0)
 |---|---|
 | `tests/unit` | 117 |
 | `tests/integration` | 71 |
-| `tests/security` | 149 |
-| **Backend total** | **337 passed, 0 failed, 0 skipped** |
+| `tests/security` | 156 |
+| **Backend total** | **344 passed, 0 failed, 0 skipped** |
 | `apps/hud` vitest | **25 passed, 0 failed** |
 
 Counts measured with `python -m pytest --collect-only -q <dir>`.
@@ -233,6 +234,14 @@ test. Notable ones:
 | 11 | Primary task actions (Approve/Deny/Run) were clipped at the centre panel's bottom edge and could not be clicked | Medium | Sticky action bar at the top of the task-detail panel |
 | 12 | vitest 2 bundles its own vite 5, so `tsc` failed on incompatible `Plugin` types against vite 6 | Low | Bumped vitest to ^3.0.0 (resolved 3.2.7) |
 | 13 | esbuild's postinstall was blocked by npm's install-script allowlist, so a build could not run | Low | Approved the esbuild install script |
+| 14 | The capability inventory reported `supported` for Chrome, Edge, VS Code and Notepad from name matching alone, although none had ever been exercised. The blueprint requires that an untested application is never reported as working. | High | `supported` now requires an entry in `EXERCISED_APPS`, which is empty by design; everything else is `not_tested` or `limited` |
+| 15 | The inventory published canonical ids (`notepad`) while the Windows adapter derived an id from the process name (`notepadexe`), so a session scoped from the HUD's approval chips never matched a real window — every action was refused as `app_not_in_session_scope` | Blocker | Both sides resolve through `canonical_app_id`; a regression test scopes a session by the inventory id and asserts the adapter's own target is accepted |
+| 16 | Known applications were matched by display-name substring, so "Notepad++" was published as `notepad` and "Code::Blocks" as `vscode`, and the real program was silently dropped from the inventory | High | Match the whole executable name, with a whole-name display fallback; `display_slug` keeps distinguishing characters such as `+` |
+| 17 | The blocked-process list was compared against a name that still carried its `.exe` suffix, so no operating-system or credential surface was ever blocked | High | The list holds bare stems and the comparison strips the suffix; the blocklist is asserted stem-only by a test |
+| 18 | A credential application was classified as an ordinary program, because the credential-window pattern was only applied to window titles and not to the registry display name | High | The pattern is applied to the display name too, so a password manager is `blocked` |
+| 19 | The Computer control panel offered all ~80 installed registry programs as approval chips, so the panel was dominated by applications that cannot be driven | Medium | Only applications with a reviewed adapter are offered as chips; the rest are counted in one line |
+| 20 | The sticky command bar overlapped the Computer control panel's action row, clipping `Start scoped session / Stop session / List targets / Emergency stop` | Medium | The action row sticks to the bottom of its panel, and the panel reserves room for the page footer |
+| 21 | The Windows adapter reported itself `AVAILABLE` while `import pywinauto` failed, because `win32ui.pyd` links against `mfc140u.dll` (the Unicode MFC runtime) and that runtime is not installed on this machine | High | Each dependency is probed separately; the adapter reports `UNAVAILABLE` and names the reason |
 
 ---
 
@@ -307,8 +316,10 @@ WebSocket transport; that is a harness limitation, confirmed by the live run.
 3. The mock planner recognises only three intents (system statistics, a system report, a
    named text file). It is not an AI model and does not generalise. This is deliberate.
 4. `WIN-01` is partial: app launch and semantic UIA are Phase 3.
-5. Approval is per-action only. The blueprint's narrowly scoped *session* permission for R1
-   is not implemented.
+5. Approval is per-action, with one exception: the blueprint's narrowly scoped *session*
+   permission for R1 is implemented. A control session grants R1 only inside its declared
+   application, origin and operation-category scope, and R2 consequences are never
+   satisfiable by a grant.
 6. The HUD renders the full `system.stats` output JSON inline, which makes the task-detail
    panel verbose. It is truthful and scrollable, but should be summarised.
 7. Profile affects reporting only; per-profile concurrency limits are not yet differentiated.
@@ -316,8 +327,9 @@ WebSocket transport; that is a harness limitation, confirmed by the live run.
 9. No backup, restore or retention workflow yet (blueprint section 6).
 10. Backend dependency versions are pinned in `pyproject.toml` extras but there is no
     generated Python lockfile. The HUD has a real lockfile: `apps/hud/package-lock.json`.
-11. `.github/workflows/ci.yml` is the starter's file, still references the removed Phase 0A
-    API, and has never run on GitHub. It needs rewriting.
+11. `.github/workflows/ci.yml` was rewritten and does run on GitHub: Windows and Linux on
+    Python 3.12 and 3.13, plus the HUD job and the history-wide secret scan. The run
+    results for each published SHA are recorded in `docs/TEST_EVIDENCE.md`.
 12. The HUD has no Playwright end-to-end test; its coverage is 25 vitest unit/component
     tests plus the live browser verification recorded here.
 
@@ -326,7 +338,9 @@ WebSocket transport; that is a harness limitation, confirmed by the live run.
 13. Phase 2 voice: live provider, audio streaming, VAD, language detection, mute,
     barge-in, reconnect, task bridge. Tamil/Tanglish must be tested with real owner speech.
 14. Phase 3 Windows + browser: allowlisted apps, semantic UIA, local browser fixture, one
-    authorised real workflow. No synthetic keyboard/mouse input at any point.
+    authorised real workflow. The CTRL-01 engine now performs the keyboard, mouse, clipboard
+    and browser operations inside an owner-approved session; what is still outstanding is the
+    owner-observed run against the real applications, not the capability itself.
 15. Phase 4 memory + MCP + personal assistant.
 16. Phases 5–7: developer/creative studio, optional expansion, release readiness.
 

@@ -55,11 +55,16 @@ for browser DOM control, and a screen-capture adapter with optional local OCR.
 
 ## Consequences
 
-- The engine is proven against the simulator and against real UI Automation and Playwright
-  code paths, with 149 security tests including the input-safety matrix.
+- The engine is proven against the simulator, with 156 security tests including the
+  input-safety matrix. The UI Automation and Playwright code paths exist and are
+  unit-tested, but were **not** exercised live on this machine: the Windows adapter cannot
+  send input here because `import pywinauto` fails on a missing native dependency
+  (`mfc140u.dll`), and the Playwright browser was never launched against a real page.
 - The wide breadth the blueprint asks for is now *possible*, but coverage is reported
   honestly rather than asserted. See `docs/KNOWN_ISSUES.md`.
 - An owner-observed mouse-and-keyboard workflow on the live desktop, and one authorised
-  real browser submission, remain outstanding and are not claimed.
+  real browser submission, remain outstanding and are not claimed. The desktop acceptance
+  is blocked by the owner's authorisation **and** by the broken `pywinauto` dependency; the
+  Windows adapter reports itself `UNAVAILABLE` rather than claiming a capability it lacks.
 - The blueprint's former "no physical input" rule is replaced by scoped control plus
   target verification, emergency stop and manual override.

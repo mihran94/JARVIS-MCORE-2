@@ -166,7 +166,7 @@ npm run build
 npm run test
 ```
 
-337 backend tests: 117 unit, 71 integration, 149 security. Zero failures, zero skips.
+344 backend tests: 117 unit, 71 integration, 156 security. Zero failures, zero skips.
 Plus 25 HUD tests: 18 pure-derivation and 7 component.
 
 ## Documentation

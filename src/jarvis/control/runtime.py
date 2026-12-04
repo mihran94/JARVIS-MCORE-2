@@ -172,9 +172,21 @@ def build_default_runtime(*, storage: Path | None = None) -> ControlRuntime:
     The default adapter is always the simulator. A plan can never silently select the
     owner's real mouse and keyboard: real-desktop control requires an explicit
     ``adapter_id`` in the action arguments.
+
+    The simulator is seeded with one clearly labelled window so that the control path
+    can be exercised end to end without touching a real desktop. Its title is prefixed
+    ``[Simulated]`` and its application id is ``notepad``, so it can be selected in the
+    HUD's approval chips. It is a simulation only: it proves the plumbing, and it is
+    never a substitute for an owner-observed run against the real application.
     """
     runtime = ControlRuntime()
-    runtime.register(SimulatorAdapter())
+    simulator = SimulatorAdapter()
+    simulator.add_window(
+        app_id='notepad',
+        title='[Simulated] Untitled - Notepad',
+        process_name='notepad.exe',
+    )
+    runtime.register(simulator)
     try:
         from .adapters.windows import WindowsAdapter
 

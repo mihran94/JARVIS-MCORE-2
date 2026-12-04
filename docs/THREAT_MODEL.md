@@ -100,7 +100,16 @@ capabilities disabled until then. Do not expose a server on the LAN or the inter
 - No backup, restore or retention workflow.
 - No dependency lockfile or provenance check.
 - No rate limiting on the local API.
-- Approval is per-action only; the blueprint's narrowly scoped session permission for R1
-  is not implemented.
+- Approval is per-action, with one narrow exception: an owner-approved control session grants
+  R1 only inside its declared application, origin and operation-category scope. R2
+  consequences are never satisfiable by a session grant. The session narrows risk; it never
+  creates it.
 - The `Secure` cookie flag is false because the transport is plain HTTP on loopback. There
   is no non-loopback listener to protect.
+- The self-development sandbox scrubs the environment, allowlists the command and bounds its
+  runtime, but it does not enforce network isolation at the OS level. A firewall rule was not
+  configured.
+- The CTRL-01 Windows adapter cannot send keyboard or mouse input on this machine:
+  `import pywinauto` fails because `win32ui.pyd` links against `mfc140u.dll`, the Unicode
+  MFC runtime, which is not installed. The adapter reports itself `UNAVAILABLE` rather than
+  claiming a capability it does not have.

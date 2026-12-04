@@ -114,10 +114,15 @@ class SimulatorAdapter:
         return [
             AppInfo(
                 app_id=window.app_id,
-                name=window.title,
+                name=(
+                    window.title
+                    if window.title.startswith('[Simulated]')
+                    else f'[Simulated] {window.title}'
+                ),
                 installed=True,
-                capability_status='supported',
-                note='simulated',
+                capability_status='not_tested',
+                adapter_available=True,
+                note='simulated target; it proves the control path, not the real application',
                 source='simulator',
             )
             for window in self.windows

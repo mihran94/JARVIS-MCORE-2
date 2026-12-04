@@ -43,7 +43,7 @@ not a pass, and a mock is not a live integration.
 | One exclusive desktop input lease | **Met** — `ControlLease` |
 | HUD controller indicator, current app/tab/action, manual takeover, emergency stop, focus-loss abort, timeout, cancellation, key/button release | **Met** — `ControlPanel.tsx` and the control engine |
 | Do not suppress owner input or capture passwords; do not copy secrets into clipboard, logs, screenshots or provider requests | **Met** — credential surfaces are blocked from the inventory; typed text is never logged |
-| Verify a mouse/keyboard workflow in a safe test app | **Partial** — proven against the simulator and the real adapter code paths; the live desktop run is outstanding |
+| Verify a mouse/keyboard workflow in a safe test app | **Partial** — proven against the deterministic simulator in the live server and in the test suite; the UI Automation and Playwright code paths are unit-tested but were not exercised live on this machine (`import pywinauto` fails here), so the live desktop run is outstanding |
 | Browser fixture: navigate, type, select, scroll, submit only after approval, verify result | **Partial** — the adapter and the origin allow-list are implemented and tested; a real submission needs owner approval |
 | Test target/focus mismatch, stale screen, unauthorised URL/window, malicious on-screen instructions, DPI/multi-display, owner interference, emergency stop, key/button release, uncertain external effect | **Met** — `tests/security/test_control_safety.py` |
 
@@ -73,7 +73,7 @@ not a pass, and a mock is not a live integration.
 | Gate item | Result |
 |---|---|
 | Mock end-to-end task | **Pass** — live in the HUD, task SUCCEEDED, file verified |
-| Negative and security tests | **Pass** — 337 backend tests + 25 HUD tests, 0 failed, 0 skipped |
+| Negative and security tests | **Pass** — 344 backend tests + 25 HUD tests, 0 failed, 0 skipped |
 | Restart proven | **Pass** — QUEUED survives; in-flight reconciles |
 | Stop proven | **Pass** — blocks dispatch; releases held input |
 | Audit integrity | **Pass** — chain intact |
@@ -81,6 +81,8 @@ not a pass, and a mock is not a live integration.
 ## Not yet accepted
 
 - Any live provider credential, entitlement or budget.
-- An owner-observed live desktop mouse and keyboard workflow.
+- An owner-observed live desktop mouse and keyboard workflow. Blocked by the owner's
+  authorisation **and** by a missing native dependency on this machine (`mfc140u.dll`), so
+  the CTRL-01 Windows adapter cannot send input here.
 - One authorised real browser submission.
 - A `LICENSE`.

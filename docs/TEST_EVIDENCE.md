@@ -5,14 +5,15 @@
 **Python:** 3.12.4
 **Profile:** lite
 **Provider:** mock (no AI inference)
-**Repository:** `mihran94/JARVIS-MCORE-2` (public), branches `main` and
-`dev/master-development` carrying the same commit.
+**Repository:** `mihran94/JARVIS-MCORE-2` (public). `main` is the published baseline frozen at
+`72af824`; `dev/master-development` carries the CTRL-01 and DEV-SELF-01 work and is ahead of
+it. No merge to `main` was performed.
 
 ## Commands and exit codes
 
 ```
 python -m ruff check src tests scripts   -> All checks passed!   exit 0
-python -m pytest -q                      -> 337 passed           exit 0
+python -m pytest -q                      -> 344 passed           exit 0
 python scripts/doctor.py <probe>         -> ok=true              exit 0
 cd apps/hud && npm run typecheck         -> no errors            exit 0
 cd apps/hud && npm run test              -> 25 passed            exit 0
@@ -25,8 +26,8 @@ cd apps/hud && npm run build             -> built in ~1.1 s      exit 0
 |---|---|
 | `tests/unit` | 117 |
 | `tests/integration` | 71 |
-| `tests/security` | 146 |
-| **Backend total** | **337 passed, 0 failed, 0 skipped** |
+| `tests/security` | 156 |
+| **Backend total** | **344 passed, 0 failed, 0 skipped** |
 | `apps/hud` vitest | **25 passed, 0 failed** |
 
 Counts measured with `python -m pytest --collect-only -q <dir>`.
@@ -38,7 +39,7 @@ Counts measured with `python -m pytest --collect-only -q <dir>`.
 | Starter as shipped | 1 passed, 1 skipped, 2 failed, 11 errors |
 | After the `checked_directory` fix | 14 passed, 1 skipped |
 | Phase 1 suite | 262 passed |
-| Phase 1 suite plus CTRL-01 and DEV-SELF-01 | **337 passed** |
+| Phase 1 suite plus CTRL-01 and DEV-SELF-01 | **344 passed** |
 
 The single starter skip was `test_symlink_directory`: directory symlink creation needs
 Administrator rights or Developer Mode, neither enabled here. Phase 1 replaces it with a
@@ -148,6 +149,105 @@ equivalent evidence for this phase.
   generates a placeholder module that records the requirement it was made for. It
   demonstrates the machinery end to end; it does not implement a product capability.
 
+### Live control round trip (simulator-backed)
+
+Driven against the real `run_jarvis.cmd serve` process over HTTP, with a real owner session
+redeemed from a single-use bootstrap token and the real CSRF header. Only the simulator
+adapter was exercised: enumerating the live desktop's window list would read unrelated
+private content, which the blueprint forbids outside an approved control session.
+
+```
+GET  /health                              -> 200
+GET  /api/status                          -> 401  (no session)
+GET  /api/control/status                  -> 401  (no session)
+GET  /api/selfdev/status                  -> 401  (no session)
+POST /api/control/session                 -> 401  (no session)
+GET  /health  Host: evil.example          -> 403  host_not_allowed
+GET  /health  Origin: evil                -> 403  origin_not_allowed
+GET  /auth/bootstrap                      -> 303 -> /   (session cookie set)
+GET  /auth/bootstrap (replay)             -> 403  (token is single-use)
+POST /api/control/session/stop (no CSRF)  -> 403  csrf_failed
+GET  /api/control/status                  -> 200  adapters: browser, screen, simulator, windows
+GET  /api/control/apps                    -> 200  85 applications
+GET  /api/control/targets?adapter=simulator -> 200  1 target
+POST /api/control/session                 -> 201  state=active, lease held
+POST /api/control/actions (type_text)     -> 201  task QUEUED
+POST /api/tasks/{id}/run                  -> 200  task SUCCEEDED
+POST /api/control/session/stop            -> 200  state=stopped
+POST /api/control/emergency-stop          -> 200  stopped=true
+GET  /api/selfdev/status                  -> 200  6 providers, 5 not_authorised, 1 mock
+GET  /api/selfdev/gaps                    -> 200  53 gaps (8 implemented, 3 partial, 42 unimplemented)
+```
+
+The authorisation is recorded in the audit chain, not asserted:
+
+| Audit event | Detail |
+|---|---|
+| `policy_decision` | `allow`, reason `control_session_grant`, risk `R1`, tool `control.type_text` |
+| `dispatch_started` | `allow`, reason `control_session_grant` |
+| `dispatch_result` | `succeeded` |
+| `task_finished` | `SUCCEEDED`, `tool_calls: 1` |
+
+The action executed against the deterministic simulator. The simulator's own text buffer was
+**not** read back independently, so this evidence is the audit chain and the task result, not
+a claim about the typed characters.
+
+### Inventory honesty and application-id agreement
+
+Two defects were found and fixed by this session's live run, both of which would have made
+CTRL-01 unusable in practice:
+
+- **Capability status.** The inventory reported `supported` for Chrome, Edge, VS Code and
+  Notepad purely from name matching, although none had been exercised. The blueprint requires
+  "never report untested apps as working", so `supported` is now reserved for an application
+  whose adapter was exercised against it on this machine, and the live inventory reports
+  `not_tested` for every entry. `EXERCISED_APPS` is empty by design.
+- **Application id.** The inventory published short canonical ids (`notepad`) while the
+  Windows adapter derived an id from the process name (`notepadexe`). A session scoped from
+  the HUD's approval chips could therefore never match a real window: every action was
+  refused as `app_not_in_session_scope`. Both sides now resolve through one function, and a
+  regression test scopes a session by the inventory's id and asserts the adapter's own target
+  is accepted.
+
+Two further identity defects were fixed at the same time: a substring match published
+"Notepad++" as `notepad` and "Code::Blocks" as `vscode`, and the blocked-process list was
+matched against a name that still carried its `.exe` suffix, so no operating-system surface
+was ever blocked.
+
+### HUD verification (live browser, 1280×720)
+
+Both new panels were rendered in the app's panel browser against the live server and read
+back from the DOM. Screenshots are saved under `docs/evidence/`:
+
+| File | Shows |
+|---|---|
+| `docs/evidence/hud-control-chip-row-1280x720.png` | The reduced approval-chip row and the visible action row |
+| `docs/evidence/hud-control-and-selfdev-1280x720.png` | The action row, the adapter list and the observable target |
+
+Read back from the live DOM:
+
+```
+APPROVED APPLICATIONS
+Google Antigravity not_tested   Google Chrome not_tested   Microsoft Edge not_tested
+Notepad not_tested              Visual Studio Code not_tested
+79 other installed programs have no reviewed adapter and cannot be scoped.
+
+APPROVED OPERATIONS   pointer  keyboard  text  clipboard  window
+ADAPTERS  browser AVAILABLE | screen AVAILABLE | simulator AVAILABLE | windows UNAVAILABLE
+   windows: window enumeration is available, but pywinauto could not be imported,
+            so no keyboard or mouse input can be sent
+OBSERVABLE TARGETS
+[Simulated] Untitled - Notepad    FOREGROUND    notepad pid=4242 hwnd=65537 dpi=1
+```
+
+Only applications with a reviewed adapter are offered as approval chips. The remaining
+installed programs are counted rather than listed, because a scope that names an application
+with no adapter would authorise nothing.
+
+The seeded simulator window is labelled `[Simulated]` in its title and reports
+`capability_status: not_tested`. It proves the control path; it is **not** a substitute for
+the outstanding owner-observed run against the real applications.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` has three jobs, all `contents: read`:
@@ -184,15 +284,19 @@ GitHub's own secret scanning is additionally enabled for public repositories.
   acceptance step "submit it to one authorised real AI provider" is **not** satisfied, and a
   mock pass does not establish it.
 - **No owner-observed live desktop mouse and keyboard workflow.** The control engine is
-  proven against the deterministic simulator and against the real UI Automation and
-  Playwright code paths. An actual desktop acceptance run is outstanding.
+  proven against the deterministic simulator. The UI Automation and Playwright code paths
+  exist and are unit-tested, but they were **not** exercised live on this machine: the
+  CTRL-01 Windows adapter cannot send input here because `import pywinauto` fails on a
+  missing native dependency (`mfc140u.dll`, the Unicode MFC runtime, is not installed), and
+  the Playwright browser was never launched against a real page. An actual desktop
+  acceptance run is outstanding. Two separate blockers sit in front of it: the owner's
+  authorisation, **and** that missing runtime. The Windows adapter reports itself
+  `UNAVAILABLE` and says why.
 - **No authorised real browser submission.** The DOM adapter and the origin allow-list are
   implemented and tested; a real submission still needs owner approval.
 - No real microphone, camera or screen-upload path exists.
 - No hosted CI run has been recorded for the commits on `dev/master-development` in this
   revision; the CI results for the pushed SHA are reported in the session summary.
 - No performance benchmark, soak test or language-accuracy test. Those are Phase 2 and 7.
-- The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
-  recognises a few French keywords and no Tamil script.
 - The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
   recognises a few French keywords and no Tamil script.

@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any
 
-from ...control.inventory import AppInfo, CapabilityStatus
+from ...control.inventory import AppInfo, CapabilityStatus, canonical_browser_id
 from ...control.models import (
     ActionOutcome,
     ControlAction,
@@ -43,6 +43,7 @@ class BrowserAdapter:
     def __init__(self, *, engine: str = 'chromium', headless: bool = True) -> None:
         self.engine = engine
         self.headless = headless
+        self.app_id = canonical_browser_id(engine)
         self._playwright: Any = None
         self._browser: Any = None
         self._context: Any = None
@@ -99,11 +100,12 @@ class BrowserAdapter:
     def list_apps(self) -> list[AppInfo]:
         return [
             AppInfo(
-                app_id=self.engine,
+                app_id=self.app_id,
                 name=f'Playwright {self.engine}',
                 installed=True,
-                capability_status='supported',
-                note='isolated context, no personal cookies',
+                capability_status='not_tested',
+                adapter_available=True,
+                note='isolated context, no personal cookies; not exercised on this machine',
                 source='playwright',
             )
         ]
@@ -121,7 +123,7 @@ class BrowserAdapter:
                 targets.append(
                     ControlTarget(
                         target_id=new_id('tab'),
-                        app_id=self.engine,
+                        app_id=self.app_id,
                         kind='tab',
                         window_title=page.title()[:120],
                         geometry=Geometry(left=0, top=0, width=1280, height=720),

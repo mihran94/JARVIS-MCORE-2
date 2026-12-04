@@ -18,7 +18,7 @@ import os
 import time
 from typing import Any
 
-from ...control.inventory import AppInfo, CapabilityStatus, classify
+from ...control.inventory import AppInfo, CapabilityStatus, canonical_app_id, classify
 from ...control.models import (
     ActionOutcome,
     ControlAction,
@@ -59,6 +59,22 @@ def _foreground_hwnd() -> int:
         return 0
 
 
+def _imports_ok(*module_names: str) -> bool:
+    """True when every module imports.
+
+    A broken native library raises ``ImportError`` on Windows even though the module
+    is installed, so the import is attempted rather than the package being assumed.
+    """
+    import importlib
+
+    for name in module_names:
+        try:
+            importlib.import_module(name)
+        except Exception:
+            return False
+    return True
+
+
 class WindowsAdapter:
     """UI Automation and input for the owner's own desktop."""
 
@@ -72,16 +88,38 @@ class WindowsAdapter:
 
     # ------------------------------------------------------------- capabilities
     def capability_status(self) -> CapabilityStatus:
-        available = os.name == 'nt'
-        features = {'pointer': available, 'keyboard': available, 'text': available, 'window': available}
-        detail = 'pywinauto and win32 are available' if available else 'not a Windows host'
-        if available:
-            try:
-                import pywinauto  # noqa: F401
-            except ImportError:
-                features = {key: False for key in features}
-                detail = 'pywinauto is not installed'
-        return CapabilityStatus(adapter_id=self.adapter_id, available=available, detail=detail, features=features)
+        """Report what this adapter can actually do on this machine.
+
+        Each dependency is probed on its own, because they fail independently: the
+        pywin32 window API and the pywinauto input stack are separate, and pywinauto
+        can fail to import even when pywin32 is present. An adapter that cannot send
+        input is not available, and saying otherwise would overstate it.
+        """
+        features = {'pointer': False, 'keyboard': False, 'text': False, 'window': False, 'uia': False}
+        detail = 'not a Windows host'
+        available = False
+
+        if os.name == 'nt':
+            window_api = _imports_ok('win32gui', 'win32process')
+            input_api = _imports_ok('pywinauto')
+            features['window'] = window_api
+            features['uia'] = input_api
+            if input_api:
+                features['pointer'] = True
+                features['keyboard'] = True
+                features['text'] = True
+                available = True
+                detail = 'pywinauto and win32 are available'
+            elif window_api:
+                detail = (
+                    'window enumeration is available, but pywinauto could not be imported, '
+                    'so no keyboard or mouse input can be sent'
+                )
+            else:
+                detail = 'pywin32 could not be imported, so no window can be enumerated'
+        return CapabilityStatus(
+            adapter_id=self.adapter_id, available=available, detail=detail, features=features
+        )
 
     # ------------------------------------------------------------------- targets
     def list_apps(self) -> list[AppInfo]:
@@ -118,7 +156,7 @@ class WindowsAdapter:
                     process_name = psutil.Process(pid).name()
                 except Exception:
                     process_name = ''
-                app_id = ''.join(ch for ch in (process_name or title).lower() if ch.isalnum())[:48]
+                app_id = canonical_app_id(process_name or None, title)
                 status, note = classify(app_id, title, process_name, title)
                 if status == 'blocked':
                     return True

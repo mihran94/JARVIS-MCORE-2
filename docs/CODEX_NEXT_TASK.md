@@ -68,7 +68,7 @@ owner, not more code.
 | Check | Result |
 |---|---|
 | `python -m ruff check src tests scripts` | exit 0 |
-| `python -m pytest -q` | 337 passed, 0 failed, 0 skipped |
+| `python -m pytest -q` | 344 passed, 0 failed, 0 skipped |
 | `npm run typecheck` | exit 0 |
 | `npm run test` | 25 passed |
 | `npm run build` | exit 0 |
