@@ -14,8 +14,7 @@ without approval, or keyboard/mouse input outside an approved control session.
 
 ## 1. Close the live acceptance gaps
 
-These are the only things between the current state and an honest acceptance. Both need the
-owner, not more code.
+These live acceptance items need owner participation. Offline engineering may proceed in parallel; the verified isolation backend is also required before executing generated code.
 
 - **A live provider.** Authorise exactly one provider and a spending cap. The credential is
   entered locally into the credential store; it must never appear in chat, in source, in a
@@ -46,7 +45,7 @@ owner, not more code.
 - **CI actions are not pinned to immutable SHAs** and still target Node 20.
 - **No Python dependency lockfile or SBOM.**
 - **No Playwright end-to-end suite** for the HUD.
-- **No OS-level network isolation** in the self-development sandbox, or a refusal to run.
+- **OS isolation backend pending.** Generated-code execution now refuses to run on the host. Implement and independently test a genuine filesystem/process/network isolation backend before enabling it.
 - **No backup, restore or retention workflow.**
 - **A stricter gap-selection rule**: score candidates by value, not alphabetically.
 - **A second AI reviewer** for generated patches, when an authorised provider exists.
@@ -63,7 +62,7 @@ owner, not more code.
 - Do not scan unrelated private content; observation requires an approved session.
 - Record exact commands, exit codes, evidence paths and remaining blockers.
 
-## 5. Current verified state
+## 5. Previously recorded baseline (before fail-closed sandbox regressions)
 
 | Check | Result |
 |---|---|
