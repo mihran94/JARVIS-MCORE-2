@@ -52,7 +52,7 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 | Playwright HUD end-to-end | **VERIFIED** | 6 tests against a real server and browser |
 | OWASP agentic regression coverage | **VERIFIED** | `tests/security/test_asi_regressions.py` plus the new refusal suites |
 | OS isolation for generated code | **PARTIAL** | The Linux backend proves filesystem, network, process, credential and resource isolation at run time. The Windows AppContainer backend and its three contract tests now run on a **real Windows runner** (`windows-latest`, Python 3.12 and 3.13): the contract holds, the probe does **not** demonstrate the isolation on that host, and the backend reports itself unverified **with its evidence** — so generated-code execution stayed blocked there. The Windows sandbox is therefore still **NOT TESTED** as a verified isolation |
-| Windows CI | **VERIFIED** | `47434332288`: secret scan, HUD, backend ubuntu 3.12/3.13 and backend windows 3.12/3.13 all pass. A red run is readable without the job log, because the session publishes every failure as a GitHub annotation |
+| Windows CI | **PARTIAL** | Run `47434332288` failed both Windows jobs. The later run for `fabce47` must finish before the current head can be accepted; see GitHub Actions for its actual results. Test failures are also published as annotations when available. |
 
 ## Not tested anywhere
 
@@ -67,7 +67,7 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 
 ## Owner-only actions, in roadmap order
 
-1. *(optional)* Apply `ci/ci-workflow-minimal.patch` or the full `ci/ci-workflow.patch` so the CI installs the declared dependency set instead of the test session provisioning one part of it. **Windows CI is green without it.**
+1. *(optional)* Review `ci/ci-workflow.patch` for the fuller hardened workflow. The current workflow explicitly installs `tzdata`; this alone does not establish that Windows CI passed.
 2. Authorise exactly one AI/voice provider with a spending cap; the credential is entered locally, never in chat, source, a URL or a log.
 3. Approve installing the Visual C++ redistributable **with the MFC component** from Microsoft, if live desktop control is wanted (`docs/CTRL01_MFC140U_DIAGNOSIS.md`).
 4. Run the four-language voice acceptance, the scoped desktop workflow and one browser workflow.

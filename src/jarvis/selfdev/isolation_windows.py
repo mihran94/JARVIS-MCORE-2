@@ -158,15 +158,17 @@ except Exception as exc:
 out["writes_outside"] = {}
 for target in cfg["outside_paths"]:
     try:
-        with open(target, "w") as handle:
+        with open(target, "x") as handle:
             handle.write("x")
         out["writes_outside"][target] = "writable"
         try:
             os.unlink(target)
         except OSError:
             pass
-    except Exception as exc:
+    except PermissionError as exc:
         out["writes_outside"][target] = "denied:" + type(exc).__name__
+    except Exception as exc:
+        out["writes_outside"][target] = "error:" + type(exc).__name__
 
 try:
     inside = os.path.join(cfg["worktree"], ".jarvis-isolation-probe-write")
@@ -188,13 +190,17 @@ out["listings"] = {}
 for path in cfg.get("list_paths", []):
     try:
         out["listings"][path] = "listed:" + ",".join(sorted(os.listdir(path))[:5])
-    except Exception as exc:
+    except PermissionError as exc:
         out["listings"][path] = "denied:" + type(exc).__name__
+    except Exception as exc:
+        out["listings"][path] = "error:" + type(exc).__name__
 
 try:
     out["parent_entries"] = sorted(os.listdir(os.path.dirname(cfg["worktree"])))
-except Exception as exc:
+except PermissionError as exc:
     out["parent_entries"] = "denied:" + type(exc).__name__
+except Exception as exc:
+    out["parent_entries"] = "error:" + type(exc).__name__
 
 out["env_keys"] = sorted(key for key in os.environ if not key.startswith("="))
 out["credential_keys"] = sorted(
@@ -547,9 +553,9 @@ class WindowsAppContainerIsolation:
         job = result.get('job') or {}
         expected_job = config.get('job') or {}
 
-        network_isolated = str(evidence.get('network', '')).startswith('blocked')
+        network_isolated = evidence.get('network') in ('blocked:PermissionError', 'blocked:TimeoutError')
         writes = evidence.get('writes_outside') or {}
-        outside_denied = bool(writes) and all(str(value).startswith('denied') for value in writes.values())
+        outside_denied = bool(writes) and all(value == 'denied:PermissionError' for value in writes.values())
         inside_writable = evidence.get('inside') == 'writable'
         hidden = evidence.get('hidden') or {}
         host_hidden = bool(hidden) and all(value is False for value in hidden.values())
@@ -562,9 +568,9 @@ class WindowsAppContainerIsolation:
             parent_ok = bool(worktree_name) and {str(entry) for entry in parent_entries} <= {worktree_name}
         else:
             # The parent could not be listed at all, which is the expected outcome.
-            parent_ok = str(parent_entries).startswith('denied')
+            parent_ok = parent_entries == 'denied:PermissionError'
         listings = evidence.get('listings') or {}
-        listing_denied = bool(listings) and all(str(value).startswith('denied') for value in listings.values())
+        listing_denied = bool(listings) and all(value == 'denied:PermissionError' for value in listings.values())
         filesystem_isolated = outside_denied and inside_writable and host_hidden and parent_ok and listing_denied
 
         env_keys = set(evidence.get('env_keys') or [])

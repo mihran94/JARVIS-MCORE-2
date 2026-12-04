@@ -33,6 +33,9 @@ unverified and **generated-code execution stayed blocked**. The kernel-facing be
 sandbox is therefore still **NOT TESTED** as a verified isolation: the contract is proven, the
 isolation is not.
 Coverage: `tests/security/test_isolation_backend.py`, `tests/security/test_isolation_windows.py`.
+The probe uses exclusive creation for outside-write checks and accepts only explicit access
+denials as filesystem evidence. Other errors and connection refusals do not establish
+isolation. These checks do not constitute live acceptance of the Windows backend.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
 
@@ -104,20 +107,20 @@ entry. This is deliberate.
 `pytesseract` is not installed, so the screen adapter captures images and reports that the text
 was not read, rather than pretending it read the screen.
 
-### 10. The gap selector prefers the lowest alphabetical requirement id
+### 10. Gap selection requires live review
 
-`select_bounded_task` sorts by status then requirement id, so the choice is repeatable but not
-necessarily the most valuable. A scoring rule is still needed.
+Priority-based selection is implemented and tested; its value on real development tasks has
+not been established by a live provider run.
 
 ### 11. `test_hud_is_served` skips when the HUD has not been built
 
 The built HUD is a build artefact and is not committed, so a fresh checkout skips that test. CI
 builds the HUD first so the test runs there. A skip is not a pass, and this one is explicit.
 
-### 12. The creative video adapter produces a fixture container, not an encoded stream
+### 12. Creative video requires a real FFmpeg installation
 
-FFmpeg argv building, detection and refusal are tested, but no test produces a real encoded
-video, and the fixture artifact is never described as a codec stream.
+The FFmpeg transport can encode and verify a real video when FFmpeg is available. Tests that
+require it skip where it is absent; no live generation provider has been accepted.
 
 ## Platform and process
 
@@ -135,25 +138,22 @@ defects and they pass on the CI matrix.
 
 ## Tooling
 
-### 24. The CI workflow file cannot be written from the development environment
+### 24. CI workflow hardening remains incomplete
 
 The connected GitHub App has no `workflows` scope, so all three write paths for
 `.github/workflows/*` are refused with `403 Resource not accessible by integration`: the Git
 data API (`push_files`), the contents API (`create_or_update_file`) and `workflow_dispatch`.
 Every other path in the repository writes normally.
 
-*Impact:* the workflow on the branch is the older one. It installs an inline list of pins
-instead of the hash-pinned lockfile, and it has no supply-chain or end-to-end job. **The
-Windows jobs are green without it**, because the test session provisions the declared timezone
-database itself on a CI runner; the workflow change is a declarative cleanup, not a blocker.
-*Owner action:* apply `ci/ci-workflow-minimal.patch` (one line) or `ci/ci-workflow.patch`
-(the full hardened workflow), or grant the App `Workflows: write`. `ci/README.md` has the
-exact commands.
+*Impact:* the current workflow installs inline pinned dependencies including `tzdata`, rather
+than using the hash-pinned lockfile, and has no supply-chain or end-to-end job. A successful
+Windows run on the current head has not yet been established in this document. The fuller
+workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
 
 ## Deferred by scope
 
 15. No live voice provider, real microphone, wake-word model or streaming ASR.
-16. No real YouTube upload transport, no analytics, no publishing.
+16. The YouTube transport exists, but no live upload, analytics or publishing has been accepted.
 17. No Google account, OAuth grant, weather feed or news feed has ever been contacted, so the
     personal-assistant integrations have no live acceptance. Departure reminders report
     `unavailable` because no travel-time provider exists.
@@ -162,7 +162,7 @@ exact commands.
     into a plan, because the deterministic planner has no way to use free text safely.
 17. No real image, video, voice or music generation provider.
 18. No smart-home control path (read-only and disabled by design).
-19. No mobile transport is exposed by the API, and no packaging.
+19. The mobile API is mounted, but no device has been paired and there is no packaging.
 20. No local model runtime is present here, and no model is ever downloaded automatically.
 21. No `LICENSE` file; the repository is unlicensed until the owner chooses one.
 22. No soak, performance or battery evidence on a real profile.

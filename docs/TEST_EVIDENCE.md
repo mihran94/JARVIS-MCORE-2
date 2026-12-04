@@ -551,7 +551,7 @@ this build machine runs Python 3.11 and the doctor requires 3.12. They are not s
 | `47429960713` | `02d5032` | pass | pass | pass | pass | **fail** (5 failures, each named) | **fail** (5 failures, each named) |
 | `47432298164` | `79ccf53` | pass | pass | pass | pass | **fail** (2 failures, each named) | **fail** (2 failures, each named) |
 | `47434332288` | `70b67ef` | pass | pass | pass | pass | **fail** (2 failures, each named) | **fail** (2 failures, each named) |
-| `47436010215` | `fc3c088` | pass | pass | pass | pass | __WIN312__ | __WIN313__ |
+| `47436010215` | `fc3c088` | pass | pass | pass | pass | fail | fail |
 
 **The failure list is now readable without the job log.** The Windows job log archive returns
 HTTP 404 through the only available GitHub identity, so the test session itself names its

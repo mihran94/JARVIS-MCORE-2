@@ -246,8 +246,32 @@ def test_access_control_entries_that_could_not_be_reverted_leave_it_unverified(t
             'network_isolated',
         ),
         (
+            'a_refused_connection_does_not_prove_network_isolation',
+            lambda result: result['probe']['evidence'].__setitem__('network', 'blocked:ConnectionRefusedError'),
+            'network_isolated',
+        ),
+        (
             'a_write_outside_the_worktree_succeeded',
             lambda result: result['probe']['evidence']['writes_outside'].__setitem__('C:\\escape.txt', 'writable'),
+            'filesystem_isolated',
+        ),
+        (
+            'an_existing_probe_file_does_not_prove_denial',
+            lambda result: result['probe']['evidence']['writes_outside'].__setitem__(
+                'C:\\escape.txt', 'error:FileExistsError'
+            ),
+            'filesystem_isolated',
+        ),
+        (
+            'a_missing_directory_does_not_prove_denial',
+            lambda result: result['probe']['evidence']['listings'].__setitem__(
+                'C:\\Users\\owner', 'error:FileNotFoundError'
+            ),
+            'filesystem_isolated',
+        ),
+        (
+            'a_failed_parent_probe_does_not_prove_denial',
+            lambda result: result['probe']['evidence'].__setitem__('parent_entries', 'error:FileNotFoundError'),
             'filesystem_isolated',
         ),
         (
@@ -472,6 +496,7 @@ def test_the_probe_source_is_fixed_and_never_derived_from_the_command(tmp_path: 
     assert config['probe']['source'] == PROBE_SOURCE
     assert 'socket.create_connection' in config['probe']['source']
     assert 'writes_outside' in config['probe']['source']
+    assert 'open(target, "x")' in config['probe']['source']
     assert 'env_keys' in config['probe']['source']
     assert 'InJob' in config['probe']['source']
     assert config['probe']['config']['host'] == '127.0.0.1'
