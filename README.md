@@ -1,11 +1,19 @@
-# JARVIS M-CORE 2.0 | Phase 1 safe core + HUD
+# JARVIS M-CORE 2.0 | local-first personal AI and agent operating platform
 
 A new standalone project. The existing JARVIS-AI project is not used, read for reuse, or
 modified.
 
-**Phase 1 scope:** durable task queue, owner-controlled policy, single-use approvals, audit
-with tamper detection, cancellation and emergency stop, real system statistics, safe
+**Core (Phases 0–1):** durable task queue, owner-controlled policy, single-use approvals,
+audit with tamper detection, cancellation and emergency stop, real system statistics, safe
 workspace file creation, a loopback API and a local HUD.
+
+**Delivered engines (Phases 2, 4, 5, 6):** a voice architecture on deterministic fixtures,
+owner-controlled memory with a trusted MCP host and a durable scheduler, a creative studio
+and a ten-stage YouTube workflow with a publish guard, and hardware profiles, an offline
+registry, mobile pairing, a central agent gateway, an office assistant and a paper-trading
+simulation. Every one of them reports honestly what is authorised, what is fixture-backed
+and what is deliberately disabled. See `docs/DEVELOPMENT_PROGRESS.md` and
+`docs/ACCEPTANCE_MATRIX.md`.
 
 **CTRL-01 Universal Computer Control:** typed broker tools for mouse, keyboard, clipboard
 and window control, plus browser DOM control. Every action is scoped to an owner-approved,
@@ -17,18 +25,21 @@ authorised AI provider for code, apply it in an isolated Git worktree and prepar
 reviewable change bundle. Generated-code tests are blocked until a verified OS isolation
 backend exists. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
 
-**Not in this release:** no live AI provider, no microphone, no Windows UI Automation
-acceptance, no memory, no MCP, no scheduler. The `mock` provider label means exactly that —
-a deterministic rule-based planner, no inference. The single system report uses real local
+**Not in this release:** no live AI provider of any kind, no microphone, no Windows UI
+Automation acceptance, no authorised Google, weather, news, YouTube, creative or broker
+integration, and no model download. The `mock` provider label means exactly that — a
+deterministic rule-based planner, no inference. The single system report uses real local
 measurements.
 
 No installer, no EXE, no automatic installation.
 
 ## Requirements
 
-Python 3.12+ for the backend. The backend dependencies Phase 1 needs (`psutil`,
-`fastapi`, `uvicorn`, `pydantic`, `websockets`, `httpx`, `pytest`) were already present on
-the build machine and are pinned in `pyproject.toml` extras.
+Python 3.12+ for the backend. Dependencies are pinned in `pyproject.toml` extras and
+resolved with hashes in `requirements.lock` (product, tests and lint) and
+`requirements-dev.lock` (adds the browser end-to-end and audit tooling). Install with
+`python -m pip install --require-hashes -r requirements.lock`. `docs/SBOM.cdx.json` is the
+generated CycloneDX SBOM for that set.
 
 The HUD is a React 19 + TypeScript + Vite project and **does** need `npm install` in
 `apps/hud`; its resolved versions are locked in `apps/hud/package-lock.json`. The backend

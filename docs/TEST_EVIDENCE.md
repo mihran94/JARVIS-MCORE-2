@@ -439,3 +439,73 @@ GitHub's own secret scanning is additionally enabled for public repositories.
 - No performance benchmark, soak test or language-accuracy test. Those are Phase 2 and 7.
 - The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
   recognises a few French keywords and no Tamil script.
+
+---
+
+# Session evidence — 2026-12-04, Phases 2/4/5/6 and the P0 foundation
+
+Branch `dev/master-development`. Commits `5b80f56` (P0), `e073171` (voice), `09bc9fb`
+(Phase 4), `aaa5360` (Phase 5), `3f21528` (Phase 6), `6aff618` (integration), `694bed6`
+(CI fix), `bee9205` (docs).
+
+## Commands and results on the build machine
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend suite | `python -m pytest -q` | **1263 passed, 3 failed, 0 skipped** |
+| HUD typecheck | `npm run typecheck` | exit 0 |
+| HUD tests | `npm run test` | 25 passed |
+| HUD build | `npm run build` | exit 0, 262 kB JS / 10.8 kB CSS |
+| End-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | **6 passed** |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean, tree **and** full history |
+| SBOM | `python scripts/generate_sbom.py --check` | current, 27 components |
+| Dependency audit | `python scripts/dependency_audit.py` | 25 allowed, 1 review (not installed here), 0 denied; `pip-audit` found no known vulnerability |
+
+The three backend failures are `test_doctor_writes_nothing`,
+`test_doctor_reports_each_dependency` and `test_doctor_no_write`. They fail **only** because
+this build machine runs Python 3.11 and the doctor requires 3.12. They are not source defects.
+
+## Per-area test counts
+
+| Area | Tests |
+|---|---|
+| Phase 2 voice | 200 |
+| Phase 4 memory, MCP, scheduler, integrations | 186 |
+| Phase 5 creative and YouTube | 220 |
+| Phase 6 hardware, offline, mobile, agents, office, markets | 201 |
+| P0 added by this session (backup, supply chain, secret scan, isolation backend, crash recovery, phase API) | 100+ |
+| HUD end-to-end (real server, real browser) | 6 |
+
+## What the new tests actually prove
+
+* **Isolation backend.** A real process runs inside new user, mount, PID and network
+  namespaces with `pivot_root` into a minimal tmpfs. The probe must fail to reach a real
+  loopback listener, fail to write outside the worktree, fail to see the host repository, run
+  as PID 1, show applied resource limits and show a scrubbed environment. A sandboxed
+  `pytest` run then proves the host repository is invisible and the network unreachable from
+  inside, and a timeout proves the whole process group is killed.
+* **Fail-closed by default.** With no backend configured the executor still refuses and
+  starts no process. On a platform that forbids unprivileged user namespaces the backend
+  reports itself unverified and the executor refuses; the tests that assert a *verified*
+  sandbox skip with an explicit reason rather than pretending.
+* **Crash recovery.** A child process is killed with SIGKILL while an effect is in flight.
+  The task is reconciled, the claimed action is refused as `already_claimed`, no result is
+  invented, the effect is not applied twice and the audit chain survives.
+* **Backup and restore.** A tampered backup is reported and refused; a broken audit chain in
+  a backup is refused; restore refuses to overwrite without `force`, refuses a symlink
+  target and removes stale WAL sidecars; retention never deletes the newest backup.
+* **End-to-end.** A real `jarvis serve` process, a real one-time bootstrap URL and a real
+  browser: real backend state, the Computer control action row visible at 1280x720 without
+  scrolling and clear of the command bar, emergency stop reachable at 1280x720, 1920x1080
+  and 1024x768, a full task round trip to `SUCCEEDED`, and stop blocking new work.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised`.
+* No Google, weather, news, YouTube, creative or broker integration was contacted.
+* No real microphone, speaker, camera or desktop input.
+* The isolation backend could not be verified on the hosted Ubuntu runner, which restricts
+  unprivileged user namespaces; CI therefore proves the refusal path and the contract. The
+  positive path is proven on the build machine.
+* No soak, performance or language-accuracy measurement.
