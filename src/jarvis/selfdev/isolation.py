@@ -4,7 +4,7 @@ A linked Git worktree is not a sandbox. This module supplies the isolation layer
 self-development executor requires, and — crucially — it **proves** the isolation at run
 time instead of assuming it.
 
-Three backends exist:
+Four backends exist:
 
 ``null``
     The default. Nothing is isolated, so nothing is executed. This preserves the
@@ -17,11 +17,21 @@ Three backends exist:
     outside the worktree fail, that the worktree itself is writable, that the command is
     PID 1, and that resource limits are applied. Only then is the backend *verified*.
 
+``windows-appcontainer``
+    An AppContainer with no capabilities at all -- no network access, no access to the
+    owner's files -- plus a Job Object carrying a kill-on-close limit, a memory limit,
+    an active-process limit and a per-process CPU limit. It runs the same kind of
+    probe as the Linux backend: the network must be unreachable, writes outside the
+    worktree must fail, the host repository must be invisible, the limits must be
+    applied and the environment must be scrubbed. Only then is it *verified*. See
+    :mod:`jarvis.selfdev.isolation_windows`.
+
 ``windows-job``
-    A Windows Job Object bounds memory, active processes and process lifetime. It does
-    **not** isolate the filesystem or the network, so it never reports itself verified
-    and generated-code execution stays blocked on Windows. That is a deliberate,
-    documented limitation rather than a claim.
+    The older, weaker Windows backend. A job object bounds memory, active processes
+    and the lifetime of the tree, but it does **not** isolate the filesystem or the
+    network, so it never reports itself verified and generated-code execution stays
+    blocked when it is selected. It is kept so the difference between bounding a
+    process and isolating it stays visible.
 
 ``IsolationReport.verified`` is the single gate the executor consults. Anything that is
 not verified keeps execution blocked.
@@ -465,7 +475,7 @@ class _LoopbackListener:
             self._socket.close()
 
 
-BACKENDS: tuple[str, ...] = ('null', 'linux-namespace', 'windows-job')
+BACKENDS: tuple[str, ...] = ('null', 'linux-namespace', 'windows-job', 'windows-appcontainer')
 
 
 def build_isolation(backend_id: str = 'null') -> IsolationBackend:
@@ -476,4 +486,10 @@ def build_isolation(backend_id: str = 'null') -> IsolationBackend:
         return LinuxNamespaceIsolation()
     if backend_id == 'windows-job':
         return WindowsJobIsolation()
+    if backend_id == 'windows-appcontainer':
+        # Imported lazily: the Windows backend needs the records defined above, and
+        # this module must stay importable on a host without the Windows APIs.
+        from .isolation_windows import WindowsAppContainerIsolation
+
+        return WindowsAppContainerIsolation()
     raise Refused(f'unknown isolation backend {backend_id!r}; known: {", ".join(BACKENDS)}')
