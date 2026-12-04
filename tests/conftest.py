@@ -65,3 +65,34 @@ def api_factory(app):
 @pytest.fixture
 def api_client(api_factory):
     return api_factory()
+
+
+def _apply_product_telemetry_default() -> None:
+    """Make every FastAPI app built in the test process behave like the product app.
+
+    FastAPI's native OpenTelemetry hooks call into an optional SDK whose signature varies
+    between releases, and an incompatible SDK breaks *every request* with
+    ``get_logger() takes 1 positional argument but 3 were given``. The product disables
+    telemetry explicitly in :func:`jarvis.api.server.create_app`; a test that builds its
+    own ``FastAPI()`` must not silently re-enable it, so the same default is applied here.
+    """
+    import functools
+
+    import fastapi
+
+    from jarvis.api.server import TELEMETRY_DISABLED
+
+    original = fastapi.FastAPI.__init__
+    if getattr(original, '_jarvis_telemetry_default', False):
+        return
+
+    @functools.wraps(original)
+    def patched(self, *args, **kwargs):
+        kwargs.setdefault('telemetry', TELEMETRY_DISABLED)
+        return original(self, *args, **kwargs)
+
+    patched._jarvis_telemetry_default = True  # type: ignore[attr-defined]
+    fastapi.FastAPI.__init__ = patched
+
+
+_apply_product_telemetry_default()

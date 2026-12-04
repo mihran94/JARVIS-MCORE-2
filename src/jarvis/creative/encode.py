@@ -81,13 +81,17 @@ def compose_verified_video(
     Raises ToolFailed when FFmpeg reports a failure, and VerificationFailed when
     the produced file does not hold up.
     """
+    # The destination check comes first, so an encode can never overwrite an existing
+    # file even on a machine where FFmpeg is missing. Refusing to overwrite is a property
+    # of this function, not of the tool that happens to be installed.
+    target = Path(output)
+    if target.exists():
+        raise ValidationFailed(f'{target} already exists; an encode never overwrites a file')
+
     status = detect_ffmpeg(binary)
     if not status.available:
         raise Refused(f'FFmpeg is not available: {status.detail}; nothing was encoded')
 
-    target = Path(output)
-    if target.exists():
-        raise ValidationFailed(f'{target} already exists; an encode never overwrites a file')
     target.parent.mkdir(parents=True, exist_ok=True)
 
     argv = build_ffmpeg_command(
