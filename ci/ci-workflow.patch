@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index e961748..2c07f00 100644
+index e961748..1942148 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
 @@ -18,26 +18,35 @@ env:
@@ -55,7 +55,7 @@ index e961748..2c07f00 100644
  
    # ------------------------------------------------------------------ backend
    backend:
-@@ -49,19 +58,19 @@ jobs:
+@@ -49,19 +58,29 @@ jobs:
          os: [ubuntu-latest, windows-latest]
          python-version: ['3.12', '3.13']
      steps:
@@ -72,6 +72,16 @@ index e961748..2c07f00 100644
          # One line, no continuations, so it runs identically in bash (Linux) and pwsh (Windows).
 -        run: python -m pip install --upgrade pip && python -m pip install psutil==7.2.2 fastapi==0.162.0 uvicorn==0.54.0 pydantic==2.14.2 websockets==17.4 pytest==9.2.0 pytest-asyncio==1.4.1.post1 httpx==0.28.1 ruff==0.17.4
 +        run: python -m pip install --upgrade pip && python -m pip install --require-hashes -r requirements.lock
++
++      # The isolation backend needs an unprivileged user namespace. Ubuntu restricts it by
++      # default, so without this the sandbox tests can only prove the refusal path. Each
++      # setting is reported when it is absent, and the tests then skip the verified path
++      # rather than pretending it ran.
++      - name: Allow unprivileged user namespaces
++        if: runner.os == 'Linux'
++        run: |
++          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null || echo "apparmor userns restriction is not present on this image"
++          sudo sysctl -w kernel.unprivileged_userns_clone=1 2>/dev/null || echo "unprivileged_userns_clone is not present on this image"
  
        # The HUD must exist for tests/integration/test_api.py::test_hud_is_served to run
        # instead of skip. A skip is not a pass, so the backend job builds it first.
@@ -80,7 +90,7 @@ index e961748..2c07f00 100644
          with:
            node-version: '22'
  
-@@ -85,9 +94,9 @@ jobs:
+@@ -85,9 +104,9 @@ jobs:
      name: hud (typecheck, test, build)
      runs-on: ubuntu-latest
      steps:
@@ -92,7 +102,7 @@ index e961748..2c07f00 100644
          with:
            node-version: '22'
  
-@@ -108,9 +117,43 @@ jobs:
+@@ -108,9 +127,43 @@ jobs:
          run: npm run build
  
        - name: Upload the built HUD

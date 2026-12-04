@@ -48,7 +48,10 @@ def test_each_high_signal_shape_is_detected() -> None:
 
 
 def test_a_private_key_block_is_detected() -> None:
-    findings = secret_scan.scan_text('-----BEGIN RSA PRIVATE KEY-----', source='worktree', path='x.pem')
+    # Assembled at run time so this file never carries a literal credential shape: the
+    # repository's own secret scan must not have to exempt its own tests.
+    header = '-----BEGIN ' + 'RSA PRIVATE KEY' + '-----'
+    findings = secret_scan.scan_text(header, source='worktree', path='x.pem')
     assert findings and findings[0].pattern == 'private_key_block'
 
 

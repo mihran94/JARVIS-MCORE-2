@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -30,7 +31,39 @@ from jarvis.selfdev.isolation import (
 from jarvis.selfdev.sandbox import run_in_sandbox
 
 LINUX_NAMESPACES = sys.platform.startswith('linux') and shutil.which('unshare') is not None
+
+
+def _user_namespaces_permitted() -> bool:
+    """True when this platform actually allows an unprivileged user namespace.
+
+    Hosted CI runners can forbid it (Ubuntu restricts unprivileged user namespaces by
+    default). The backend then refuses, which is the correct fail-closed behaviour, so the
+    tests that assert a *verified* sandbox must not demand what the platform cannot give.
+    The refusal path is still tested everywhere.
+    """
+    if not LINUX_NAMESPACES:
+        return False
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ['unshare', '--user', '--map-root-user', 'true'],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
+
+
+USER_NAMESPACES = _user_namespaces_permitted()
 needs_linux = pytest.mark.skipif(not LINUX_NAMESPACES, reason='requires Linux user namespaces')
+needs_verified_sandbox = pytest.mark.skipif(
+    not USER_NAMESPACES,
+    reason=(
+        'this platform does not permit an unprivileged user namespace, so the backend '
+        'cannot demonstrate isolation here; the fail-closed refusal path is still tested'
+    ),
+)
 
 GIT_MARKER = 'gitdir: /nonexistent/host/gitdir'
 
@@ -136,7 +169,7 @@ def test_a_backend_with_a_missing_bootstrap_reports_itself_unavailable(tmp_path:
 
 
 # ------------------------------------------------------- the real Linux backend
-@needs_linux
+@needs_verified_sandbox
 def test_the_linux_backend_proves_every_isolation_property(tmp_path: Path) -> None:
     report = LinuxNamespaceIsolation().probe(_worktree(tmp_path))
     assert report.available is True, report.reason
@@ -156,7 +189,7 @@ def test_the_linux_backend_proves_every_isolation_property(tmp_path: Path) -> No
     assert evidence['worktree_parent_entries'] == ['wt']
 
 
-@needs_linux
+@needs_verified_sandbox
 def test_a_verified_backend_executes_an_allowlisted_command(tmp_path: Path) -> None:
     worktree = _worktree(tmp_path)
     host_repo = str(Path(__file__).resolve().parents[2])
@@ -204,7 +237,7 @@ def test_a_verified_backend_refuses_a_directory_that_is_not_a_worktree(tmp_path:
     assert 'isolated worktree' in result.stderr
 
 
-@needs_linux
+@needs_verified_sandbox
 def test_a_verified_backend_terminates_the_process_group_on_timeout(tmp_path: Path) -> None:
     worktree = _worktree(tmp_path)
     (worktree / 'test_slow.py').write_text(SLOW_TEST, encoding='utf-8')
@@ -219,13 +252,47 @@ def test_a_verified_backend_terminates_the_process_group_on_timeout(tmp_path: Pa
     assert 'timeout' in result.stderr.lower()
 
 
-@needs_linux
+@needs_verified_sandbox
 def test_the_report_serialises_for_the_api(tmp_path: Path) -> None:
     payload = LinuxNamespaceIsolation().probe(_worktree(tmp_path)).as_dict()
     assert payload['backend_id'] == 'linux-namespace'
     assert payload['verified'] is True
     assert isinstance(payload['reason'], str)
     assert 'environment_keys' in payload
+
+
+@needs_linux
+def test_execution_is_refused_unless_the_probe_verified_the_sandbox(tmp_path: Path) -> None:
+    """The contract that must hold on every platform, verified or not.
+
+    If the probe demonstrated isolation, the executor may run; if it did not, the
+    executor must refuse and must not start a process. This test never skips.
+    """
+    worktree = _worktree(tmp_path)
+    report = LinuxNamespaceIsolation().probe(worktree)
+    result = run_in_sandbox(
+        worktree,
+        command='python -m pytest -q',
+        timeout=30,
+        isolation=LinuxNamespaceIsolation(),
+    )
+    if report.verified:
+        assert result.isolation['execution_started'] is True
+    else:
+        assert result.isolation_ok is False
+        assert result.isolation['execution_started'] is False
+        assert result.isolation['isolation_verified'] is False
+        assert result.isolation['isolation_reason']
+
+
+@needs_linux
+def test_a_platform_without_user_namespaces_reports_itself_honestly(tmp_path: Path) -> None:
+    report = LinuxNamespaceIsolation().probe(_worktree(tmp_path))
+    if not USER_NAMESPACES:
+        assert report.verified is False
+        assert report.reason
+    # Either way the report must never claim more than the probe demonstrated.
+    assert report.verified is False or report.evidence['probe']['pid'] == 1
 
 
 @needs_linux
