@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -29,19 +30,19 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-HUD_DIST = PROJECT_ROOT / 'apps' / 'hud' / 'dist'
+HUD_DIST = PROJECT_ROOT / "apps" / "hud" / "dist"
 
 #: The viewports the blueprint requires, and the responsive fallback.
 VIEWPORTS: tuple[tuple[int, int], ...] = ((1280, 720), (1366, 768), (1920, 1080), (2560, 1440), (390, 844))
 
 #: A long Tamil, French and Arabic goal, so the review covers long multilingual content.
 LONG_GOAL = (
-    'உங்கள் கணினியின் நிலையை முழுமையாகப் பதிவு செய்து, '
-    'எழுத்துரு அளவை குறிப்பிட்டு, சுத்தமான பதிவு கோப்பை உருவாக்கி, '
-    'sha256 எனும் கைரேகையை கணிக்கவும் '
-    'veuillez vérifier l état complet de l ordinateur, produire un rapport '
-    'vérifiable avec sa somme de contrôle et l empreinte de la police, '
-    'و يرجى تأكيد أن الملف قد تم إنشاؤه بشكل صحيح داخل مساحة العمل'
+    "உங்கள் கணினியின் நிலையை முழுமையாகப் பதிவு செய்து, "
+    "எழுத்துரு அளவை குறிப்பிட்டு, சுத்தமான பதிவு கோப்பை உருவாக்கி, "
+    "sha256 எனும் கைரேகையை கணிக்கவும் "
+    "veuillez vérifier l état complet de l ordinateur, produire un rapport "
+    "vérifiable avec sa somme de contrôle et l empreinte de la police, "
+    "و يرجى تأكيد أن الملف قد تم إنشاؤه بشكل صحيح داخل مساحة العمل"
 )
 
 
@@ -58,8 +59,8 @@ class Finding:
 class Sheet:
     rows: list[Finding] = field(default_factory=list)
     shots: list[tuple[str, str]] = field(default_factory=list)
-    commit: str = ''
-    server: str = ''
+    commit: str = ""
+    server: str = ""
 
     def add(self, viewport: str, mode: str, check: str, passed: bool, detail: str) -> None:
         self.rows.append(Finding(viewport, mode, check, passed, detail))
@@ -73,151 +74,151 @@ def _fixture_payloads() -> dict[str, Any]:
     """The API responses the HUD reads, with the shapes the backend contract uses."""
     now = 1767225600
     task = {
-        'task_id': 'task-ui-review',
-        'status': 'WAITING_APPROVAL',
-        'goal': LONG_GOAL,
-        'locale': 'en',
-        'source': 'text',
-        'created_at': now,
-        'updated_at': now,
-        'error_code': None,
+        "task_id": "task-ui-review",
+        "status": "WAITING_APPROVAL",
+        "goal": LONG_GOAL,
+        "locale": "en",
+        "source": "text",
+        "created_at": now,
+        "updated_at": now,
+        "error_code": None,
     }
     return {
-        '/api/session': {'owner_id': 'owner', 'csrf_token': 'ui-review-token', 'expires_at': now + 3600},
-        '/api/status': {
-            'provider': 'mock',
-            'profile': 'lite',
-            'providers': [
+        "/api/session": {"owner_id": "owner", "csrf_token": "ui-review-token", "expires_at": now + 3600},
+        "/api/status": {
+            "provider": "mock",
+            "profile": "lite",
+            "providers": [
                 {
-                    'provider_id': 'mock',
-                    'selected': True,
-                    'title': 'Deterministic mock planner (no AI inference)',
-                    'inference': False,
-                    'network': False,
-                    'live_audio': False,
-                    'streaming': False,
-                    'languages': ['en'],
-                    'healthy': True,
-                    'detail': 'The deterministic planner runs locally and makes no network request.',
+                    "provider_id": "mock",
+                    "selected": True,
+                    "title": "Deterministic mock planner (no AI inference)",
+                    "inference": False,
+                    "network": False,
+                    "live_audio": False,
+                    "streaming": False,
+                    "languages": ["en"],
+                    "healthy": True,
+                    "detail": "The deterministic planner runs locally and makes no network request.",
                 }
             ],
-            'stopped': False,
-            'stopped_at': None,
-            'stopped_by': None,
-            'tasks': [task],
-            'counts': {'tasks': 1, 'actions': 1, 'approvals': 1, 'evidence': 0, 'audit_events': 3},
-            'audit': {'count': 3, 'chain': {'intact': True, 'broken_at': None, 'checked': 3}},
-            'workspace': 'C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/workspace',
-            'audio': 'not_configured',
-            'voice': 'not_configured',
-            'browser': 'not_configured',
-            'memory': 'not_configured',
+            "stopped": False,
+            "stopped_at": None,
+            "stopped_by": None,
+            "tasks": [task],
+            "counts": {"tasks": 1, "actions": 1, "approvals": 1, "evidence": 0, "audit_events": 3},
+            "audit": {"count": 3, "chain": {"intact": True, "broken_at": None, "checked": 3}},
+            "workspace": "C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/workspace",
+            "audio": "not_configured",
+            "voice": "not_configured",
+            "browser": "not_configured",
+            "memory": "not_configured",
         },
-        '/api/system': {
-            'os': 'Windows',
-            'os_release': '10',
-            'os_version': '10.0.26100',
-            'machine': 'AMD64',
-            'python': '3.12.10',
-            'logical_cpus': 8,
-            'physical_cores': 4,
-            'cpu_percent': 23.2,
-            'ram_total_bytes': 34249461760,
-            'ram_available_bytes': 17948745728,
-            'ram_percent': 47.6,
-            'disk_anchor': 'C:/',
-            'disk_total_bytes': 510099714048,
-            'disk_free_bytes': 278967836672,
-            'gpu': [
+        "/api/system": {
+            "os": "Windows",
+            "os_release": "10",
+            "os_version": "10.0.26100",
+            "machine": "AMD64",
+            "python": "3.12.10",
+            "logical_cpus": 8,
+            "physical_cores": 4,
+            "cpu_percent": 23.2,
+            "ram_total_bytes": 34249461760,
+            "ram_available_bytes": 17948745728,
+            "ram_percent": 47.6,
+            "disk_anchor": "C:/",
+            "disk_total_bytes": 510099714048,
+            "disk_free_bytes": 278967836672,
+            "gpu": [
                 {
-                    'name': 'Microsoft Basic Render Driver',
-                    'vram_total_bytes': 2147483648,
-                    'vram_free_bytes': 2105344000,
-                    'driver': '10.0.26100',
+                    "name": "Microsoft Basic Render Driver",
+                    "vram_total_bytes": 2147483648,
+                    "vram_free_bytes": 2105344000,
+                    "driver": "10.0.26100",
                 }
             ],
-            'vram_bytes': 2147483648,
-            'profile': 'lite',
-            'profile_reason': 'below Hybrid: physical cores 4 < 8; RAM 31.9 GiB < 32 GiB',
-            'probes': {'psutil': True, 'pynvml': False},
-            'audio': 'not_configured',
-            'network': 'not_configured',
-            'provider': 'mock',
-            'network_requests': False,
+            "vram_bytes": 2147483648,
+            "profile": "lite",
+            "profile_reason": "below Hybrid: physical cores 4 < 8; RAM 31.9 GiB < 32 GiB",
+            "probes": {"psutil": True, "pynvml": False},
+            "audio": "not_configured",
+            "network": "not_configured",
+            "provider": "mock",
+            "network_requests": False,
         },
-        '/api/capabilities': {
-            'phase': 1,
-            'profile': 'lite',
-            'tools': [
+        "/api/capabilities": {
+            "phase": 1,
+            "profile": "lite",
+            "tools": [
                 {
-                    'tool_id': 'system.report',
-                    'version': '1.0.0',
-                    'title': 'Create a system report in the isolated workspace',
-                    'risk': 'R1',
-                    'effects': ['write_file'],
-                    'writes_file': True,
-                    'idempotent': False,
-                    'max_output_bytes': 1048576,
+                    "tool_id": "system.report",
+                    "version": "1.0.0",
+                    "title": "Create a system report in the isolated workspace",
+                    "risk": "R1",
+                    "effects": ["write_file"],
+                    "writes_file": True,
+                    "idempotent": False,
+                    "max_output_bytes": 1048576,
                 }
             ],
-            'providers': [],
-            'risk_policy': {'R0': 'allow', 'R1': 'exact_approval', 'R2': 'exact_approval', 'R3': 'deny'},
-            'limits': {
-                'max_actions': 8,
-                'max_tool_calls': 32,
-                'max_runtime_seconds': 300,
-                'max_cost': 0.0,
-                'max_output_bytes': 1048576,
+            "providers": [],
+            "risk_policy": {"R0": "allow", "R1": "exact_approval", "R2": "exact_approval", "R3": "deny"},
+            "limits": {
+                "max_actions": 8,
+                "max_tool_calls": 32,
+                "max_runtime_seconds": 300,
+                "max_cost": 0.0,
+                "max_output_bytes": 1048576,
             },
-            'locales': ['en', 'ta', 'fr'],
-            'not_configured': [
-                'live_voice_provider',
-                'microphone',
-                'browser_sessions',
-                'google_workspace',
-                'image_generation',
-                'youtube_publish',
+            "locales": ["en", "ta", "fr"],
+            "not_configured": [
+                "live_voice_provider",
+                "microphone",
+                "browser_sessions",
+                "google_workspace",
+                "image_generation",
+                "youtube_publish",
             ],
         },
-        '/api/audit': {
-            'chain': {'intact': True, 'broken_at': None, 'checked': 3},
-            'count': 3,
-            'events': [
+        "/api/audit": {
+            "chain": {"intact": True, "broken_at": None, "checked": 3},
+            "count": 3,
+            "events": [
                 {
-                    'seq': 1,
-                    'event_id': 'evt-1',
-                    'ts': now,
-                    'task_id': 'task-ui-review',
-                    'action_id': 'act-1',
-                    'event': 'task.created',
-                    'decision': None,
-                    'reason': None,
-                    'actor': 'owner',
-                    'metadata': {},
-                    'entry_hash': '0',
+                    "seq": 1,
+                    "event_id": "evt-1",
+                    "ts": now,
+                    "task_id": "task-ui-review",
+                    "action_id": "act-1",
+                    "event": "task.created",
+                    "decision": None,
+                    "reason": None,
+                    "actor": "owner",
+                    "metadata": {},
+                    "entry_hash": "0",
                 }
             ],
         },
-        '/api/control/status': {
-            'default_adapter': 'uia',
-            'adapters': {'uia': {'available': False, 'detail': 'Not probed on this host.', 'features': {}}},
-            'session': None,
-            'controller_on': False,
-            'note': 'No application has been exercised on this machine.',
+        "/api/control/status": {
+            "default_adapter": "uia",
+            "adapters": {"uia": {"available": False, "detail": "Not probed on this host.", "features": {}}},
+            "session": None,
+            "controller_on": False,
+            "note": "No application has been exercised on this machine.",
         },
-        '/api/control/apps': {'apps': []},
-        '/api/control/targets': {'adapter_id': 'uia', 'targets': []},
-        '/api/selfdev/status': {
-            'providers': [],
-            'workspace_root': 'C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/selfdev',
-            'project_root': 'C:/Users/owner/Projects/JARVIS-MCORE-2',
+        "/api/control/apps": {"apps": []},
+        "/api/control/targets": {"adapter_id": "uia", "targets": []},
+        "/api/selfdev/status": {
+            "providers": [],
+            "workspace_root": "C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/selfdev",
+            "project_root": "C:/Users/owner/Projects/JARVIS-MCORE-2",
         },
-        '/api/selfdev/gaps': {
-            'gaps': [],
-            'counts': {'total': 0, 'implemented': 0, 'partial': 0, 'unimplemented': 0, 'unverified': 0},
+        "/api/selfdev/gaps": {
+            "gaps": [],
+            "counts": {"total": 0, "implemented": 0, "partial": 0, "unimplemented": 0, "unverified": 0},
         },
-        '/api/selfdev/providers': {'providers': []},
-        '/api/capabilities/extended': {'phase': 1, 'modules': []},
+        "/api/selfdev/providers": {"providers": []},
+        "/api/capabilities/extended": {"phase": 1, "modules": []},
     }
 
 
@@ -230,41 +231,65 @@ def _make_handler(payloads: dict[str, Any], dist: Path):
             return
 
         def _json(self, payload: Any, status: int = 200) -> None:
-            body = json.dumps(payload).encode('utf-8')
+            body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(body)))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self) -> None:  # noqa: N802 - the base class name
-            path = self.path.split('?')[0]
+            path = self.path.split("?")[0]
             if path in payloads:
                 self._json(payloads[path])
                 return
-            if path.startswith('/api/') or path.startswith('/ws/'):
-                self._json({'error_code': 'not_configured', 'message': path}, 404)
+            if path.startswith("/api/") or path.startswith("/ws/"):
+                self._json({"error_code": "not_configured", "message": path}, 404)
                 return
             super().do_GET()
 
         def do_POST(self) -> None:  # noqa: N802 - the base class name
-            length = int(self.headers.get('Content-Length') or 0)
+            length = int(self.headers.get("Content-Length") or 0)
             self.rfile.read(length)
-            self._json({'error_code': 'not_configured', 'message': 'This review server is read only.'}, 409)
+            self._json({"error_code": "not_configured", "message": "This review server is read only."}, 409)
 
     return Handler
 
 
 def _free_port() -> int:
     with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
+        sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
 
 
 def _git_commit() -> str:
+    """The exact revision the HUD was built from.
+
+    The development branch is pushed by content commits, so the remote head is the
+    revision the tree came from. The local HEAD can be behind it.
+    """
+    for ref in ("origin/dev/windows-job-limit-abi", "HEAD"):
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", ref],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    return "unknown"
+
+
+def _uncommitted() -> list[str]:
+    """Everything that was not committed when the review was captured."""
     try:
         result = subprocess.run(
-            ['git', 'rev-parse', 'HEAD'],
+            ["git", "status", "--porcelain"],
             cwd=PROJECT_ROOT,
             capture_output=True,
             text=True,
@@ -272,8 +297,8 @@ def _git_commit() -> str:
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return 'unknown'
-    return result.stdout.strip() or 'unknown'
+        return ["the working tree could not be read"]
+    return [line for line in result.stdout.splitlines() if line.strip()]
 
 
 MEASURE = """
@@ -307,155 +332,189 @@ MEASURE = """
 }
 """
 
+
 def _launch_chromium(driver: Any, executable: str | None) -> Any:
     if executable:
         return driver.chromium.launch(executable_path=executable)
     return driver.chromium.launch()
 
 
-def capture(sheet: Sheet, base_url: str, out_dir: Path, executable: str | None) -> None:
+def capture(
+    sheet: Sheet,
+    base_url: str,
+    out_dir: Path,
+    executable: str | None,
+    bootstrap_url: str = "",
+) -> None:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:  # pragma: no cover - the tool is optional
-        raise SystemExit(f'playwright is required for the UI review: {exc}') from exc
+        raise SystemExit(f"playwright is required for the UI review: {exc}") from exc
 
     with sync_playwright() as driver:
         browser = _launch_chromium(driver, executable)
         try:
+            # One context for the whole review: the owner session lives in its cookie
+            # jar, and the one-time URL that opens it may be redeemed only once.
+            first_width, first_height = VIEWPORTS[0]
+            context = browser.new_context(
+                viewport={"width": first_width, "height": first_height}
+            )
+            page = context.new_page()
+            problems: list[str] = []
+            page.on("pageerror", lambda error, sink=problems: sink.append(str(error)))
+            if bootstrap_url:
+                page.goto(bootstrap_url, wait_until="domcontentloaded")
             for width, height in VIEWPORTS:
-                for mode in ('workspace', 'compact'):
-                    context = browser.new_context(viewport={'width': width, 'height': height})
-                    page = context.new_page()
-                    problems: list[str] = []
-                    page.on('pageerror', lambda error, sink=problems: sink.append(str(error)))
-                    page.goto(base_url, wait_until='domcontentloaded')
+                page.set_viewport_size({"width": width, "height": height})
+                for mode in ("workspace", "compact"):
+                    page.goto(base_url, wait_until="domcontentloaded")
                     page.wait_for_function(
                         "() => document.querySelector('[data-testid=\"session-owner\"]')"
                         "?.textContent?.trim() !== 'no session'",
                         timeout=30_000,
                     )
-                    if mode == 'compact':
+                    if mode == "compact":
                         page.click('[data-testid="mode-toggle"]')
                         page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
+                    elif page.locator('[data-testid="compact-corner"]').count():
+                        # The view mode is remembered, so the previous round may have
+                        # left the HUD in the corner.
+                        page.click('[data-testid="compact-expand"]')
+                        page.wait_for_selector("footer.bottombar", timeout=15_000)
                     else:
-                        page.wait_for_selector('footer.bottombar', timeout=15_000)
+                        page.wait_for_selector("footer.bottombar", timeout=15_000)
                     page.wait_for_timeout(500)
                     measured = page.evaluate(MEASURE)
-                    label = f'{width}x{height}'
+                    label = f"{width}x{height}"
 
-                    overflow = measured['scrollWidth'] > measured['clientWidth'] + 1
+                    overflow = measured["scrollWidth"] > measured["clientWidth"] + 1
                     sheet.add(
                         label,
                         mode,
-                        'no unintended horizontal overflow',
+                        "no unintended horizontal overflow",
                         not overflow,
                         f"scrollWidth {measured['scrollWidth']} against clientWidth {measured['clientWidth']}",
                     )
                     sheet.add(
                         label,
                         mode,
-                        'the emergency stop is rendered',
-                        bool(measured['stopVisible']),
-                        'found' if measured['stopVisible'] else 'no emergency stop button was found',
+                        "the emergency stop is rendered",
+                        bool(measured["stopVisible"]),
+                        "found" if measured["stopVisible"] else "no emergency stop button was found",
                     )
                     sheet.add(
                         label,
                         mode,
-                        'the emergency stop is inside the viewport',
-                        bool(measured['stopInViewport']),
-                        'inside' if measured['stopInViewport'] else 'the button is off screen',
+                        "the emergency stop is inside the viewport",
+                        bool(measured["stopInViewport"]),
+                        "inside" if measured["stopInViewport"] else "the button is off screen",
                     )
                     sheet.add(
                         label,
                         mode,
-                        'the command input is reachable',
-                        bool(measured['inputVisible']),
-                        'visible' if measured['inputVisible'] else 'the command input was not rendered',
+                        "the command input is reachable",
+                        bool(measured["inputVisible"]),
+                        "visible" if measured["inputVisible"] else "the command input was not rendered",
                     )
                     sheet.add(
                         label,
                         mode,
-                        'no control is clipped',
-                        not measured['clipped'],
-                        'nothing clipped' if not measured['clipped'] else '; '.join(measured['clipped']),
+                        "no control is clipped",
+                        not measured["clipped"],
+                        "nothing clipped" if not measured["clipped"] else "; ".join(measured["clipped"]),
                     )
                     sheet.add(
                         label,
                         mode,
-                        'the page raised no script error',
+                        "the page raised no script error",
                         not problems,
-                        'no error' if not problems else '; '.join(problems[:3]),
+                        "no error" if not problems else "; ".join(problems[:3]),
                     )
 
-                    name = f'{mode}-{width}x{height}.png'
+                    name = f"{mode}-{width}x{height}.png"
                     page.screenshot(path=str(out_dir / name), full_page=False)
-                    sheet.shots.append((name, f'{mode} at {width}x{height}'))
-                    context.close()
+                    sheet.shots.append((name, f"{mode} at {width}x{height}"))
+            context.close()
         finally:
             browser.close()
 
 
-def write_sheet(sheet: Sheet, out_dir: Path, source_note: str) -> Path:
+def write_sheet(sheet: Sheet, out_dir: Path, source_note: str, uncommitted: list[str]) -> Path:
     passed = len(sheet.rows) - len(sheet.failures)
     lines = [
-        '# HUD UI review sheet',
-        '',
+        "# HUD UI review sheet",
+        "",
         f"**Build commit:** `{sheet.commit}`",
         f"**Rendered against:** {sheet.server}",
         f"**Source of the data:** {source_note}",
-        '',
+        "",
         f"**Checks:** {passed} passed, {len(sheet.failures)} failed, {len(sheet.rows)} total.",
-        '',
-        '## Measured results',
-        '',
-        '| Viewport | Mode | Check | Result | Detail |',
-        '| --- | --- | --- | --- | --- |',
+        "",
+        "## Uncommitted changes at build time",
+        "",
+    ]
+    if uncommitted:
+        lines.append("The tree was not clean when this review was captured:")
+        lines.append("")
+        for line in uncommitted:
+            lines.append(f"- `{line}`")
+    else:
+        lines.append("The tree was clean.")
+    lines += [
+        "",
+        "## Measured results",
+        "",
+        "| Viewport | Mode | Check | Result | Detail |",
+        "| --- | --- | --- | --- | --- |",
     ]
     for row in sheet.rows:
-        verdict = 'PASS' if row.passed else 'FAIL'
-        lines.append(f'| {row.viewport} | {row.mode} | {row.check} | {verdict} | {row.detail} |')
+        verdict = "PASS" if row.passed else "FAIL"
+        lines.append(f"| {row.viewport} | {row.mode} | {row.check} | {verdict} | {row.detail} |")
     lines += [
-        '',
-        '## Rendered screens',
-        '',
-        '![Every rendered screen](contact-sheet.svg)',
-        '',
+        "",
+        "## Rendered screens",
+        "",
+        "![Every rendered screen](contact-sheet.svg)",
+        "",
     ]
-    lines += ['| Screen | File |', '| --- | --- |']
+    lines += ["| Screen | File |", "| --- | --- |"]
     for name, caption in sheet.shots:
-        lines.append(f'| {caption} | `{name}` |')
+        lines.append(f"| {caption} | `{name}` |")
     if sheet.failures:
         lines += [
-            '## Remaining visual defects',
-            '',
+            "## Remaining visual defects",
+            "",
         ]
         for row in sheet.failures:
-            lines.append(f'- {row.viewport} ({row.mode}): {row.check} - {row.detail}')
-        lines.append('')
+            lines.append(f"- {row.viewport} ({row.mode}): {row.check} - {row.detail}")
+        lines.append("")
     lines += [
-        '## Accessibility notes',
-        '',
+        "## Accessibility notes",
+        "",
         '- Every control carries a text label; the destructive control says "Emergency stop", not only red.',
-        '- The compact assistant states that no audio is captured, because no microphone is configured.',
-        '- The command input keeps a visible focus ring and is reachable by keyboard.',
-        '- Status is never carried by colour alone: every state also carries a word.',
-        '',
-        '## Windows scaling',
-        '',
-        'NOT RUN. The viewports above are browser emulations. Windows display scaling at 100%,',
-        '125%, 150% and 200% needs the owner\'s own screen and is recorded as not run.',
-        '',
+        "- The compact assistant states that no audio is captured, because no microphone is configured.",
+        "- The command input keeps a visible focus ring and is reachable by keyboard.",
+        "- Status is never carried by colour alone: every state also carries a word.",
+        "",
+        "## Windows scaling",
+        "",
+        "NOT RUN. The viewports above are browser emulations. Windows display scaling at 100%,",
+        "125%, 150% and 200% needs the owner's own screen and is recorded as not run.",
+        "",
     ]
-    path = out_dir / 'ui-review.md'
-    path.write_text('\n'.join(lines), encoding='utf-8')
+    path = out_dir / "ui-review.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
     return path
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--out', default='docs/evidence/ui-review', help='where to write the sheet')
-    parser.add_argument('--server-url', default='', help='a running JARVIS to render against')
-    parser.add_argument('--chromium', default='', help='the Chromium executable to drive')
+    parser.add_argument("--out", default="docs/evidence/ui-review", help="where to write the sheet")
+    parser.add_argument("--server-url", default="", help="a running JARVIS to render against")
+    parser.add_argument("--bootstrap-url", default="", help="the one-time URL that opens the owner session")
+    parser.add_argument("--fixture", action="store_true", help="serve a fixture API instead of the real backend")
+    parser.add_argument("--chromium", default="", help="the Chromium executable to drive")
     args = parser.parse_args(argv)
 
     out_dir = (PROJECT_ROOT / args.out).resolve() if not Path(args.out).is_absolute() else Path(args.out)
@@ -463,39 +522,49 @@ def main(argv: list[str]) -> int:
 
     server: ThreadingHTTPServer | None = None
     thread: threading.Thread | None = None
+    backend: Any = None
     base_url = args.server_url
-    source_note = 'the running JARVIS the owner pointed the script at'
+    bootstrap_url = args.bootstrap_url
+    source_note = "the running JARVIS the owner pointed the script at"
     if not base_url:
-        if not (HUD_DIST / 'index.html').is_file():
-            print(f'the HUD is not built: {HUD_DIST} is missing', file=sys.stderr)
+        if not (HUD_DIST / "index.html").is_file():
+            print(f"the HUD is not built: {HUD_DIST} is missing", file=sys.stderr)
             return 2
         port = _free_port()
-        handler = _make_handler(_fixture_payloads(), HUD_DIST)
-        server = ThreadingHTTPServer(('127.0.0.1', port), handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        base_url = f'http://127.0.0.1:{port}/'
-        source_note = (
-            'a local fixture API, because this build machine has no package index and cannot'
-            ' install FastAPI. A fixture is not a live backend: the real backend states are'
-            ' proved by the backend test suite, not by this sheet.'
-        )
+        if args.fixture:
+            handler = _make_handler(_fixture_payloads(), HUD_DIST)
+            server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base_url = f"http://127.0.0.1:{port}/"
+            source_note = (
+                "a local fixture API. A fixture proves the layout, not the states."
+            )
+        else:
+            from hud_interaction_review import Backend
+
+            backend = Backend(Path(os.environ.get("TMPDIR", "/tmp")) / "mcore-ui-review", port)
+            backend.start()
+            base_url = f"http://127.0.0.1:{port}/"
+            bootstrap_url = backend.bootstrap_url
+            source_note = "the real JARVIS backend, started by this script"
 
     sheet = Sheet(commit=_git_commit(), server=base_url)
+    uncommitted = _uncommitted()
     try:
-        capture(sheet, base_url, out_dir, args.chromium or None)
+        capture(sheet, base_url, out_dir, args.chromium or None, bootstrap_url)
     finally:
         if server is not None:
             server.shutdown()
-    path = write_sheet(sheet, out_dir, source_note)
+        if backend is not None:
+            backend.stop()
+    path = write_sheet(sheet, out_dir, source_note, uncommitted)
     contact = write_contact_sheet(sheet, out_dir)
     passed = len(sheet.rows) - len(sheet.failures)
-    print(f'{passed} passed, {len(sheet.failures)} failed, {len(sheet.rows)} checks -> {path}')
+    print(f"{passed} passed, {len(sheet.failures)} failed, {len(sheet.rows)} checks -> {path}")
     if contact is not None:
-        print(f'contact sheet -> {contact}')
+        print(f"contact sheet -> {contact}")
     return 0 if not sheet.failures else 1
-
-
 
 
 def write_contact_sheet(sheet: Sheet, out_dir: Path) -> Path | None:
@@ -546,11 +615,11 @@ def write_contact_sheet(sheet: Sheet, out_dir: Path) -> Path | None:
             f'<image x="{left}" y="{top + label_height}" width="{thumb_width}" height="{thumb_height}" '
             f'href="data:image/png;base64,{encoded}"/>'
         )
-    parts.append('</svg>')
+    parts.append("</svg>")
     path = out_dir / "contact-sheet.svg"
     path.write_text("\n".join(parts), encoding="utf-8")
     return path
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))

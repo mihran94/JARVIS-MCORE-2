@@ -22,7 +22,11 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 | SEC-01 | Owner-controlled policy | **VERIFIED** | R0 allow, R1/R2 exact single-use approval, R3 denied. `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py` |
 | SEC-02 | Emergency stop | **VERIFIED** | Blocks dispatch immediately, cancels eligible work, releases held input, reports in-flight. Proven from the HUD in `tests/e2e/test_hud_e2e.py`; 25 tasks cancelled in 58 ms in `tests/integration/test_performance.py` |
 | FILE-01 | File workspace | **VERIFIED** | Fresh file, byte-verified read-back, checksum, exact path; traversal, overwrite and reparse points refused. `tests/security/test_workspace_escape.py` |
-| UI-01 | M-CORE HUD | **VERIFIED** | 25 unit tests plus a real-server/real-browser suite (`tests/e2e/test_hud_e2e.py`, 6 passed). The Computer control action row is visible at 1280×720 without scrolling and clear of the command bar |
+| UI-01 | M-CORE HUD | **PARTIAL** | The HUD is connected to the real backend and the evidence is measured rather than asserted: 48 unit and component tests, a layout review of **60 checks** over 5 viewports in 2 modes against the **real JARVIS server**, and an interaction review of **19 checks** against the same real server covering approval, denial, emergency stop in both modes, resume, cancel, restart recovery and Tamil/Tanglish/English/French content. **Missing:** the owner has not reviewed the real UI on their own screen, Windows display scaling at 100/125/150/200 % is **NOT RUN**, and the screens were rendered in a Linux browser, not in a Windows browser |
+| UX-01 | Design system, compact corner and Mission Workspace | **PARTIAL** | One token inventory (`apps/hud/src/design/tokens.ts` with `tokens.css`), the stylesheet diffed against it by a test and 15 colour pairs measured against their WCAG 2.2 AA target by two independent implementations. The compact corner has an owner-selectable placement that is remembered and always re-derived from the current work area; the workspace and the corner share one task and session state. **Missing:** Windows display scaling, the owner's own screen review, and a Windows browser |
+| UX-02 | Accurate states, approvals, interruption and recovery | **PARTIAL** | Verified against the real backend: an R1 action is offered for exact approval, the approval is accepted, bound to its action hash and consumed once, the approved action runs and is verified, a denial produces no effect, the emergency stop is reachable in both modes and refuses new work, execution resumes, and the durable state and the audit chain survive a backend restart. **Missing:** stop speaking and interrupt, because no voice provider is configured - the controls say so instead of pretending |
+| INT-01 | A natural goal becomes a typed plan | **NOT TESTED** | The deterministic mock planner produces typed plans and the whole approve/run/verify path is proven against it. **Missing:** no authorised provider, so no real inference, no paraphrase suite and no held-out evaluation |
+| MIS-01 | Durable mission checkpoints and a safe resume | **PARTIAL** | The task, its plan version, its actions, its approvals and its audit trail survive a restart of the real backend, and the chain reports no break. **Missing:** an uncertain-effect reconciliation for a real external effect, and no restart while an action is dispatched |
 | **VOI-01** | Live multilingual voice | **PARTIAL** | Voice architecture + transports exist and are fixture-tested (282 tests): 5 provider adapters, recorded selection, streaming, wake word, VAD, barge-in, mute that provably stops capture, device recovery, echo/noise modes, four-language detection, context, voice-to-task planning, resilience, spend caps, Gemini Live transport, microphone backend. **Missing:** no credential, no authorisation flag and no transport wired, so no live session; the real `websockets` client and `sounddevice` are absent here; Tamil/Tanglish/French acceptance needs the owner's speech |
 | **WIN-01** | Windows operator | **PARTIAL** | Real system statistics; the control engine exists. **Missing:** an owner-observed live desktop workflow, additionally blocked by `mfc140u.dll` (see `docs/CTRL01_MFC140U_DIAGNOSIS.md`) |
 | **CTRL-01** | Universal app and browser control | **PARTIAL** | Typed tools, scoped sessions, exclusive lease, target/process/window/DPI/focus/freshness verification, owner takeover, emergency release; **plus** the restricted command broker, verified downloads, Chrome/Edge/Firefox engine selection and an evidence-backed compatibility matrix (126 new tests). **Missing:** an owner-observed mouse-and-keyboard workflow and one authorised real browser submission; `EXERCISED_APPS` is empty so no application is reported `supported` |
@@ -50,6 +54,9 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 | Database backup, restore and retention | **VERIFIED** | `src/jarvis/storage/backup.py`, CLI-wired, 21 tests |
 | Crash recovery | **VERIFIED** | Real SIGKILL recovery test |
 | Playwright HUD end-to-end | **VERIFIED** | 6 tests against a real server and browser |
+| HUD layout review against the real backend | **VERIFIED** | `scripts/hud_ui_review.py`: 60 checks over 5 viewports in 2 modes, 0 failures. `docs/evidence/ui-review/ui-review.md` |
+| HUD interaction review against the real backend | **VERIFIED** | `scripts/hud_interaction_review.py`: 19 checks covering approval, denial, emergency stop in both modes, resume, cancel, restart recovery and multilingual content, 0 failures. `docs/evidence/ui-review/interaction-review.md` |
+| Design token contrast | **VERIFIED** | 15 colour pairs measured against their WCAG 2.2 AA target by two independent implementations (`apps/hud/src/design/tokens.ts`, `tests/security/test_hud_design_tokens.py`) |
 | OWASP agentic regression coverage | **VERIFIED** | `tests/security/test_asi_regressions.py` plus the new refusal suites |
 | OS isolation for generated code | **PARTIAL** | The Linux backend proves filesystem, network, process, credential and resource isolation at run time. The Windows AppContainer backend runs on a **real Windows runner** (`windows-latest`, Python 3.12 and 3.13) and the contract holds: verified implies every property demonstrated, otherwise a reason, the evidence and a refusal. The reason is now **measured**: the probe's child exits with `0xC0000135` (`STATUS_DLL_NOT_FOUND`) because the AppContainer identity holds no access to the interpreter, and the launcher deliberately grants it none because granting it would rewrite the host's access-control lists. The probe's exit status, stdout and stderr are part of the report. The Windows sandbox is therefore still **NOT TESTED** as a verified isolation |
 | Windows CI | **PARTIAL** | The hosted Windows jobs run the full backend suite on `windows-latest` (Python 3.12 and 3.13). They are green apart from the one sandbox test that asserts a *verified* Windows isolation, which cannot pass while the child cannot load the interpreter. The Ubuntu, HUD and secret-scan jobs are green. |
@@ -61,16 +68,21 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 * A real microphone, speaker, camera or desktop input device.
 * A paired phone.
 * Soak, performance and language-accuracy measurements on the owner's hardware.
+* Windows display scaling at 100 %, 125 %, 150 % and 200 %. The browser emulation in the
+  review sheet is labelled as emulation and is not the same thing.
+* The HUD rendered in a Windows browser, on the owner's own screen.
 * A Windows host where the AppContainer probe **does** demonstrate the isolation. The probe ran
   on the hosted Windows runner and reported that it could not, with the reason and the evidence;
   the sandbox is implemented, contract-tested and still unverified there.
 
 ## Owner-only actions, in roadmap order
 
-1. *(optional)* Review `ci/ci-workflow.patch` for the fuller hardened workflow. The current workflow explicitly installs `tzdata`; this alone does not establish that Windows CI passed.
-2. Authorise exactly one AI/voice provider with a spending cap; the credential is entered locally, never in chat, source, a URL or a log.
-3. Approve installing the Visual C++ redistributable **with the MFC component** from Microsoft, if live desktop control is wanted (`docs/CTRL01_MFC140U_DIAGNOSIS.md`).
-4. Run the four-language voice acceptance, the scoped desktop workflow and one browser workflow.
-5. Configure Google Cloud OAuth, then approve a private YouTube upload separately.
-6. Authorise the Windows PC update (`docs/PC_UPDATE_PREPARATION.md`).
-7. Choose a `LICENSE`.
+1. **Choose how the Windows sandbox may reach an interpreter.** The launcher refuses to change the host's access-control lists on its own, so the container cannot load the interpreter and the sandbox stays unverified. The options are a self-contained runtime copy the container can already traverse, an owner-approved install-time access grant, or a launcher with a watchdog that revokes the grant if it is killed. This is a decision about the owner's own machine, not a detail.
+2. *(optional)* Review `ci/ci-workflow.patch` for the fuller hardened workflow. The current workflow explicitly installs `tzdata`; this alone does not establish that Windows CI passed.
+3. Authorise exactly one AI/voice provider with a spending cap; the credential is entered locally, never in chat, source, a URL or a log.
+4. Approve installing the Visual C++ redistributable **with the MFC component** from Microsoft, if live desktop control is wanted (`docs/CTRL01_MFC140U_DIAGNOSIS.md`).
+5. Run the four-language voice acceptance, the scoped desktop workflow and one browser workflow.
+6. Review the HUD on the owner's own Windows screen, at 100 %, 125 %, 150 % and 200 % scaling. The browser emulation in the review sheet is not the same evidence.
+7. Configure Google Cloud OAuth, then approve a private YouTube upload separately.
+8. Authorise the Windows PC update (`docs/PC_UPDATE_PREPARATION.md`).
+9. Choose a `LICENSE`.

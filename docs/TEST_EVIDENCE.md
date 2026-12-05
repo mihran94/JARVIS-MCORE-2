@@ -18,7 +18,8 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
 | HUD unit and component tests | **PASS** | 48 tests: `npm run test` |
 | HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
-| HUD UI review sheet | **PASS** | 60 checks over 5 viewports in 2 modes, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| HUD UI review sheet | **PASS** | 60 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| HUD interaction review against the real backend | **PASS** | 19 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the compact corner: `docs/evidence/ui-review/interaction-review.md` |
 | Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
 | A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
 
@@ -43,13 +44,18 @@ python scripts/hud_ui_review.py --out docs/evidence/ui-review --chromium /usr/lo
                                                -> 60 passed, 0 failed, 60 checks
 ```
 
-### The UI review was rendered against a fixture
+### The UI review was rendered against the real backend
 
-The build machine has no package index, so FastAPI cannot be installed and the real
-server cannot run here. The review script therefore served the built HUD against a
-fixture API, and the review sheet says so in its own header. A fixture is not a live
-backend: the real backend states are proved by the backend test suite, and the owner can
-re-run the same script against a running JARVIS with `--server-url`.
+Both review scripts start the **real** JARVIS server themselves, open the built HUD in a
+real browser, and redeem the one-time owner URL, so the screens and the measurements come
+from the real API and the real session. `--fixture` still serves a fixture API for a layout
+check without a backend, and `--server-url` points either script at a JARVIS the owner
+already runs. The sheet records the exact revision the HUD was built from and every
+uncommitted change that was in the tree when it was captured.
+
+The screenshots are committed as a self-contained SVG with the images embedded, because the
+GitHub connector carries text only: a binary upload is UTF-8 encoded on the way in and
+comes back changed. `scripts/hud_ui_review.py` regenerates the individual PNG files.
 
 **Date:** 2026-12-04
 **Host:** Windows 10 Pro 22H2 (build 19045), x64
