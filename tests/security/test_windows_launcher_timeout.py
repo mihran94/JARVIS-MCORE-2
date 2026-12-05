@@ -1,5 +1,6 @@
 """Interrupt the real Windows launcher after setup on a disposable Actions runner."""
 
+import ctypes
 import json
 import os
 import subprocess
@@ -13,13 +14,24 @@ from jarvis.selfdev.isolation_windows import WindowsAppContainerIsolation
 
 
 def snapshot(paths):
-    env = dict(os.environ, JARVIS_ACL_PATHS=json.dumps(sorted(map(str, paths))))
-    script = (
-        "$ErrorActionPreference='Stop'; "
-        "foreach ($p in (ConvertFrom-Json $env:JARVIS_ACL_PATHS)) { "
-        "(Get-Acl -LiteralPath $p).Sddl }"
-    )
-    return subprocess.check_output(['powershell.exe', '-NoProfile', '-Command', script], env=env, text=True)
+    security = ctypes.windll.advapi32
+    kernel = ctypes.windll.kernel32
+    descriptors = {}
+    for path in paths:
+        descriptor = ctypes.c_void_p()
+        code = security.GetNamedSecurityInfoW(
+            str(path), 1, 4, None, None, None, None, ctypes.byref(descriptor)
+        )
+        if code:
+            raise OSError(code, f'Cannot read DACL for {path}')
+        try:
+            size = security.GetSecurityDescriptorLength(descriptor)
+            assert size > 0
+            descriptors[path] = ctypes.string_at(descriptor, size)
+        finally:
+            kernel.LocalFree(descriptor)
+    return descriptors
+
 
 
 @pytest.mark.skipif(
