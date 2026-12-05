@@ -27,6 +27,28 @@ export function BottomBar({
 }: BottomBarProps) {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return;
+    const style = document.documentElement.style;
+    const previous = style.getPropertyValue('--bottombar-offset');
+    const measure = () => {
+      const height = footer.getBoundingClientRect().height;
+      if (height > 0) style.setProperty('--bottombar-offset', `${height}px`);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(footer);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      if (previous) style.setProperty('--bottombar-offset', previous);
+      else style.removeProperty('--bottombar-offset');
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -39,7 +61,7 @@ export function BottomBar({
   }, []);
 
   return (
-    <footer className="bottombar">
+    <footer className="bottombar" ref={footerRef}>
       <button
         type="button"
         className="btn"

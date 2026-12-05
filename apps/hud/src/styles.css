@@ -756,6 +756,49 @@ h3 {
   min-height: 0;
 }
 
+.mission-workflows {
+  grid-column: 1 / -1;
+}
+
+.mission-workflows .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--mc-space-8);
+}
+
+.mission-workflows form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  max-width: 42rem;
+}
+
+.mission-workflows input,
+.mission-workflows textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  padding: var(--mc-space-8);
+  color: inherit;
+  background: var(--mc-bg-surface-sunken);
+  border: 1px solid currentColor;
+  border-radius: var(--mc-radius-sm);
+}
+
+.mission-workflows input:focus-visible,
+.mission-workflows textarea:focus-visible {
+  outline: var(--mc-focus-ring-width) solid var(--mc-accent-primary);
+  outline-offset: var(--mc-focus-ring-offset);
+}
+
+.mission-workflows li,
+.mission-workflows p,
+.mission-workflows strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 /* The page's command bar is sticky, so it floats over the bottom of the viewport.
    The panel reserves room for that footer, so the panel's last content is not
    permanently hidden behind it. The action row is sticky inside the panel's own
@@ -800,7 +843,7 @@ h3 {
 
 .panel-pinned .panel-actions {
   /* Above the sticky command bar, never behind it. */
-  bottom: var(--bottombar-h);
+  bottom: var(--bottombar-offset, var(--bottombar-h));
   z-index: 3;
 }
 

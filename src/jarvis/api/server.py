@@ -338,6 +338,10 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         return mission.as_dict()
 
     # ---------------------------------------------------------------- workflows
+    def assert_workflow_revision(workflow_id: str, expected_version: int | None) -> None:
+        if expected_version is not None and app.memory.workflows.get(workflow_id).version != expected_version:
+            raise Refused('Workflow changed. Refresh before deciding.', code='workflow_changed')
+
     @api.get('/api/workflows')
     def list_workflows() -> dict[str, Any]:
         """The review surface: every workflow, what it does and what changed."""
@@ -361,28 +365,33 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/workflows/{workflow_id}/approve')
     def approve_workflow(workflow_id: str, body: WorkflowOwnerRequest) -> dict[str, Any]:
         workflow = app.memory.workflows.approve(
-            workflow_id, owner_id=body.owner_id, notes=body.reason
+            workflow_id, owner_id=body.owner_id, notes=body.reason,
+            expected_version=body.expected_version,
         )
         hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
         return workflow.as_dict()
 
     @api.post('/api/workflows/{workflow_id}/reject')
     def reject_workflow(workflow_id: str, body: WorkflowOwnerRequest) -> dict[str, Any]:
-        workflow = app.memory.workflows.reject(
-            workflow_id, owner_id=body.owner_id, reason=body.reason
-        )
+        with app.db.tx():
+            assert_workflow_revision(workflow_id, body.expected_version)
+            workflow = app.memory.workflows.reject(
+                workflow_id, owner_id=body.owner_id, reason=body.reason
+            )
         hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
         return workflow.as_dict()
 
     @api.post('/api/workflows/{workflow_id}/versions')
     def publish_workflow_version(workflow_id: str, body: WorkflowVersionRequest) -> dict[str, Any]:
-        workflow = app.memory.workflows.publish_version(
-            workflow_id,
-            steps=body.steps,
-            name=body.name,
-            notes=body.notes,
-            owner_id=app.orchestrator.owner_id,
-        )
+        with app.db.tx():
+            assert_workflow_revision(workflow_id, body.expected_version)
+            workflow = app.memory.workflows.publish_version(
+                workflow_id,
+                steps=body.steps,
+                name=body.name,
+                notes=body.notes,
+                owner_id=app.orchestrator.owner_id,
+            )
         hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
         return workflow.as_dict()
 
@@ -405,7 +414,9 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.delete('/api/workflows/{workflow_id}')
     def delete_workflow(workflow_id: str, body: WorkflowOwnerRequest) -> dict[str, Any]:
-        app.memory.workflows.delete(workflow_id, owner_id=body.owner_id)
+        with app.db.tx():
+            assert_workflow_revision(workflow_id, body.expected_version)
+            app.memory.workflows.delete(workflow_id, owner_id=body.owner_id)
         hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
         return {'deleted': workflow_id}
 

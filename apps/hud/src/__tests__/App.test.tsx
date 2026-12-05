@@ -71,6 +71,8 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
   const routes: Record<string, unknown> = {
     '/api/session': { owner_id: 'local-owner', csrf_token: 'csrf-token', expires_at: 1 },
     '/api/status': STATUS,
+    '/api/missions': { missions: [] },
+    '/api/workflows': { workflows: [] },
     '/api/system': SYSTEM,
     '/api/capabilities': {
       phase: 1,
@@ -203,10 +205,12 @@ describe('App', () => {
     stubFetch();
     render(<App />);
     await screen.findByText('IDLE');
+    await screen.findByText('No missions yet.');
     fireEvent.click(screen.getByTestId('mode-toggle'));
     expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
     expect(document.querySelector('footer.bottombar')).toBeNull();
     fireEvent.click(screen.getByTestId('compact-expand'));
+    await screen.findByText('No missions yet.');
     expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
   });

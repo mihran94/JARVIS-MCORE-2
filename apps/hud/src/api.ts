@@ -7,6 +7,8 @@
 
 import type {
   ApiError,
+  Mission,
+  Workflow,
   AuditResponse,
   Capabilities,
   ControlApp,
@@ -89,6 +91,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  missions: () => request<{ missions: Mission[] }>('/api/missions'),
+  createMission: (goal: string, checkpoints: string[]) =>
+    request<Mission>('/api/missions', {
+      method: 'POST', body: JSON.stringify({ goal, checkpoints }),
+    }),
+  completeMission: (id: string) =>
+    request<Mission>(`/api/missions/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
+  workflows: () => request<{ workflows: Workflow[] }>('/api/workflows'),
+  proposeWorkflow: (name: string, steps: string[]) =>
+    request<Workflow>('/api/workflows', {
+      method: 'POST', body: JSON.stringify({ name, steps, source: 'owner' }),
+    }),
+  approveWorkflow: (workflow: Workflow, ownerId: string) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(workflow.workflow_id)}/approve`, {
+      method: 'POST', body: JSON.stringify({ owner_id: ownerId, expected_version: workflow.version }),
+    }),
+  rejectWorkflow: (workflow: Workflow, ownerId: string) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(workflow.workflow_id)}/reject`, {
+      method: 'POST', body: JSON.stringify({ owner_id: ownerId, expected_version: workflow.version }),
+    }),
+  publishWorkflowVersion: (id: string, version: number, name: string, steps: string[]) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(id)}/versions`, {
+      method: 'POST', body: JSON.stringify({ name, steps, expected_version: version }),
+    }),
+  deleteWorkflow: (workflow: Workflow, ownerId: string) =>
+    request<{ deleted: string }>(`/api/workflows/${encodeURIComponent(workflow.workflow_id)}`, {
+      method: 'DELETE', body: JSON.stringify({ owner_id: ownerId, expected_version: workflow.version }),
+    }),
+  setWorkflowEnabled: (id: string, enabled: boolean) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`, {
+      method: 'POST',
+    }),
+  workflowVersions: (id: string) => request<{
+    versions: Array<{ content_version: number; name: string; steps: string[] }>;
+  }>(`/api/workflows/${encodeURIComponent(id)}/versions`),
   session: () => request<SessionInfo>('/api/session'),
   status: () => request<StatusResponse>('/api/status'),
   system: () => request<SystemStats>('/api/system'),

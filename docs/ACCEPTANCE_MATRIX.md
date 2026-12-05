@@ -1,6 +1,6 @@
-# Acceptance matrix | Master Blueprint v1.2 + Complete Execution Roadmap v1.3
+# Acceptance matrix | Blueprint v1.2 + v1.3 Upgrade + Roadmap v1.4
 
-**Date:** 2026-12-04. **Branch:** `dev/master-development`. **Commit:** see `docs/DEVELOPMENT_PROGRESS.md`.
+**Date:** 2026-12-05. **Branch:** `dev/windows-job-limit-abi`. **Commit:** see `docs/DEVELOPMENT_PROGRESS.md`.
 
 States used here, and only these:
 
@@ -89,9 +89,7 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
   every property there and refuses everywhere else, which is the designed behaviour.
 * A vendor receipt. The uncertain-effect reconciliation is proven against a controlled
   local sink, not against a live provider.
-* A HUD panel for missions and for the workflow review. Both are complete in the backend,
-  the API and the CLI, and the adapter registry and the setup steps already appear in the
-  *Delivered phases* panel.
+* Owner Windows acceptance of the new missions and workflow-review panel. The panel now supports mission creation/progress, completion gates, workflow proposals, review, version history, edits, rejection, enable/disable and confirmed deletion. Component, API and real-server browser evidence is recorded in `docs/evidence/mission-workflows/review.md`.
 
 ## Owner-only actions, in roadmap order
 
@@ -104,3 +102,7 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 7. Configure Google Cloud OAuth, then approve a private YouTube upload separately.
 8. Authorise the Windows PC update (`docs/PC_UPDATE_PREPARATION.md`).
 9. Choose a `LICENSE`.
+
+## Mission and workflow HUD integration, 2026-12-05
+
+The Missions and workflows panel uses the existing authenticated API. A review carries the displayed workflow revision. Stale approval, edits, rejection and deletion are refused. The approval service also refuses a revision changed between its read and write. The browser test covers mission creation, blocked premature completion, workflow approval, edit-to-candidate transition, version history and confirmed deletion. The control action row uses the measured command-bar height to avoid overlap after wrapping or font changes. See `docs/evidence/mission-workflows/review.md` for exact validation and outstanding Windows checks.

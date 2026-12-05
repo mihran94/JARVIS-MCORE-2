@@ -19,6 +19,7 @@ import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
 import { CompactCorner } from './components/CompactCorner';
+import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
 import {
   readStoredCorner,
   readStoredMode,
@@ -412,6 +413,7 @@ export default function App() {
         <ControlPanel onNotice={notify} />
         <SelfDevPanel onNotice={notify} />
         <CapabilitiesPanel onNotice={notify} />
+        <MissionWorkflowsPanel ownerId={session?.owner_id ?? null} connected={connected} />
       </div>
 
       <BottomBar

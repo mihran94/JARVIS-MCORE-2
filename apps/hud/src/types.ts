@@ -406,3 +406,30 @@ export interface ApiError {
   error_code: string;
   message: string;
 }
+
+export interface Mission {
+  mission_id: string;
+  goal: string;
+  status: string;
+  plan_version: number;
+  ready_to_complete: boolean;
+  progress: { total: number; settled: number; verified: number; percent: number };
+  checkpoints: Array<{
+    checkpoint_id: string; title: string; status: string;
+    detail: string | null; evidence_count: number;
+  }>;
+}
+
+export interface Workflow {
+  workflow_id: string;
+  name: string;
+  steps: string[];
+  status: string;
+  version: number;
+  content_version: number;
+  version_count: number;
+  disabled: boolean;
+  is_reusable: boolean;
+  awaiting_decision: boolean;
+  changes: { added: string[]; removed: string[] };
+}

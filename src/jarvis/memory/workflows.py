@@ -206,9 +206,12 @@ class WorkflowRegistry:
         owner_id: str | None = None,
         notes: str | None = None,
         ts: float | None = None,
+        expected_version: int | None = None,
     ) -> Workflow:
         """Approve a candidate. Only the owner can make a workflow reusable."""
         workflow = self.get(workflow_id)
+        if expected_version is not None and workflow.version != expected_version:
+            raise Refused('Workflow changed. Review the current version before approving.', code='workflow_changed')
         if not owner_id:
             raise Refused(
                 'A workflow approval needs an owner identity', code='workflow_approval_requires_owner'
@@ -219,7 +222,7 @@ class WorkflowRegistry:
         with self.db.tx() as cur:
             cur.execute(
                 'UPDATE memory_workflows SET status = ?, approved_at = ?, approved_by = ?, notes = ?, '
-                'updated_at = ?, version = version + 1 WHERE workflow_id = ?',
+                'updated_at = ?, version = version + 1 WHERE workflow_id = ? AND version = ?',
                 (
                     WorkflowStatus.APPROVED.value,
                     stamp,
@@ -227,8 +230,11 @@ class WorkflowRegistry:
                     notes if notes is not None else workflow.notes,
                     stamp,
                     workflow_id,
+                    workflow.version,
                 ),
             )
+            if cur.rowcount != 1:
+                raise Refused('Workflow changed. Review the current version before approving.', code='workflow_changed')
         self._audit('workflow.approved', self.get(workflow_id), {'owner_id': owner_id})
         return self.get(workflow_id)
 

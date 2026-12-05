@@ -131,6 +131,7 @@ class WorkflowVersionRequest(BaseModel):
     steps: list[str] | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class WorkflowOwnerRequest(BaseModel):
@@ -140,3 +141,4 @@ class WorkflowOwnerRequest(BaseModel):
 
     owner_id: str = Field(default='local-owner', min_length=1, max_length=64)
     reason: str | None = Field(default=None, max_length=2000)
+    expected_version: int | None = Field(default=None, ge=1)

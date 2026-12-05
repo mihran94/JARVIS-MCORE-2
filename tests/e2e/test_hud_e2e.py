@@ -15,11 +15,12 @@ cannot start rather than quietly reporting success.
 from __future__ import annotations
 
 import os
+import queue
 import re
-import select
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -75,27 +76,36 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         text=True,
         bufsize=1,
     )
+    output: queue.Queue[str] = queue.Queue()
+    assert process.stdout is not None
+
+    def read_output() -> None:
+        for line in process.stdout:
+            output.put(line)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
     bootstrap_url = ''
     deadline = time.monotonic() + 60
-    assert process.stdout is not None
     while time.monotonic() < deadline and not bootstrap_url:
-        ready, _, _ = select.select([process.stdout], [], [], 1.0)
-        if not ready:
-            continue
-        line = process.stdout.readline()
-        if not line:
+        try:
+            line = output.get(timeout=max(0.01, deadline - time.monotonic()))
+        except queue.Empty:
             break
         match = BOOTSTRAP_RE.search(line)
         if match:
             bootstrap_url = match.group(1)
     if not bootstrap_url:
         process.kill()
+        process.wait(timeout=15)
+        reader.join(timeout=5)
         pytest.fail('the server never printed a bootstrap URL')
     instance = Server(process, port, bootstrap_url)
     try:
         yield instance
     finally:
         instance.stop()
+        reader.join(timeout=5)
 
 
 def _launch(driver):
@@ -233,3 +243,46 @@ def test_emergency_stop_from_the_ui_blocks_new_work(page) -> None:
     page.wait_for_timeout(1000)
     text = page.inner_text('body').lower()
     assert 'stop' in text
+
+
+def test_mission_creation_and_workflow_review_use_the_real_backend(page) -> None:
+    panel = page.get_by_role('region', name='Missions and workflows')
+    panel.get_by_label('Mission goal').fill('Review the system report')
+    panel.get_by_label('Checkpoints, one per line').fill('Verify report content')
+    panel.get_by_role('button', name='Create mission', exact=True).click()
+    panel.get_by_text('Review the system report', exact=True).wait_for()
+    assert panel.get_by_role('button', name='Complete mission').is_disabled()
+    review_dir = os.environ.get('JARVIS_REVIEW_DIR')
+    if review_dir:
+        Path(review_dir).mkdir(parents=True, exist_ok=True)
+        panel.scroll_into_view_if_needed()
+        panel.screenshot(path=str(Path(review_dir) / 'missions-panel.png'))
+
+    panel.get_by_role('button', name='Workflow review', exact=True).click()
+    panel.get_by_label('Workflow name').fill('Local report review')
+    panel.get_by_label('Steps, one per line').fill('Collect statistics\nVerify report')
+    panel.get_by_role('button', name='Propose workflow', exact=True).click()
+    panel.get_by_text('Local report review', exact=True).wait_for()
+    with page.expect_response(lambda response: response.url.endswith('/approve')) as approved:
+        panel.get_by_role('button', name='Approve reviewed version').click()
+    assert approved.value.status == 200
+    panel.get_by_text('approved', exact=True).wait_for()
+    if review_dir:
+        panel.screenshot(path=str(Path(review_dir) / 'workflows-panel.png'))
+    panel.get_by_role('button', name='Edit proposal').click()
+    panel.get_by_label('Steps, one per line').fill('Collect statistics\nVerify checksum')
+    with page.expect_response(lambda response: response.url.endswith('/versions') and response.request.method == 'POST') as published:
+        panel.get_by_role('button', name='Publish revised proposal').click()
+    assert published.value.status == 200
+    panel.get_by_text('candidate', exact=True).wait_for()
+    panel.get_by_role('button', name='Version history').click()
+    panel.get_by_text('Version 1 · Local report review', exact=True).wait_for()
+    panel.get_by_text('Version 2 · Local report review', exact=True).wait_for()
+    panel.get_by_role('button', name='Delete workflow', exact=True).click()
+    panel.get_by_role('button', name='Keep workflow').click()
+    assert panel.get_by_text('Local report review', exact=True).is_visible()
+    panel.get_by_role('button', name='Delete workflow', exact=True).click()
+    with page.expect_response(lambda response: response.request.method == 'DELETE') as deleted:
+        panel.get_by_role('button', name='Confirm delete').click()
+    assert deleted.value.status == 200
+    panel.get_by_text('No workflows proposed yet.', exact=True).wait_for()
