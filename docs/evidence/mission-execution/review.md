@@ -1,7 +1,7 @@
 # Mission execution review
 
-2026-12-05. Source base `dca7a59cd45532b5b69f35a66239fed606a00228` plus the
-mission-runner changes in this commit. Captured before commit against the real
+2026-12-05. Source base `fdfba693425b4f3d5b8f9bcd8866fc9f323df21a` plus the
+mission-control styling changes in this commit. The backend runner is unchanged. Captured before commit against the real
 loopback backend with the deterministic mock planner, synthetic goals and a
 single-use owner session. Browser: Chromium 158 via Playwright on Linux.
 
@@ -37,8 +37,14 @@ not Windows DPI or actual model-inference evidence.
 
 | Rendered asset | SHA-256 |
 |---|---|
-| index-CFioEx5j.js | eb2e1a31b3392f624f1746030ee10d256436c7c28e1a98a3add8ce1ebff5b341 |
-| index-Db7AJW5l.css | 2d4d441f2d260e7574d11231323d174b86d7b70dc652d6892b4b30c843047743 |
+| index-Bla33LVu.js | ab0f1a64c7666e8095da2f783ce678996434f04acaf5fa82cd209912134d4f42 |
+| index-Cm7sq0kZ.css | c614f07ad849aceaaf9503f0b94f6fd0c11870f97716f660ffb37386669bb7a4 |
 
 Actual Windows scaling, owner microphone/speaker, installed Ollama model quality,
 external receipts and live application workflows remain NOT RUN.
+
+
+Visual review caught unthemed default mission buttons. They now use the shared
+button/primary/danger states and a wrapping action row, and the progress bar spans
+the card. The 71 HUD tests, production build and all 8 browser tests passed again
+with the corrected styles; the screenshots above were recaptured from that build.

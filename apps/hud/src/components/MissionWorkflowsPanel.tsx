@@ -110,12 +110,13 @@ export function MissionWorkflowsPanel({ ownerId, connected }: { ownerId: string 
                   {checkpoint.task_id && <p className="muted">Linked task: {checkpoint.task_id}</p>}
                   {checkpoint.detail && <p className="muted">{checkpoint.detail}</p>}
                 </li>)}</ol>
-                {mission.status === 'active' && (!mission.execution || mission.ready_to_complete) && <button type="button"
+                <div className="mission-actions">
+                {mission.status === 'active' && (!mission.execution || mission.ready_to_complete) && <button type="button" className="btn"
                   disabled={!canWrite || !mission.ready_to_complete || !!mission.execution?.interrupted || !!mission.execution?.running}
                   onClick={() => void change(() => api.completeMission(mission.mission_id))}>
                   Complete mission
                 </button>}
-                {mission.status === 'active' && mission.checkpoints.some((c) => !['verified', 'skipped'].includes(c.status)) && <button type="button"
+                {mission.status === 'active' && mission.checkpoints.some((c) => !['verified', 'skipped'].includes(c.status)) && <button type="button" className="btn primary"
                   disabled={!canWrite || mission.checkpoints.length > 8 || !!mission.execution?.running || !!mission.execution?.interrupted}
                   onClick={() => {
                     const checkpoint = mission.checkpoints.find((c) => !['verified', 'skipped'].includes(c.status));
@@ -123,12 +124,13 @@ export function MissionWorkflowsPanel({ ownerId, connected }: { ownerId: string 
                   }}>
                   {mission.execution ? 'Advance mission' : 'Start mission execution'}
                 </button>}
-                {mission.execution?.interrupted && <button type="button" disabled={!canWrite}
+                {mission.execution?.interrupted && <button type="button" className="btn" disabled={!canWrite}
                   onClick={() => void change(() => api.recoverMission(mission.mission_id))}>Recover without execution</button>}
-                {mission.status === 'blocked' && <button type="button" disabled={!canWrite || !!mission.execution?.interrupted}
+                {mission.status === 'blocked' && <button type="button" className="btn primary" disabled={!canWrite || !!mission.execution?.interrupted}
                   onClick={() => void change(() => api.resumeMission(mission.mission_id))}>Resume mission</button>}
-                {['active', 'blocked'].includes(mission.status) && <button type="button" disabled={!canWrite}
+                {['active', 'blocked'].includes(mission.status) && <button type="button" className="btn danger" disabled={!canWrite}
                   onClick={() => void change(() => api.cancelMission(mission.mission_id))}>Cancel mission</button>}
+                </div>
               </li>
             ))}
           </ul>
