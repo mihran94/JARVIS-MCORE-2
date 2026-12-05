@@ -1,10 +1,10 @@
 # HUD interaction review
 
-**Build SHA:** `eadee2d64453f56714df8538f4d0a31143bf9f02`
-**Backend:** http://127.0.0.1:42153/
+**Build SHA:** `57ec9d9270f6ac747d8035dcce246c43438ff03f`
+**Backend:** http://127.0.0.1:47865/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 19 passed, 0 failed, 19 total.
+**Checks:** 21 passed, 0 failed, 21 total.
 
 ## Uncommitted changes at build time
 
@@ -26,11 +26,13 @@ The tree was clean.
 | execution can be resumed | PASS | the command bar offers the normal state again |  |
 | Tamil, Tanglish, English and French goals are rendered | PASS | every goal is in the task queue |  |
 | the multilingual queue is captured | PASS | four languages in the rendered queue | [multilingual-queue.png](multilingual-queue.png) |
+| a very long multilingual goal is rendered whole | PASS | the goal is in the queue and the item overflows: False | [long-multilingual-goal.png](long-multilingual-goal.png) |
+| a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 248 against clientWidth 248 |  |
 | the compact corner shows the same task state as the workspace | PASS | the compact panel shows "எனது கணினியின் நிலையை சரிபார்த்து ஒரு அறிக்கையை ", which is in the workspace queue | [compact-multilingual.png](compact-multilingual.png) |
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 42153 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 47865 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
