@@ -1,10 +1,14 @@
 # HUD UI review sheet
 
-**Build commit:** `dd2426efa82cdfc390066f0e67975ff1c1db2a33`
-**Rendered against:** http://127.0.0.1:55539/
-**Source of the data:** a local fixture API, because this build machine has no package index and cannot install FastAPI. A fixture is not a live backend: the real backend states are proved by the backend test suite, not by this sheet.
+**Build commit:** `dac317a839bfc980ea18a45f0c1fa6f88c1ef7a7`
+**Rendered against:** http://127.0.0.1:37815/
+**Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 60 passed, 0 failed, 60 total.
+
+## Uncommitted changes at build time
+
+The tree was clean.
 
 ## Measured results
 
