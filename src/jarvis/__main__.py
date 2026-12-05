@@ -71,6 +71,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('audit', help='Recent audit events and chain verification')
     p.add_argument('--limit', type=int, default=50)
 
+    p = sub.add_parser('backup', help='Write a verified snapshot of the state database')
+    p.add_argument('--dest', type=Path, default=None, help='Backup directory; defaults to <root>/backups')
+    p.add_argument('--label', default='manual')
+
+    p = sub.add_parser('backups', help='List backups and their manifests')
+    p.add_argument('--dest', type=Path, default=None)
+
+    p = sub.add_parser('verify-backup', help='Recompute every fact a manifest records')
+    p.add_argument('path', type=Path)
+
+    p = sub.add_parser('restore', help='Restore a verified backup; refuses an unverified one')
+    p.add_argument('path', type=Path)
+    p.add_argument('--target', type=Path, default=None, help='Defaults to <root>/state.sqlite3')
+    p.add_argument('--force', action='store_true', help='Replace an existing database')
+
+    p = sub.add_parser('prune-backups', help='Delete old backups; never the newest')
+    p.add_argument('--dest', type=Path, default=None)
+    p.add_argument('--keep', type=int, default=5)
+    p.add_argument('--max-age-days', type=float, default=None)
+
     p = sub.add_parser('serve', help='Start the loopback-only API and HUD')
     p.add_argument('--host', default=None, help='Loopback address; defaults to config server.host')
     p.add_argument('--port', type=int, default=None, help='Port; defaults to config server.port')
@@ -87,6 +107,38 @@ def main(argv: list[str] | None = None) -> int:
         report['config'] = Config.load().describe()
         _emit(report)
         return EXIT_OK if report['ok'] else EXIT_REFUSED
+
+    # Backup maintenance never opens the live database: a restore must not race the
+    # process that owns it, and verification must not modify what it inspects.
+    if args.command in ('backups', 'verify-backup', 'restore', 'prune-backups'):
+        from .storage import backup as backup_module
+
+        try:
+            if args.command == 'backups':
+                _emit({'backups': backup_module.list_backups(args.dest or args.root / 'backups')})
+                return EXIT_OK
+            if args.command == 'verify-backup':
+                report = backup_module.verify_backup(args.path)
+                _emit(report)
+                return EXIT_OK if report['ok'] else EXIT_REFUSED
+            if args.command == 'restore':
+                target = args.target or (args.root / 'state.sqlite3')
+                _emit(backup_module.restore_backup(args.path, target, force=args.force))
+                return EXIT_OK
+            if args.command == 'prune-backups':
+                removed = backup_module.prune_backups(
+                    args.dest or args.root / 'backups',
+                    keep=args.keep,
+                    max_age_seconds=None if args.max_age_days is None else args.max_age_days * 86400,
+                )
+                _emit({'removed': removed})
+                return EXIT_OK
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            return EXIT_REFUSED
 
     try:
         with App.open(args.root, provider=args.provider, profile=args.profile) as app:
@@ -134,6 +186,16 @@ def main(argv: list[str] | None = None) -> int:
                         'events': app.audit.recent(max(1, min(args.limit, 500))),
                     }
                 )
+                return EXIT_OK
+            if args.command == 'backup':
+                from .storage import backup as backup_module
+
+                manifest = backup_module.create_backup(
+                    app.db,
+                    args.dest or app.root / 'backups',
+                    label=args.label,
+                )
+                _emit(manifest.as_dict())
                 return EXIT_OK
             if args.command == 'serve':
                 from .api.server import serve  # imported lazily: the API extra is optional

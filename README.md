@@ -1,24 +1,46 @@
-# JARVIS M-CORE 2.0 | Phase 1 safe core + HUD
+# JARVIS M-CORE 2.0 | local-first personal AI and agent operating platform
 
 A new standalone project. The existing JARVIS-AI project is not used, read for reuse, or
 modified.
 
-**Phase 1 scope:** durable task queue, owner-controlled policy, single-use approvals, audit
-with tamper detection, cancellation and emergency stop, real system statistics, safe
+**Core (Phases 0–1):** durable task queue, owner-controlled policy, single-use approvals,
+audit with tamper detection, cancellation and emergency stop, real system statistics, safe
 workspace file creation, a loopback API and a local HUD.
 
-**Not in Phase 1:** no live AI provider, no microphone, no browser automation, no Windows UI
-Automation, no memory, no MCP, no scheduler. The `mock` provider label means exactly that —
-a deterministic rule-based planner, no inference. The single system report uses real local
-measurements.
+**Delivered engines (Phases 2, 4, 5, 6):** a voice architecture on deterministic fixtures,
+owner-controlled memory with a trusted MCP host and a durable scheduler, a creative studio
+and a ten-stage YouTube workflow with a publish guard, and hardware profiles, an offline
+registry, mobile pairing, a central agent gateway, an office assistant and a paper-trading
+simulation. Every one of them reports honestly what is authorised, what is fixture-backed
+and what is deliberately disabled. See `docs/DEVELOPMENT_PROGRESS.md` and
+`docs/ACCEPTANCE_MATRIX.md`.
 
-No installer, no EXE, no automatic installation, no repository.
+**CTRL-01 Universal Computer Control:** typed broker tools for mouse, keyboard, clipboard
+and window control, plus browser DOM control. Every action is scoped to an owner-approved,
+time-limited session and is verified against a fresh observation of the target.
+See `docs/ADR/ADR-0006-universal-computer-control-engine.md`.
+
+**DEV-SELF-01 Autonomous Self-Development:** JARVIS can find a missing capability, ask an
+authorised AI provider for code, apply it in an isolated Git worktree and prepare a
+reviewable change bundle. Generated-code tests are blocked until a verified OS isolation
+backend exists. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
+
+**Not in this release:** no live AI provider of any kind, no live microphone or speaker
+hardware, no Windows UI Automation acceptance, no authorised Google, weather, news, YouTube,
+creative or broker integration, and no model download. Every transport in the tree is
+unreachable without an injected credential **and** an explicit authorisation flag. The
+`mock` provider label means exactly that — a deterministic rule-based planner, no inference.
+The single system report uses real local measurements.
+
+No installer, no EXE, no automatic installation.
 
 ## Requirements
 
-Python 3.12+ for the backend. The backend dependencies Phase 1 needs (`psutil`,
-`fastapi`, `uvicorn`, `pydantic`, `websockets`, `httpx`, `pytest`) were already present on
-the build machine and are pinned in `pyproject.toml` extras.
+Python 3.12+ for the backend. Dependencies are pinned in `pyproject.toml` extras and
+resolved with hashes in `requirements.lock` (product, tests and lint) and
+`requirements-dev.lock` (adds the browser end-to-end and audit tooling). Install with
+`python -m pip install --require-hashes -r requirements.lock`. `docs/SBOM.cdx.json` is the
+generated CycloneDX SBOM for that set.
 
 The HUD is a React 19 + TypeScript + Vite project and **does** need `npm install` in
 `apps/hud`; its resolved versions are locked in `apps/hud/package-lock.json`. The backend
@@ -156,8 +178,7 @@ npm run build
 npm run test
 ```
 
-263 backend tests: 116 unit, 71 integration, 76 security. Zero failures, zero skips.
-Plus 25 HUD tests: 18 pure-derivation and 7 component.
+Prior recorded baseline: 344 backend tests (117 unit, 71 integration, 156 security), zero failures or skips; plus 25 HUD tests. Check latest branch CI for the new regression coverage.
 
 ## Documentation
 
@@ -166,18 +187,39 @@ Plus 25 HUD tests: 18 pure-derivation and 7 component.
 | `docs/MASTER_BLUEPRINT.md` | The specification this implements |
 | `docs/DEV_REPORT.md` | Hardware, starter baseline, what was built, errors fixed, remaining tasks |
 | `docs/THREAT_MODEL.md` | Controls, non-guarantees, OWASP ASI coverage, known gaps |
-| `docs/ACCEPTANCE_MATRIX.md` | Requirement-by-requirement state and the Phase 1 exit gate |
+| `docs/ACCEPTANCE_MATRIX.md` | Requirement-by-requirement state, including CTRL-01 and DEV-SELF-01 |
 | `docs/TEST_EVIDENCE.md` | Commands, exit codes, live-run observations, what was not tested |
-| `docs/ADR/` | Recorded architecture decisions, including `ADR-0002-react-typescript-vite-hud.md` |
+| `docs/DEVELOPMENT_PROGRESS.md` | Phase status, what was built, verification summary, honest gaps |
+| `docs/KNOWN_ISSUES.md` | Open defects and deferred items, most severe first |
+| `docs/SECURITY_REPORT.md` | Controls for both engines and the deliberate non-guarantees |
+| `docs/MINIMAX_NEXT_TASK.md` | The next agent's instructions |
+| `docs/ADR/` | Recorded architecture decisions |
 | `docs/legacy/PHASE0A_STARTER_TEST.md` | The original starter test, preserved for traceability |
 
 ## Known limitations
 
-- `WIN-01` is partial: app launch and semantic UI Automation are Phase 3.
-- Approval is per-action only; narrowly scoped session permission for R1 is not implemented.
-- No backup, restore or retention workflow yet.
-- No Python lockfile; versions are pinned in `pyproject.toml` extras. The HUD has a real
-  lockfile.
-- `.github/workflows/ci.yml` is the starter's file, still references the removed Phase 0A
-  API, and has never run on GitHub. It needs rewriting.
+- **No live AI provider.** No credential, entitlement or spending cap has been authorised,
+  so every non-mock provider adapter reports `not_authorised` and a self-development run
+  reports *blocked*. A mock pass does not establish the live integration.
+- **No owner-observed live desktop workflow.** The control engine is proven against the
+  simulator and against the real UI Automation and Playwright code paths; the live desktop
+  acceptance run is outstanding, as is one authorised real browser submission.
+- `WIN-01` is partial: an owner-observed live desktop workflow is still outstanding, and it
+  is additionally blocked by a missing `mfc140u.dll` runtime on the owner's machine.
+- Approval is per-action, with one narrow exception: an owner-approved, time-limited control
+  session grants **R1 only**, inside its declared application, origin and operation-category
+  scope. R2 consequences are never satisfiable by a session grant.
+- Generated-code execution is **fail-closed**: with no isolation backend selected nothing is
+  launched. A Linux backend proves its isolation with a probe; the Windows AppContainer backend
+  is implemented but has not been verified on a Windows runner, so Windows stays blocked.
+- Backup, restore and retention exist (`jarvis backup`, `verify-backup`, `restore`,
+  `prune-backups`).
+- Python dependencies are hash-pinned in `requirements.lock` and `requirements-dev.lock`, and
+  `docs/SBOM.cdx.json` is the generated CycloneDX SBOM for that set.
+- `.github/workflows/ci.yml` still uses Node-20-era actions; they are not pinned to
+  immutable SHAs.
+- No Playwright end-to-end test for the HUD.
+- No `LICENSE` file; the repository is unlicensed until the owner chooses one.
+
+See `docs/KNOWN_ISSUES.md` for the full list.
 - No Playwright end-to-end test for the HUD.

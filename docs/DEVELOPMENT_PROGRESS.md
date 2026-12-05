@@ -1,0 +1,283 @@
+# Development progress
+
+**Date:** 2026-12-04
+**Project:** `%USERPROFILE%\Documents\MiniMax\JARVIS M-CORE 2.0\jarvis-mcore-2`
+**Repository:** `mihran94/JARVIS-MCORE-2` (public)
+**Branches:** `main` is the published baseline; `dev/master-development` carries the work.
+**No merge to `main` has been performed.**
+
+## Phase status against Master Blueprint v1.2
+
+| Phase | Blueprint deliverables | State | Evidence |
+|---|---|---|---|
+| 0 | Local preflight and foundation | **Complete** | `docs/DEV_REPORT.md` records the actual hardware, the starter baseline and the Windows drive-root fix |
+| 1 | Safe core and HUD | **Complete** | Backend suite, HUD suite, live browser verification |
+| 2 | Live voice | **Engine complete, live blocked** | `src/jarvis/voice/` with 200 tests; no authorised credential and no transport, so no real provider round trip |
+| 3 | Windows operator and browser agent | **Partial** | CTRL-01 engine tested; live desktop and browser acceptance outstanding and additionally blocked by `mfc140u.dll` |
+| 4 | Memory, MCP, personal assistant | **Engines complete, integrations disabled** | `src/jarvis/memory/`, `mcp/`, `scheduler/`, `integrations/` with 186 tests; every external integration is disabled and no live service was contacted |
+| 5 | Developer, creative, self-development | **Partial → engines complete** | DEV-SELF-01, creative studio and YouTube studio exist and are tested; no live provider, no upload transport |
+| 6 | Mobile, offline, extensions | **Engines complete** | Hardware profiles, offline registry, mobile pairing, agent gateway, office assistant and paper-trading simulation, all tested |
+| 7 | Security, reliability, release | **Partial** | Supply-chain gates, verified isolation backend, backup/restore/retention and crash recovery are in place; soak and owner acceptance outstanding |
+| 8 | GitHub source sync and CI | **Complete and extended** | SHA-pinned actions, history secret scan, SBOM check, licence/vulnerability audit, real browser end-to-end job |
+
+## What was built in this session
+
+### P0 — foundation and security hardening
+
+* **Python dependency lockfile.** `requirements.lock` is a universal, hash-pinned resolution of
+  the `metrics`, `api`, `test` and `lint` extras. `requirements-dev.lock` adds the `e2e` and
+  `audit` extras for the developer-only jobs. CI installs with `--require-hashes`.
+* **SBOM.** `scripts/generate_sbom.py` emits a deterministic CycloneDX 1.5 document from the
+  lockfile; `docs/SBOM.cdx.json` is committed and CI fails when it is stale.
+* **Secret scanning of source *and* history.** `scripts/secret_scan.py` scans the working tree
+  and every line ever added in any commit, reports a masked preview only, and honours an inline
+  allowlist marker for deliberate fixtures. The current tree and the whole history are clean.
+* **Dependency security and licence checks.** `scripts/dependency_audit.py` classifies every
+  locked package's licence as allowed / review / denied and runs `pip-audit`. A scan that did
+  not run fails the gate rather than reporting clean.
+* **Verified OS isolation backend.** `src/jarvis/selfdev/isolation.py` adds a Linux backend that
+  runs untrusted generated code inside new user, mount, PID and network namespaces and
+  `pivot_root`s into a minimal tmpfs. It **proves** the isolation at run time with a probe that
+  must fail to reach the network, fail to write outside the worktree, fail to see the host
+  repository, run as PID 1 and show applied resource limits and a scrubbed environment. The
+  default backend is still the null one, so the shipped behaviour remains "refuse". Windows keeps
+  refusing, because a job object cannot isolate the filesystem or the network.
+* **Database backup, restore and retention.** `src/jarvis/storage/backup.py` takes a consistent
+  `VACUUM INTO` snapshot with a manifest (SHA-256, size, schema version, counts, audit-chain
+  verdict), verifies before restoring, refuses to overwrite without `force`, refuses a symlink
+  target, removes stale WAL sidecars, and prunes by count and age without ever deleting the
+  newest backup. Wired into the CLI as `backup`, `backups`, `verify-backup`, `restore` and
+  `prune-backups`.
+* **Crash recovery.** `tests/integration/test_crash_recovery.py` kills a real child process with
+  SIGKILL while an effect is in flight and proves the task is reconciled, the claimed action is
+  refused as `already_claimed`, no result is invented, the effect is not applied twice and the
+  audit chain survives.
+* **CI.** Actions are pinned to immutable SHAs. New jobs: history secret scan, supply chain,
+  and a real-browser end-to-end job.
+* **Playwright end-to-end suite.** `tests/e2e/test_hud_e2e.py` starts a real server, opens the
+  one-time bootstrap URL in a real browser and asserts real backend state, the fixed action-row
+  visibility, emergency-stop reachability at three viewports, a full task round trip and the
+  stop behaviour.
+
+### Phase 2 — intelligence and live voice
+
+`src/jarvis/voice/`: provider adapters for Gemini Live (first candidate), OpenAI, MiniMax, Groq
+and an optional local provider; recorded intelligent selection; typed streaming input and
+output; the "Hey Jarvis" wake word; VAD with hangover; a conversation state machine with
+barge-in; a mute that provably stops capture; device selection and recovery; echo and noise
+modes; Tamil / Tanglish / English / French detection; bounded redacted context; voice-to-task
+planning that never executes; timeout, reconnect and recorded fallback; and per-provider spend
+ceilings. No network client exists anywhere in the package.
+
+### Phase 5 — creative studio and YouTube studio
+
+`src/jarvis/creative/` and `src/jarvis/youtube/`: prompt engine, script and storyboard,
+character and scene consistency, camera / lighting / composition settings, image, video,
+voiceover, music and sound-effect adapters, FFmpeg argv building with no shell, subtitles,
+thumbnails, artifact verification, copyright checks, and a durable ten-stage YouTube workflow
+that cannot publish without a separate single-use owner token.
+
+### Phase 6 — offline AI, mobile and multi-agent
+
+`src/jarvis/hardware/`, `offline/`, `mobile/`, `agents/`, `office/`, `markets/`: hardware
+detection with honest `Unavailable` facts, Lite / Hybrid / Ultra budgets, an offline command
+registry, a loopback-only local model adapter, three-step device pairing with durable
+revocation, bounded multi-agent orchestration behind one permission gateway, read-only office
+helpers, and a clearly labelled paper-trading simulation with no live broker path.
+
+### Phase 4 — personal intelligence, memory and MCP
+
+`src/jarvis/memory/`: short and long-term, preference, episodic, task and workflow memory; a
+chunked document knowledge base with deterministic local retrieval; owner review, correction,
+deletion and export with proven index-entry removal; a quarantine and provenance path for
+untrusted content, with tests proving that an injected instruction cannot become active
+behaviour; and bounded, redacted prompt context.
+
+`src/jarvis/mcp/`: a trusted host with an allow-list, owner enablement, JSON-RPC over stdio
+proved against a real subprocess server, schema validation, credential-argument refusal, R3
+denial and a decision object for every call. The registry starts empty, so nothing is trusted.
+
+`src/jarvis/scheduler/` and `src/jarvis/integrations/`: a durable scheduler with at-most-once
+delivery proved across a restart, and typed Google, weather and news interfaces that are
+disabled by default. Gmail may create drafts only; there is no send path anywhere.
+
+### HUD
+
+* The Computer control action row is **fixed**: it now lives outside the panel's scroll area, so
+  its sticky offset resolves against the page and it stays visible at 1280x720 without
+  scrolling and never sits behind the command bar. Proven by the end-to-end suite.
+* A new **Delivered phases** panel renders the live capability reports for voice, creative,
+  YouTube, hardware, offline, mobile, agents, office and markets.
+
+## Verification
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend tests | `python -m pytest -q` | **1250 passed**, 3 failed, 0 skipped |
+| HUD typecheck | `npm run typecheck` | exit 0 |
+| HUD tests | `npm run test` | 25 passed |
+| HUD build | `npm run build` | exit 0 |
+| End-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | 6 passed |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean (tree and history) |
+| SBOM | `python scripts/generate_sbom.py --check` | current |
+| Dependency audit | `python scripts/dependency_audit.py` | no denied licence, no known vulnerability |
+
+Two cross-platform defects were found by the Windows CI legs and fixed: the office reader
+kept a stray carriage return from a CRLF document, and the secret scan could not read the
+history of a shallow checkout. A third finding is a dependency gap rather than a defect:
+Windows has no system timezone database, so `tzdata` was added to the pinned set.
+
+The three backend failures are `test_doctor_writes_nothing`, `test_doctor_reports_each_dependency`
+and `test_doctor_no_write`. They fail **only** because this build machine runs Python 3.11 and the
+doctor requires 3.12; they are not source defects and they pass on the CI matrix (3.12 and 3.13).
+
+## Round 2 — integration and completion work
+
+### Memory is connected to the planner
+
+`MemoryService.preferences()` returns only the owner's **active, trusted** preference items, and
+the orchestrator passes them to the planner inside `PlanRequest`. The deterministic planner honours
+a `report_format` preference through a fixed allowlist (`.json`, `.md`, `.txt`), so a stored
+preference really changes the planned destination.
+
+What is deliberately excluded:
+
+* an untrusted or quarantined item — for example a preference ingested from a web page — can
+  never reach the planner;
+* a preference value outside the allowlist is ignored rather than trusted;
+* a memory failure never breaks planning;
+* the audit records **how many** preferences were consulted, never their content.
+
+Coverage: `tests/integration/test_memory_planner.py` (15 tests), including owner scoping.
+
+### Agent requests reach the typed tool broker
+
+`src/jarvis/agents/action_runner.py` turns an approved agent request into a normal typed action,
+so the policy gateway, the single-use approval service, the broker and the audit log all still
+apply. `GatewayRequest` now carries `typed_args`, and the gateway reports `executed: false` when
+the executor only queued work, so the audit trail cannot claim an effect that did not happen.
+
+A consequential agent action therefore stops at `proposed` and waits for the owner's exact
+approval of the broker action hash. An agent can never cause an effect on the strength of its own
+gateway approval.
+
+Coverage: `tests/security/test_agents_broker.py` (9 tests), plus the existing gateway suite.
+
+### Performance and bounded-growth tests
+
+`tests/integration/test_performance.py` asserts generous ceilings that only a real regression
+could cross, and prints the measured values:
+
+| Check | Measured on the build machine |
+|---|---|
+| 2000 policy evaluations | 0.011 s |
+| Audit verification, 120 → 600 entries | 0.003 s → 0.011 s (linear) |
+| Dispatch, before and after 60 more tasks | 120 ms → 107 ms (no growth) |
+| Memory retrieval over 60 items | 20.7 ms |
+| Full task round trip | 568 ms |
+| Emergency stop cancelling 25 tasks | 58 ms |
+
+## CI status on the published commits
+
+| Run | Commit | secret scan | hud | backend ubuntu 3.12 | backend ubuntu 3.13 | backend windows 3.12 | backend windows 3.13 |
+|---|---|---|---|---|---|---|---|
+| `47414411746` | `9be82f9` | pass | pass | pass | pass | **fail** | **fail** |
+| `47429960713` | `02d5032` | pass | pass | pass | pass | **fail** (5 named failures) | **fail** (5 named failures) |
+| `47432298164` | `79ccf53` | pass | pass | pass | pass | **fail** (2 named failures) | **fail** (2 named failures) |
+| `47434332288` | `70b67ef` | pass | pass | pass | pass | **fail** (2 named failures) | **fail** (2 named failures) |
+| `47436010215` | `fc3c088` | pass | pass | pass | pass | __WIN312__ | __WIN313__ |
+
+### The exact Windows failure list, obtained without the job log
+
+The Windows job log archive returns **HTTP 404** through the only GitHub identity available
+here, while Ubuntu logs download normally, and the public Checks API exposes only the generic
+"Process completed with exit code 1". The failing tests are therefore named by the job itself:
+`tests/conftest.py` writes a machine-readable failure report and publishes it as **GitHub error
+annotations**, which the Checks API does expose, and the same report goes into the job summary.
+A red CI job can now be read from its annotations alone, with no log archive at all.
+
+With that in place, run `47429960713` named **every** Windows failure exactly:
+
+| Failing test | Reason on the runner |
+|---|---|
+| `tests/security/test_voice_transport_isolation.py::test_the_transport_package_loads_no_network_client_when_it_is_imported` | `PermissionError: [WinError 5] Access is denied` |
+| `tests/security/test_voice_isolation.py::test_importing_the_voice_package_does_not_import_the_task_layer` | `PermissionError: [WinError 5] Access is denied` |
+| `tests/security/test_isolation_windows.py::test_the_windows_probe_demonstrates_every_isolation_property` | `AssertionError: assert {}` |
+| `tests/security/test_isolation_windows.py::test_the_environment_block_is_a_windows_environment_block` | `LookupError: unknown encoding: utf-16-le` |
+| `tests/unit/test_integrations_transport_oauth.py::test_the_file_store_keeps_the_grant_private` | `AssertionError: assert '666' == '600'` |
+
+**None of them was a timezone failure.** The earlier hypothesis was right about the mechanism
+and wrong about the size of the list. The timezone failures were **13** tests, not 12 — the
+thirteenth is in `tests/unit/test_integrations_transport_briefing.py` — and they were only the
+first of the two problems.
+
+### The timezone failures, and how they are fixed
+
+* **Mechanism, demonstrated rather than guessed.** `scripts/reproduce_windows_timezone_condition.py`
+  reproduces the Windows condition on any machine — no `tzdata` importable and no timezone
+  search path — and in that state exactly the **13** timezone tests fail with
+  `Refused: Unknown timezone`. With `tzdata` available every zone resolves.
+
+  ```cmd
+  python scripts\reproduce_windows_timezone_condition.py          :: the failure
+  python scripts\reproduce_windows_timezone_condition.py --fixed  :: the fixed state
+  ```
+
+* **Why it happens.** Windows ships no timezone database, so `zoneinfo` needs the `tzdata`
+  package, which the product declares in its `scheduler` extra and pins in
+  `requirements.lock`. The workflow on the branch installs an inline list of pins that
+  predates that declaration.
+* **The fix, at the source (`02d5032`).** The test session now provisions the declared
+  timezone database itself when the host cannot resolve any timezone, and **only on a CI
+  runner** (`GITHUB_ACTIONS=true`). The version is pinned to the declaration, a test proves the
+  two never drift apart, and nothing is ever installed on the owner's own machine. The
+  declarative fix — installing the lockfile — remains available as
+  `ci/ci-workflow-minimal.patch` and `ci/ci-workflow.patch`.
+
+### The Windows defects, and their fixes
+
+| Defect | Cause | Fix |
+|---|---|---|
+| Two voice-isolation tests could not start their child process | Both rebuilt the child's environment from `os.environ`. On Windows that block carries hidden per-drive entries, and a rebuilt block makes Windows refuse to create the process (`ERROR_ACCESS_DENIED`). Every other child process in the suite inherits the environment and was unaffected | The child now inherits the environment and puts the package on `sys.path` from inside the child |
+| The isolation probe reported a refusal with **no evidence** | `probe()` swallowed the exception and returned a report with an empty evidence set, so the contract test could not tell an honest refusal from a report that proved nothing | The probe records the stage and the exception in the evidence, and a launcher that cannot be started is reported as a result document instead of raising |
+| The environment block depended on a codec lookup | `build_environment_block` encoded with `utf-16-le`, and the runner's codec registry did not resolve it | The launcher encodes the block by hand and the test compares the exact bytes. The codec is used only as a cross-check, and only where it exists |
+| The credential-file test asserted a POSIX mode on Windows | On Windows `st_mode` is synthesised from the read-only attribute and reads `0o666` whatever the access-control list says | The test asserts `0600` on POSIX. On Windows it asserts what Windows can express: the file stays writable for its owner and the grant round-trips. The privacy there comes from the ACL inherited from the owner's own profile directory, and the store never widens it |
+| The Google OAuth client refused a client without a secret | The gate demanded a client secret, so a *desktop* client — the type a Google Cloud project issues for a native app — could not be used | The flow is a PKCE public-client flow: the secret is optional and is omitted from the token request when there is none, so an **existing** OAuth client can be reused as it is |
+| **The sandbox left the host's Python installation broken** | The restore of the access-control list used `SetFileSecurityW` with a descriptor that carries only the list, and it checked the answer as an error code although the call answers with a boolean. A restore that worked was recorded as a failure and a restore that failed was recorded as a success, so the launcher reported a clean host while the interpreter directory kept the sandbox's access-control list. Every later test that started a child interpreter then failed with `Access is denied` | The restore now puts the list back with the same API the grant used, on the list that was read before the change, and both answers are checked as booleans. A path with no access-control list is refused rather than narrowed, and the launcher verifies that the interpreter is still reachable after the restore and refuses the sandbox if it is not |
+
+The last row is the answer to "can my existing Google Cloud OAuth setup be used": **yes**. No
+new project is needed. See `docs/NEXT_LIVE_TESTS.md` section 4 for the exact steps.
+
+**How the Windows failures were found at all.** The job log archive is not retrievable through
+the available identity, so the test session names its own failures: it writes a
+machine-readable report and publishes it as GitHub annotations, which the public Checks API does
+expose. Without that, the list would still be a guess. The diagnostics in the failure message
+are what turned "two tests fail" into "the sandbox broke the host's Python installation": the
+message carried `sys.executable`, whether that path still existed, the whole `PATH`, and every
+attempt that was made to start a child interpreter.
+
+Two genuine cross-platform defects were found by the Windows legs and are fixed: the office
+reader kept a stray carriage return from a CRLF document, and the secret scan could not read the
+history of a shallow checkout. A third, found on Ubuntu, was FastAPI's optional OpenTelemetry
+hook breaking every request when a freshly resolved SDK changed its `get_logger` signature.
+
+## Honest gaps
+
+1. **No live provider anywhere.** No credential, entitlement or budget has been authorised, so
+   every remote voice, creative and self-development adapter reports `not_authorised`. A mock or
+   fixture pass does not establish a live integration.
+2. **No owner-observed live desktop workflow.** Still blocked by the owner's authorisation and by
+   the missing `mfc140u.dll` runtime; see `docs/CTRL01_MFC140U_DIAGNOSIS.md`.
+3. **No authorised real browser submission.**
+4. **Generated-code execution is still refused by default.** The verified backend exists and is
+   proved on Linux, but it must be selected explicitly, and Windows cannot be verified at all.
+5. **An agent cannot cause an effect on its own.** Agent requests are mapped onto the
+   typed tool broker (`src/jarvis/agents/action_runner.py`), so a consequential agent action
+   lands as `proposed` and waits for the owner's exact approval of the action hash. The runner
+   reports `executed: false` rather than claiming an effect that did not happen.
+6. **No external integration has ever been contacted.** Memory, MCP, the scheduler and the
+   Google, weather and news interfaces exist and are tested against fixtures only. No account,
+   OAuth grant or feed was used, so no live acceptance exists for any of them.
+7. **No `LICENSE` file.** The repository is unlicensed until the owner chooses one.
+8. **No soak or performance evidence** on a real profile.

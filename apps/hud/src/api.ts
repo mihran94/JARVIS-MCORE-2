@@ -9,7 +9,14 @@ import type {
   ApiError,
   AuditResponse,
   Capabilities,
+  ControlApp,
+  ControlSession,
+  ControlStatus,
+  ControlTarget,
   SessionInfo,
+  SelfDevBundle,
+  SelfDevGaps,
+  SelfDevStatus,
   StatusResponse,
   SystemStats,
   TaskView,
@@ -102,4 +109,33 @@ export const api = {
     request<TaskView>(`/api/actions/${encodeURIComponent(actionId)}/deny`, { method: 'POST' }),
   emergencyStop: () => request<StatusResponse>('/api/emergency-stop', { method: 'POST' }),
   emergencyResume: () => request<StatusResponse>('/api/emergency-resume', { method: 'POST' }),
+
+  // ------------------------------------------------------------------ control
+  controlStatus: () => request<ControlStatus>('/api/control/status'),
+  controlApps: () => request<{ apps: ControlApp[] }>('/api/control/apps'),
+  controlTargets: (adapter?: string) =>
+    request<{ adapter_id: string; targets: ControlTarget[] }>(
+      `/api/control/targets${adapter ? `?adapter=${encodeURIComponent(adapter)}` : ''}`,
+    ),
+  startControlSession: (body: {
+    allowed_apps: string[];
+    allowed_origins: string[];
+    allowed_categories: string[];
+    ttl_seconds?: number;
+    max_actions?: number;
+  }) => request<ControlSession>('/api/control/session', { method: 'POST', body: JSON.stringify(body) }),
+  stopControlSession: () => request<ControlSession | { state: string }>('/api/control/session/stop', { method: 'POST' }),
+  pauseControlSession: () => request<ControlSession | { state: string }>('/api/control/session/pause', { method: 'POST' }),
+  resumeControlSession: () => request<ControlSession | { state: string }>('/api/control/session/resume', { method: 'POST' }),
+  controlEmergencyStop: () => request<Record<string, unknown>>('/api/control/emergency-stop', { method: 'POST' }),
+
+  // --------------------------------------------------- delivered phases (read-only)
+  extendedCapabilities: () => request<Record<string, unknown>>('/api/capabilities/extended'),
+
+  // ------------------------------------------------------------------ selfdev
+  selfDevStatus: () => request<SelfDevStatus>('/api/selfdev/status'),
+  selfDevGaps: () => request<SelfDevGaps>('/api/selfdev/gaps'),
+  selfDevProviders: () => request<{ providers: SelfDevStatus['providers'] }>('/api/selfdev/providers'),
+  runSelfDev: (body: { gap_id?: string | null; provider_id?: string; max_retries?: number }) =>
+    request<SelfDevBundle>('/api/selfdev/run', { method: 'POST', body: JSON.stringify(body) }),
 };

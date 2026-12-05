@@ -1,61 +1,76 @@
-# Acceptance matrix | Phase 1
+# Acceptance matrix | Master Blueprint v1.2 + Complete Execution Roadmap v1.3
 
-Status on 2026-12-04. "Met" means implemented **and** covered by a passing test or a live
-run on this PC. A skip is not a pass, and a mock is not a live integration.
+**Date:** 2026-12-04. **Branch:** `dev/master-development`. **Commit:** see `docs/DEVELOPMENT_PROGRESS.md`.
 
-| Requirement | State | Evidence / remaining work |
+States used here, and only these:
+
+| State | Meaning |
+|---|---|
+| **VERIFIED** | Implemented **and** exercised by a passing test or a recorded run, on the platform named in the evidence. |
+| **PARTIAL** | The engine exists and is tested, but a named part of the blueprint's acceptance condition is not met. The row says which. |
+| **BLOCKED** | Cannot be progressed from this environment; the blocker is named and the owner action is stated. |
+| **NOT TESTED** | Implemented but never exercised — typically a live path that no credential, device or owner action has reached. |
+
+A mock, fixture or simulator pass is never a live integration. A skip is never a pass.
+
+## Requirements
+
+| ID | Capability | State | Evidence / what is missing |
+|---|---|---|---|
+| CORE-01 | Task orchestration | **VERIFIED** | Typed records, bounded steps, durable state. `tests/integration/test_orchestrator.py` |
+| CORE-02 | Persistent queue and recovery | **VERIFIED** | QUEUED survives restart; in-flight becomes `NEEDS_RECONCILIATION` and is never re-dispatched. A real process killed with SIGKILL mid-effect is proved by `tests/integration/test_crash_recovery.py` |
+| SEC-01 | Owner-controlled policy | **VERIFIED** | R0 allow, R1/R2 exact single-use approval, R3 denied. `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py` |
+| SEC-02 | Emergency stop | **VERIFIED** | Blocks dispatch immediately, cancels eligible work, releases held input, reports in-flight. Proven from the HUD in `tests/e2e/test_hud_e2e.py`; 25 tasks cancelled in 58 ms in `tests/integration/test_performance.py` |
+| FILE-01 | File workspace | **VERIFIED** | Fresh file, byte-verified read-back, checksum, exact path; traversal, overwrite and reparse points refused. `tests/security/test_workspace_escape.py` |
+| UI-01 | M-CORE HUD | **VERIFIED** | 25 unit tests plus a real-server/real-browser suite (`tests/e2e/test_hud_e2e.py`, 6 passed). The Computer control action row is visible at 1280×720 without scrolling and clear of the command bar |
+| **VOI-01** | Live multilingual voice | **PARTIAL** | Voice architecture + transports exist and are fixture-tested (282 tests): 5 provider adapters, recorded selection, streaming, wake word, VAD, barge-in, mute that provably stops capture, device recovery, echo/noise modes, four-language detection, context, voice-to-task planning, resilience, spend caps, Gemini Live transport, microphone backend. **Missing:** no credential, no authorisation flag and no transport wired, so no live session; the real `websockets` client and `sounddevice` are absent here; Tamil/Tanglish/French acceptance needs the owner's speech |
+| **WIN-01** | Windows operator | **PARTIAL** | Real system statistics; the control engine exists. **Missing:** an owner-observed live desktop workflow, additionally blocked by `mfc140u.dll` (see `docs/CTRL01_MFC140U_DIAGNOSIS.md`) |
+| **CTRL-01** | Universal app and browser control | **PARTIAL** | Typed tools, scoped sessions, exclusive lease, target/process/window/DPI/focus/freshness verification, owner takeover, emergency release; **plus** the restricted command broker, verified downloads, Chrome/Edge/Firefox engine selection and an evidence-backed compatibility matrix (126 new tests). **Missing:** an owner-observed mouse-and-keyboard workflow and one authorised real browser submission; `EXERCISED_APPS` is empty so no application is reported `supported` |
+| **BROW-01** | Authorized browser task | **PARTIAL** | Playwright DOM adapter, origin allow-list, engine selection. **Missing:** one real site workflow with explicit approval |
+| **MEM-01** | Owner memory | **PARTIAL** | Short/long-term, preference, episodic, task and workflow memory; document KB with deterministic retrieval; review/correct/delete/export with index-entry removal; quarantine + provenance. **Connected to the planner** through trusted preferences only. **Missing:** free-text facts and documents are retrievable but not injected into a plan |
+| **MCP-01** | Tool integration | **PARTIAL** | Trusted host: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial, a decision object per call. **Missing:** the registry starts empty, so no third-party server has been accepted |
+| **PA-01** | Personal assistant | **PARTIAL** | Durable scheduler with at-most-once delivery across restart, alarms/reminders/notifications/appointment/deadline/departure kinds, morning briefing; real Google OAuth (PKCE, loopback, minimum scopes, `gmail.compose` only) and Calendar/Tasks/Drive/Gmail/weather/news transports. **Missing:** no Google account, OAuth grant or feed has ever been contacted; departure reminders report `unavailable` |
+| **DEV-01** | Developer studio | **PARTIAL** | Isolated non-`main` branch, tests through the fail-closed sandbox, secret scan, dependency/licence delta, rollback plan; never merges, pushes or activates. **Missing:** no authorised provider, so no real change has been prepared from a real AI response |
+| **DEV-SELF-01** | Autonomous self-development | **PARTIAL** | Gap detection cross-checked against the filesystem, prompt minimisation, provider adapters, response sanitisation, isolated worktree, bounded retry, review bundle, value-based gap selection, independent reviewer. **Missing:** one authorised real AI request. The Windows AppContainer backend now runs its contract tests on a real Windows runner, but the probe does not demonstrate the isolation there, so generated code stayed blocked on that host |
+| **CRE-01** | Creative studio | **PARTIAL** | Prompt engine, script/storyboard, consistency, camera/lighting/composition, image/video/voice/music/SFX transports, subtitles, thumbnails, artifact verification, copyright checks, and a **real verified FFmpeg `.mp4`** (encoded and probed here). **Missing:** no live generation provider; cost figures are placeholders |
+| **YT-01** | YouTube workflow | **PARTIAL** | Durable ten-stage workflow to owner approval, quality verification, single-use publish token, private-only visibility, read-only analytics, official Data API transport. **Missing:** no upload transport credential and no authorised API token, so no upload and no analytics |
+| **OFF-01** | Offline fallback | **PARTIAL** | Hardware detection with honest `Unavailable` facts, Lite/Hybrid/Ultra budgets, offline command registry, loopback-only local model adapter. **Missing:** no local model runtime here; Windows audio enumeration cannot run on Linux |
+| **MOB-01** | Phone companion | **PARTIAL** | Pairing, short-lived credentials, durable revocation, scoped approvals, remote task status, and a 9-route API surface with HMAC-signed single-use state changes and a loopback-only bind policy. **Missing:** no device has been paired; no packaging; bind authorisation has no UI entry point |
+| **EXT-01** | Business, smart home, market research | **PARTIAL** | Office assistant, financial research, clearly labelled paper-trading simulation, multi-agent orchestration behind one gateway with agent requests routed into the typed broker. **Missing:** no live broker path exists at all (by design); smart-home control is deliberately not implemented |
+
+## Foundation and security (roadmap Phase 0/7 items)
+
+| Item | State | Evidence |
 |---|---|---|
-| CORE-01 Task orchestration | **Met** | Typed task, bounded steps, durable state, enforced limits. `tests/integration/test_orchestrator.py` |
-| CORE-02 Persistent queue and recovery | **Met** | Restart preserves QUEUED; in-flight becomes NEEDS_RECONCILIATION and is never re-dispatched. `tests/integration/test_durability.py` |
-| SEC-01 Owner-controlled policy | **Met** | R0 allow; R1/R2 exact single-use approval; R3 denied. 11 explicit denial reasons in `policy/engine.py` plus the derived `R3_deny`. `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py` |
-| SEC-02 Emergency stop | **Met** | Immediate, no confirmation; cancels eligible work; reports in-flight; resume never resurrects. Audio is `not_configured` because Phase 1 has no audio |
-| WIN-01 Windows operator | **Partial** | Real CPU/RAM/disk/GPU read from this PC. Allowlisted app launch and semantic UIA are Phase 3 |
-| FILE-01 File workspace | **Met** | Fresh file, byte-verified read-back, checksum, exact path reported; traversal, overwrite and reparse points rejected. `tests/security/test_workspace_escape.py` |
-| UI-01 M-CORE HUD | **Met** | React 19 + TypeScript + Vite HUD, built and served from `apps/hud/dist`. Live backend state only; approval preview with exact action hash; stop/resume; unavailable controls labelled "not configured". Verified in a real browser |
-| VOI-01 Live multilingual voice | Not started | Phase 2. No provider, microphone, VAD or language test |
-| MEM-01 Owner memory | Not started | Phase 4. `/api/memory` returns 501 `not_configured` |
-| BROW-01 Authorized browser task | Not started | Phase 3 |
-| MCP-01 Tool integration | Not started | Phase 4 |
-| PA-01 Personal assistant | Not started | Phase 4 |
-| DEV-01 Developer studio | Not started | Phase 5 |
-| CRE-01 Creative studio | Not started | Phase 5 |
-| YT-01 YouTube workflow | Not started | Phase 5 |
-| OFF-01 Offline fallback | Not started | Phase 6 |
-| MOB-01 Phone companion | Not started | Phase 6 |
-| EXT-01 Business, smart home, market research | Not started | Phase 6 |
+| Python dependency lockfile | **VERIFIED** | `requirements.lock` + `requirements-dev.lock`, installed with `--require-hashes`; the build machine installs from it successfully |
+| SBOM | **VERIFIED** | `docs/SBOM.cdx.json`, deterministic, `--check` passes (28 components) |
+| Secret scan of tree **and** history | **VERIFIED** | `scripts/secret_scan.py`: 447 files scanned, 0 findings in the tree and in every line ever added |
+| Dependency security and licence checks | **VERIFIED** | `scripts/dependency_audit.py`: no denied licence; `pip-audit` found no known vulnerability in the pinned set |
+| Immutable CI action pinning | **BLOCKED** | Prepared and verified in `ci/ci.yml` + `ci/ci-workflow.patch`; the connected GitHub identity has no `workflows` scope (`403 Resource not accessible by integration`). **Owner action:** apply the patch or grant `Workflows: write` |
+| Database backup, restore and retention | **VERIFIED** | `src/jarvis/storage/backup.py`, CLI-wired, 21 tests |
+| Crash recovery | **VERIFIED** | Real SIGKILL recovery test |
+| Playwright HUD end-to-end | **VERIFIED** | 6 tests against a real server and browser |
+| OWASP agentic regression coverage | **VERIFIED** | `tests/security/test_asi_regressions.py` plus the new refusal suites |
+| OS isolation for generated code | **PARTIAL** | The Linux backend proves filesystem, network, process, credential and resource isolation at run time. The Windows AppContainer backend and its three contract tests now run on a **real Windows runner** (`windows-latest`, Python 3.12 and 3.13): the contract holds, the probe does **not** demonstrate the isolation on that host, and the backend reports itself unverified **with its evidence** — so generated-code execution stayed blocked there. The Windows sandbox is therefore still **NOT TESTED** as a verified isolation |
+| Windows CI | **PARTIAL** | Run `47434332288` failed both Windows jobs. The later run for `fabce47` must finish before the current head can be accepted; see GitHub Actions for its actual results. Test failures are also published as annotations when available. |
 
-## Phase 1 exit gate
+## Not tested anywhere
 
-Blueprint gate: *"Mock end-to-end task and negative/security tests pass; restart and stop
-proven."*
+* Any live AI provider, in any modality.
+* Any Google, weather, news, creative or YouTube network call.
+* A real microphone, speaker, camera or desktop input device.
+* A paired phone.
+* Soak, performance and language-accuracy measurements on the owner's hardware.
+* A Windows host where the AppContainer probe **does** demonstrate the isolation. The probe ran
+  on the hosted Windows runner and reported that it could not, with the reason and the evidence;
+  the sandbox is implemented, contract-tested and still unverified there.
 
-| Gate item | Result |
-|---|---|
-| Mock end-to-end task | **Pass** — live in the HUD on this PC, two tasks SUCCEEDED, files verified |
-| Negative and security tests | **Pass** — 263 backend tests + 25 frontend tests, 0 failed, 0 skipped |
-| Restart proven | **Pass** — QUEUED survives; in-flight reconciles; nothing re-dispatched; a completed task and its evidence survived two restarts |
-| Stop proven | **Pass** — blocks submit, run and broker dispatch; resume does not resurrect |
-| Audit integrity | **Pass** — chain intact (27 checked) after the live demos |
+## Owner-only actions, in roadmap order
 
-## Blueprint section 12 demo script
-
-| Step | Result |
-|---|---|
-| 1. Start from CMD in mock mode; HUD shows actual stats and mock provider | **Done** — `Backend: online (live)`, `Provider: mock (no AI inference)`, real CPU/RAM/GPU |
-| 2. Submit the system-report goal | **Done** — planned 2 actions, 1 needing approval |
-| 3. Display planned actions with the exact destination | **Done** — exact path and action hash shown before approval |
-| 4. Execute, validate content, existence and checksum | **Done** — `file pass: 981 bytes read back and byte-identical (sha256 5b55c64a…)`, and `react-check.txt` verified at 15 bytes on disk |
-| 5. Deny a second file action; out-of-scope path and expired approval blocked | **Covered by tests** — not replayed live |
-| 6. Restart with a queued task; simulate an uncertain effect | **Covered by tests** — `tests/integration/test_durability.py` |
-| 7. Stop all tasks; no further dispatch; accurate in-flight status | **Covered by tests** — `test_asi10_*`, `test_stop_and_resume` |
-| 8. Record automated tests and Windows evidence | **Done** — this matrix, `TEST_EVIDENCE.md`, `DEV_REPORT.md` |
-
-Steps 5–7 are proven by automated tests rather than a live replay; that is stated rather
-than implied.
-
-## Not yet accepted
-
-- Any live provider, credential or budget.
-- Any repository or branch. None was created.
-- Playwright end-to-end coverage for the HUD. Its coverage is 25 vitest tests plus the live
-  browser verification recorded in `TEST_EVIDENCE.md`.
+1. *(optional)* Review `ci/ci-workflow.patch` for the fuller hardened workflow. The current workflow explicitly installs `tzdata`; this alone does not establish that Windows CI passed.
+2. Authorise exactly one AI/voice provider with a spending cap; the credential is entered locally, never in chat, source, a URL or a log.
+3. Approve installing the Visual C++ redistributable **with the MFC component** from Microsoft, if live desktop control is wanted (`docs/CTRL01_MFC140U_DIAGNOSIS.md`).
+4. Run the four-language voice acceptance, the scoped desktop workflow and one browser workflow.
+5. Configure Google Cloud OAuth, then approve a private YouTube upload separately.
+6. Authorise the Windows PC update (`docs/PC_UPDATE_PREPARATION.md`).
+7. Choose a `LICENSE`.

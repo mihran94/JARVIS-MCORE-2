@@ -5,39 +5,46 @@
 **Python:** 3.12.4
 **Profile:** lite
 **Provider:** mock (no AI inference)
-**Repository:** `mihran94/JARVIS-MCORE-2` (public), branches `main` and
-`dev/master-development` carrying the same commit.
+**Repository:** `mihran94/JARVIS-MCORE-2` (public). `main` is the published baseline frozen at
+`72af824`; `dev/master-development` carries the CTRL-01 and DEV-SELF-01 work and is ahead of
+it. No merge to `main` was performed.
 
 ## Commands and exit codes
 
 ```
 python -m ruff check src tests scripts   -> All checks passed!   exit 0
-python -m pytest -q                      -> 263 passed           exit 0
+python -m pytest -q                      -> 344 passed           exit 0
 python scripts/doctor.py <probe>         -> ok=true              exit 0
 cd apps/hud && npm run typecheck         -> no errors            exit 0
-cd apps/hud && npm run build             -> built in ~1.1 s      exit 0
 cd apps/hud && npm run test              -> 25 passed            exit 0
+cd apps/hud && npm run build             -> built in ~1.1 s      exit 0
 ```
 
 ## Suite breakdown
 
 | Suite | Tests |
 |---|---|
-| `tests/unit` | 116 |
+| `tests/unit` | 117 |
 | `tests/integration` | 71 |
-| `tests/security` | 76 |
-| **Backend total** | **263 passed, 0 failed, 0 skipped** |
+| `tests/security` | 156 |
+| **Backend total** | **344 passed, 0 failed, 0 skipped** |
 | `apps/hud` vitest | **25 passed, 0 failed** |
 
 Counts measured with `python -m pytest --collect-only -q <dir>`.
 
 ## Starter baseline
 
-| Run | Result |
-|---|---|
-| Starter as shipped | 1 passed, 1 skipped, 2 failed, 11 errors |
-| After the `checked_directory` fix | 14 passed, 1 skipped |
-| Phase 1 suite | 263 passed |
+| Run | Commit | Result |
+|---|---|---|
+| Starter as shipped | — | 1 passed, 1 skipped, 2 failed, 11 errors |
+| After the `checked_directory` fix | — | 14 passed, 1 skipped |
+| Phase 1 suite | `72af824` | 263 passed |
+| Phase 1 plus CTRL-01 and DEV-SELF-01 | `af508f0` | 337 collected: **336 passed, 1 skipped** with no built HUD, **337 passed, 0 skipped** with it |
+| Plus the identity, capability-honesty and HUD fixes | `97a4503` → `a9a4184` | **344 passed** |
+
+The last row adds 7 regression tests over `af508f0`, covering the canonical application-id
+agreement, the blocklist stem comparison, the credential-application rule and the HUD
+chip filter. 344 − 337 = 7.
 
 The single starter skip was `test_symlink_directory`: directory symlink creation needs
 Administrator rights or Developer Mode, neither enabled here. Phase 1 replaces it with a
@@ -96,7 +103,73 @@ GET  /health  Origin: evil       -> 403 origin_not_allowed
 Measured at **1280×720 CSS px** (1600×900 device px) in the app's panel browser. A
 1920×1080 viewport was not available and is not claimed.
 
+**Current build (post-CTRL-01, with the Computer Control and Self-Development panels
+added).** The page now has real content below the fold, so it scrolls vertically; the
+three original panels are shorter and no longer scroll internally.
+
 | Element | scrollHeight | clientHeight | overflow-y | Result |
+|---|---|---|---|---|
+| `.panel.left` | 395 | 395 | auto | fits, no internal scroll |
+| `.panel.center` | 395 | 395 | auto | fits, no internal scroll |
+| `.panel.right` | 395 | 395 | auto | fits, no internal scroll |
+| `.grid` | 418 | 418 | hidden | not clipping |
+| `.grid-extra` | 431 | 431 | visible | not clipping |
+| computer control panel | 569 | 418 | auto | scrolls internally |
+| document | 937 | 720 | — | **page scrolls vertically** |
+| document (horizontal) | scrollWidth 1265 | clientWidth 1265 | — | no horizontal overflow |
+
+Panels clipped by a hidden overflow: **0**. No horizontal overflow
+(scrollWidth 1265 = clientWidth 1265).
+
+### Scroll behaviour of the two sticky elements
+
+Measured by scrolling the live page through its whole range and re-reading
+`getBoundingClientRect()` at each step. The two elements behave differently, and the
+difference matters:
+
+| Element | Position rule | Measured |
+|---|---|---|
+| `.bottombar` (command bar, height 50) | sticky against the **page** | pinned to the viewport bottom at **every** scroll position: 670 → 720 at scrollY 0, 40, 80, 120, 160, 200 and 217 |
+| `.panel-actions` (Computer control action row, height 32) | sticky against the **panel's** scroll area | in normal flow: its rect is exactly `730 − scrollY` → `762 − scrollY` at every measured scroll position |
+
+`.panel-actions` is a child of `section.panel.block`, which is `overflow-y: auto` with
+`max-height: 420px`. A sticky element resolves against its nearest scrollport, so the row
+resolves against the *panel*, not the page, and because there is always slack beneath it
+inside the panel (569 content px in a 418 px scrollport) the sticky rule never engages.
+The row therefore scrolls with the page and is **not** viewport-pinned.
+
+Measured consequences at 1280×720:
+
+| Page scrollY | `.panel-actions` rect | Fully inside the viewport? | Overlaps the command bar band (670 → 720)? |
+|---|---|---|---|
+| 0 | 730 → 762 | no (below the fold) | no, it is below the bar |
+| 40 | 690 → 722 | no (bottom edge 2 px below the fold) | **yes** |
+| 80 | 650 → 682 | yes | yes, by 12 px |
+| 120 | 610 → 642 | yes | no |
+| 160 | 570 → 602 | yes | no |
+| 200 | 530 → 562 | yes | no |
+| 217 (max) | 513 → 546 | yes | no |
+
+So the action row is fully visible from about scrollY 42 onward and clear of the command
+bar from about scrollY 92 onward. Between scrollY 10 and 92 it passes behind the command
+bar, which is the normal behaviour of a sticky footer over scrolling content.
+
+**What the earlier fix actually achieved.** The sticky command bar overlapped the action
+row and clipped it. The fix removed the *permanent* clipping: the panel reserves room for
+the page footer, so scrolling the row out from under the bar reveals it, and at maximum
+scroll the row sits at 513 → 546 while the bar occupies 670 → 720. It did not make the row
+viewport-pinned, and the documentation previously implied that it had. It is not.
+
+The action row starts below the fold on first paint: the Computer control panel
+(`section.panel.block`) begins 456 px down the page at this viewport, so 264 px of it is
+visible above the fold and 156 px lies below it, and the action row itself sits at document
+y 730 → 762. Reaching it requires scrolling. That is a usability limitation of the
+1280×720 layout and is recorded in `docs/KNOWN_ISSUES.md`.
+
+The table below described the **pre-CTRL-01 three-panel build** and is retained only to
+show what changed. It is not the current layout.
+
+| Element (pre-CTRL-01 build) | scrollHeight | clientHeight | overflow-y | Result |
 |---|---|---|---|---|
 | `.panel.left` | 698 | 609 | auto | scrolls |
 | `.panel.center` | 1251 | 609 | auto | scrolls |
@@ -104,7 +177,8 @@ Measured at **1280×720 CSS px** (1600×900 device px) in the app's panel browse
 | `.grid` | 631 | 631 | hidden | not clipping |
 | document | 720 | 720 | — | no page scroll, no horizontal overflow |
 
-Panels clipped by a hidden overflow: **0**.
+The pre-CTRL-01 build was the one that reported "no page scroll". The current build
+scrolls the document by 217 px because two new panels were added below the grid.
 
 ## Frontend tests
 
@@ -117,6 +191,138 @@ and disabled, and a missing session or unreachable backend produces the right no
 There is no Playwright end-to-end test; the live browser verification above is the
 equivalent evidence for this phase.
 
+## CTRL-01 and DEV-SELF-01 evidence
+
+- **Input safety:** `tests/security/test_control_safety.py` covers focus mismatch, stale
+  observation, target, process, window-handle and DPI mismatch, out-of-scope application,
+  out-of-scope operation category, an unapproved origin refused at the policy layer, an R2
+  submission that a session can never grant, owner interference, emergency key release, the
+  exclusive lease, the action budget, session expiry, observation scoping, and the CSRF,
+  Origin and Host guards on every new POST route. A positive HTTP round trip starts and
+  stops a control session.
+- **Change isolation:** `tests/security/test_selfdev_isolation.py` covers path escape,
+  absolute paths, forbidden policy, approval, audit, sandbox, config and auth targets,
+  credential requests, instruction injection, arbitrary commands, too many files, the
+  secret scan, the sandbox command allowlist, worktree isolation, credential scrubbing, the
+  traceability cross-check, milestone exclusion, provider authorisation, and the refusal to
+  activate or merge.
+- **Live pipeline:** `SelfDevPipeline.run(provider_id='mock')` against this repository
+  produced a real isolated worktree under `%LOCALAPPDATA%\JarvisMCore2\selfdev`, a prompt, a
+  response, a sanitised patch applied by `git apply`, a sandboxed `python -m pytest -q` run
+  inside the worktree, a diff, a secret scan and a rollback plan, with
+  `activated: false` and `merged: false`.
+
+  The base commit of that worktree was `af508f0`, the `dev/master-development` commit the
+  worktree branched from. The sandboxed run finished with **exit 0** and one skip: the
+  isolated worktree has no built HUD `dist/`, so `test_hud_is_served` skips there exactly
+  as it does in a fresh checkout. Nothing failed. The CI backend job builds the HUD first,
+  so that test runs there.
+
+  The requirement the mock provider selected is a roadmap bookkeeping task (F0-01). The mock
+  generates a placeholder module that records the requirement it was made for. It
+  demonstrates the machinery end to end; it does not implement a product capability.
+
+### Live control round trip (simulator-backed)
+
+Driven against the real `run_jarvis.cmd serve` process over HTTP, with a real owner session
+redeemed from a single-use bootstrap token and the real CSRF header. Only the simulator
+adapter was exercised: enumerating the live desktop's window list would read unrelated
+private content, which the blueprint forbids outside an approved control session.
+
+```
+GET  /health                              -> 200
+GET  /api/status                          -> 401  (no session)
+GET  /api/control/status                  -> 401  (no session)
+GET  /api/selfdev/status                  -> 401  (no session)
+POST /api/control/session                 -> 401  (no session)
+GET  /health  Host: evil.example          -> 403  host_not_allowed
+GET  /health  Origin: evil                -> 403  origin_not_allowed
+GET  /auth/bootstrap                      -> 303 -> /   (session cookie set)
+GET  /auth/bootstrap (replay)             -> 403  (token is single-use)
+POST /api/control/session/stop (no CSRF)  -> 403  csrf_failed
+GET  /api/control/status                  -> 200  adapters: browser, screen, simulator, windows
+GET  /api/control/apps                    -> 200  85 applications
+GET  /api/control/targets?adapter=simulator -> 200  1 target
+POST /api/control/session                 -> 201  state=active, lease held
+POST /api/control/actions (type_text)     -> 201  task QUEUED
+POST /api/tasks/{id}/run                  -> 200  task SUCCEEDED
+POST /api/control/session/stop            -> 200  state=stopped
+POST /api/control/emergency-stop          -> 200  stopped=true
+GET  /api/selfdev/status                  -> 200  6 providers, 5 not_authorised, 1 mock
+GET  /api/selfdev/gaps                    -> 200  53 gaps (8 implemented, 3 partial, 42 unimplemented)
+```
+
+The authorisation is recorded in the audit chain, not asserted:
+
+| Audit event | Detail |
+|---|---|
+| `policy_decision` | `allow`, reason `control_session_grant`, risk `R1`, tool `control.type_text` |
+| `dispatch_started` | `allow`, reason `control_session_grant` |
+| `dispatch_result` | `succeeded` |
+| `task_finished` | `SUCCEEDED`, `tool_calls: 1` |
+
+The action executed against the deterministic simulator. The simulator's own text buffer was
+**not** read back independently, so this evidence is the audit chain and the task result, not
+a claim about the typed characters.
+
+### Inventory honesty and application-id agreement
+
+Two defects were found and fixed by this session's live run, both of which would have made
+CTRL-01 unusable in practice:
+
+- **Capability status.** The inventory reported `supported` for Chrome, Edge, VS Code and
+  Notepad purely from name matching, although none had been exercised. The blueprint requires
+  "never report untested apps as working", so `supported` is now reserved for an application
+  whose adapter was exercised against it on this machine, and the live inventory reports
+  `not_tested` for every entry. `EXERCISED_APPS` is empty by design.
+- **Application id.** The inventory published short canonical ids (`notepad`) while the
+  Windows adapter derived an id from the process name (`notepadexe`). A session scoped from
+  the HUD's approval chips could therefore never match a real window: every action was
+  refused as `app_not_in_session_scope`. Both sides now resolve through one function, and a
+  regression test scopes a session by the inventory's id and asserts the adapter's own target
+  is accepted.
+
+Two further identity defects were fixed at the same time: a substring match published
+"Notepad++" as `notepad` and "Code::Blocks" as `vscode`, and the blocked-process list was
+matched against a name that still carried its `.exe` suffix, so no operating-system surface
+was ever blocked.
+
+### HUD verification (live browser, 1280×720)
+
+Both new panels were rendered in the app's panel browser against the live server and read
+back from the DOM. **Both captures were taken with the page scrolled down**, because the
+Computer control panel starts below the fold at 1280×720; see "Scroll behaviour of the two
+sticky elements" above. Screenshots are saved under `docs/evidence/`:
+
+| File | Shows |
+|---|---|
+| `docs/evidence/hud-control-chip-row-1280x720.png` | The page scrolled so the Computer control panel is in view: the reduced approval-chip row, the approval-category row and the action row |
+| `docs/evidence/hud-control-and-selfdev-1280x720.png` | The panel scrolled further: the action row, the adapter list and the observable target, with the Self-development panel beside it |
+
+Read back from the live DOM:
+
+```
+APPROVED APPLICATIONS
+Google Antigravity not_tested   Google Chrome not_tested   Microsoft Edge not_tested
+Notepad not_tested              Visual Studio Code not_tested
+79 other installed programs have no reviewed adapter and cannot be scoped.
+
+APPROVED OPERATIONS   pointer  keyboard  text  clipboard  window
+ADAPTERS  browser AVAILABLE | screen AVAILABLE | simulator AVAILABLE | windows UNAVAILABLE
+   windows: window enumeration is available, but pywinauto could not be imported,
+            so no keyboard or mouse input can be sent
+OBSERVABLE TARGETS
+[Simulated] Untitled - Notepad    FOREGROUND    notepad pid=4242 hwnd=65537 dpi=1
+```
+
+Only applications with a reviewed adapter are offered as approval chips. The remaining
+installed programs are counted rather than listed, because a scope that names an application
+with no adapter would authorise nothing.
+
+The seeded simulator window is labelled `[Simulated]` in its title and reports
+`capability_status: not_tested`. It proves the control path; it is **not** a substitute for
+the outstanding owner-observed run against the real applications.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` has three jobs, all `contents: read`:
@@ -126,6 +332,69 @@ equivalent evidence for this phase.
 | `secret scan` | A dependency-free high-signal credential grep over the checked-out tree. `tests/unit/test_redaction.py` and `docs/legacy` are excluded because they deliberately contain synthetic fixtures. |
 | `backend` | Matrix of `windows-latest` and `ubuntu-latest` × Python 3.12 and 3.13. Installs the pinned extras, builds the HUD so `test_hud_is_served` runs instead of skipping, then lints, tests and runs `scripts/doctor.py`. |
 | `hud` | `npm ci` from the lockfile, then typecheck, vitest and `vite build`. Uploads `apps/hud/dist` as an artifact. |
+
+### Recorded runs
+
+Every commit on `dev/master-development` **except `af508f0`** has a recorded green hosted
+run. The runs recorded when this revision was written are:
+
+| Run | Commit | Jobs | Conclusion |
+|---|---|---|---|
+| [47321533476](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47321533476) | `a9a4184` | secret scan (4 s) · hud typecheck/test/build (14 s) · backend windows py3.12 (1 m 45 s) · backend ubuntu py3.12 (55 s) · backend windows py3.13 (1 m 37 s) · backend ubuntu py3.13 (1 m 2 s) | **all success** |
+| [47320639853](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47320639853) | `3f9266c` | six jobs | **all success** |
+| [47320402220](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47320402220) | `97a4503` | six jobs | **all success** |
+| [47253708992](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47253708992) | `72af824` | six jobs | **all success** (published `main` baseline) |
+
+The run for the commit that carries this section is created by the push itself and cannot
+be listed here in advance; the live index is the repository's Actions tab. Its conclusion
+is reported with the branch state.
+
+The backend job on each platform builds the HUD before running the tests, so
+`test_hud_is_served` executes in CI instead of skipping as it does in a fresh checkout
+or a self-development worktree. The ubuntu jobs are the ones that prove the
+platform-agnostic assertions, which a Windows-only local run cannot.
+
+#### `af508f0` has no recorded hosted run
+
+The commit that introduced CTRL-01 and DEV-SELF-01 was pushed to `dev/master-development`
+and is an ancestor of every commit in the table above, but it has **no** hosted CI run:
+
+```
+gh run list --commit af508f09ede16cf085772f5124b721819e9a63f9 --json databaseId,conclusion,headSha
+-> []
+```
+
+No run anywhere in the repository's full run history carries that SHA, and the workflow
+triggers on `push` to `dev/**`, so a run should have been created. The cause is not
+established from the client side and is not guessed at here. What can be stated:
+
+- The tree `af508f0` produced is exercised by the later runs, because `97a4503` and every
+  commit after it contain that tree.
+- The commit's own state **was** verified locally, in a detached worktree checked out at
+  that exact commit. The HUD was built first, so the HUD-serving test executes rather
+  than skips, which is what the CI backend job does:
+
+  | Command (in the `af508f0` worktree) | Result | Exit |
+  |---|---|---|
+  | `python -m ruff check src tests scripts` | All checks passed! | 0 |
+  | `python -m pytest -q` (no built HUD) | 336 passed, 1 skipped | 0 |
+  | `python -m pytest -q` (HUD built) | **337 passed, 0 skipped** | 0 |
+  | `npm run typecheck` | no errors | 0 |
+  | `npm run test` | 25 passed | 0 |
+  | `npm run build` | built in 1.21 s | 0 |
+
+  The single skip is `tests/integration/test_api.py::test_hud_is_served`, which skips when
+  `apps/hud/dist/index.html` is absent (`tests/integration/test_api.py:40`). Building the
+  HUD removes the skip and the count becomes 337 with none skipped, which confirms the
+  skip's identity.
+
+  The HUD run used the workspace's installed `node_modules` through a directory junction.
+  That is sound here because `git diff af508f0..HEAD -- apps/hud/package.json
+  apps/hud/package-lock.json` is **empty**: the manifest and the lockfile are byte
+  identical between that commit and HEAD, so the installed tree is the one
+  `af508f0`'s own lockfile resolves.
+
+This is recorded as a gap in **hosted** CI coverage, not as an unverified commit.
 
 ### What hosted CI caught that the local Windows run could not
 
@@ -148,8 +417,145 @@ GitHub's own secret scanning is additionally enabled for public repositories.
 
 ## Not tested
 
-- No real AI call, network action, credential, microphone, browser automation or Windows
-  UI Automation.
+- **No live AI provider.** No credential, entitlement or budget has been authorised, so
+  every non-mock provider adapter reports `not_authorised`. The blueprint's DEV-SELF-01
+  acceptance step "submit it to one authorised real AI provider" is **not** satisfied, and a
+  mock pass does not establish it.
+- **No owner-observed live desktop mouse and keyboard workflow.** The control engine is
+  proven against the deterministic simulator. The UI Automation and Playwright code paths
+  exist and are unit-tested, but they were **not** exercised live on this machine: the
+  CTRL-01 Windows adapter cannot send input here because `import pywinauto` fails on a
+  missing native dependency (`mfc140u.dll`, the Unicode MFC runtime, is not installed), and
+  the Playwright browser was never launched against a real page. An actual desktop
+  acceptance run is outstanding. Two separate blockers sit in front of it: the owner's
+  authorisation, **and** that missing runtime. The Windows adapter reports itself
+  `UNAVAILABLE` and says why.
+- **No authorised real browser submission.** The DOM adapter and the origin allow-list are
+  implemented and tested; a real submission still needs owner approval.
+- No real microphone, camera or screen-upload path exists.
+- **One branch commit has no hosted CI run.** `af508f0` (the CTRL-01 and DEV-SELF-01
+  introduction) was pushed and is on the remote, but no run was created for it. Its content
+  is covered by the later runs. See "Recorded runs" above.
 - No performance benchmark, soak test or language-accuracy test. Those are Phase 2 and 7.
 - The blueprint's Tamil/Tanglish/French language targets are untested; the mock planner
   recognises a few French keywords and no Tamil script.
+
+---
+
+# Session evidence — 2026-12-04, Phases 2/4/5/6 and the P0 foundation
+
+Branch `dev/master-development`. Commits `5b80f56` (P0), `e073171` (voice), `09bc9fb`
+(Phase 4), `aaa5360` (Phase 5), `3f21528` (Phase 6), `6aff618` (integration), `694bed6`
+(CI fix), `bee9205` (docs).
+
+## Commands and results on the build machine
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend suite | `python -m pytest -q` | **1263 passed, 3 failed, 0 skipped** |
+| HUD typecheck | `npm run typecheck` | exit 0 |
+| HUD tests | `npm run test` | 25 passed |
+| HUD build | `npm run build` | exit 0, 262 kB JS / 10.8 kB CSS |
+| End-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | **6 passed** |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean, tree **and** full history |
+| SBOM | `python scripts/generate_sbom.py --check` | current, 27 components |
+| Dependency audit | `python scripts/dependency_audit.py` | 25 allowed, 1 review (not installed here), 0 denied; `pip-audit` found no known vulnerability |
+
+The three backend failures are `test_doctor_writes_nothing`,
+`test_doctor_reports_each_dependency` and `test_doctor_no_write`. They fail **only** because
+this build machine runs Python 3.11 and the doctor requires 3.12. They are not source defects.
+
+## Per-area test counts
+
+| Area | Tests |
+|---|---|
+| Phase 2 voice | 200 |
+| Phase 4 memory, MCP, scheduler, integrations | 186 |
+| Phase 5 creative and YouTube | 220 |
+| Phase 6 hardware, offline, mobile, agents, office, markets | 201 |
+| P0 added by this session (backup, supply chain, secret scan, isolation backend, crash recovery, phase API) | 100+ |
+| HUD end-to-end (real server, real browser) | 6 |
+
+## What the new tests actually prove
+
+* **Isolation backend.** A real process runs inside new user, mount, PID and network
+  namespaces with `pivot_root` into a minimal tmpfs. The probe must fail to reach a real
+  loopback listener, fail to write outside the worktree, fail to see the host repository, run
+  as PID 1, show applied resource limits and show a scrubbed environment. A sandboxed
+  `pytest` run then proves the host repository is invisible and the network unreachable from
+  inside, and a timeout proves the whole process group is killed.
+* **Fail-closed by default.** With no backend configured the executor still refuses and
+  starts no process. On a platform that forbids unprivileged user namespaces the backend
+  reports itself unverified and the executor refuses; the tests that assert a *verified*
+  sandbox skip with an explicit reason rather than pretending.
+* **Crash recovery.** A child process is killed with SIGKILL while an effect is in flight.
+  The task is reconciled, the claimed action is refused as `already_claimed`, no result is
+  invented, the effect is not applied twice and the audit chain survives.
+* **Backup and restore.** A tampered backup is reported and refused; a broken audit chain in
+  a backup is refused; restore refuses to overwrite without `force`, refuses a symlink
+  target and removes stale WAL sidecars; retention never deletes the newest backup.
+* **End-to-end.** A real `jarvis serve` process, a real one-time bootstrap URL and a real
+  browser: real backend state, the Computer control action row visible at 1280x720 without
+  scrolling and clear of the command bar, emergency stop reachable at 1280x720, 1920x1080
+  and 1024x768, a full task round trip to `SUCCEEDED`, and stop blocking new work.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised`.
+* No Google, weather, news, YouTube, creative or broker integration was contacted.
+* No real microphone, speaker, camera or desktop input.
+* The isolation backend could not be verified on the hosted Ubuntu runner, which restricts
+  unprivileged user namespaces; CI therefore proves the refusal path and the contract. The
+  positive path is proven on the build machine.
+* No soak, performance or language-accuracy measurement.
+
+---
+
+# Round 3 - safe core and HUD acceptance gates
+
+**Branch:** `dev/master-development`. **Platform:** Linux build machine, Python 3.11.2
+(the project targets 3.12; exactly three `doctor` checks fail here for that reason only).
+**Commit:** see `docs/DEVELOPMENT_PROGRESS.md` for the current head.
+
+## Gate evidence
+
+| Gate | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend suite | `python -m pytest -q` | **1983 passed, 3 failed, 3 skipped** |
+| The 3 failures | `tests/integration/test_cli.py::test_doctor_writes_nothing`, `::test_doctor_reports_each_dependency`, `tests/security/test_foundation_regressions.py::test_doctor_no_write` | fail only because this machine runs Python 3.11 and the doctor requires 3.12 |
+| HUD typecheck / test / build | `npm run typecheck`, `npm run test`, `npm run build` | exit 0, 25 passed |
+| HUD end-to-end | `JARVIS_E2E=1 python -m pytest -q tests/e2e` | **6 passed** (real server, real browser) |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean; 447 files, tree **and** full history |
+| SBOM | `python scripts/generate_sbom.py --check` | current, 28 components |
+| Requirement reconciliation | `python scripts/reconcile_requirements.py --check` | current, 20 requirements |
+
+## The specific acceptance behaviours
+
+| Behaviour | Where it is proved |
+|---|---|
+| Task execution and result verification | `tests/integration/test_orchestrator.py`; the end-to-end round trip reaches `SUCCEEDED` through the real UI |
+| Exact approvals | `tests/unit/test_policy.py`, `tests/security/test_asi_regressions.py`; a wrong action hash is refused in `tests/security/test_agents_broker.py` |
+| Denial | a denied action leaves no file behind; the end-to-end stop test shows new work is refused |
+| Emergency stop | `tests/integration/test_orchestrator.py`, `tests/security/test_control_safety.py` and `tests/e2e/test_hud_e2e.py`; 25 tasks cancelled in 58 ms in `tests/integration/test_performance.py` |
+| Restart recovery | `tests/integration/test_durability.py`, and a **real SIGKILL** mid-effect in `tests/integration/test_crash_recovery.py`: reconciled, `already_claimed`, no re-execution, audit chain intact |
+| Security regressions | `tests/security/test_asi_regressions.py` plus the refusal suites for control, self-development, isolation, mobile, agents, creative, YouTube, voice and integrations |
+| HUD end-to-end | `tests/e2e/test_hud_e2e.py`: real backend state, the action row visible at 1280x720 without scrolling, emergency stop reachable at three viewports, a full task round trip, and stop blocking new work |
+
+## CI
+
+| Run | Commit | secret scan | hud | backend ubuntu 3.12 | backend ubuntu 3.13 | backend windows 3.12 | backend windows 3.13 |
+|---|---|---|---|---|---|---|---|
+| `47414411746` | `9be82f9` | pass | pass | pass | pass | **fail** | **fail** |
+| `47429960713` | `02d5032` | pass | pass | pass | pass | **fail** (5 failures, each named) | **fail** (5 failures, each named) |
+| `47432298164` | `79ccf53` | pass | pass | pass | pass | **fail** (2 failures, each named) | **fail** (2 failures, each named) |
+| `47434332288` | `70b67ef` | pass | pass | pass | pass | **fail** (2 failures, each named) | **fail** (2 failures, each named) |
+| `47436010215` | `fc3c088` | pass | pass | pass | pass | fail | fail |
+
+**The failure list is now readable without the job log.** The Windows job log archive returns
+HTTP 404 through the only available GitHub identity, so the test session itself names its
+failures: `tests/conftest.py` writes a machine-readable report and publishes it as GitHub error
+annotations, which the public Checks API exposes. A green job publishes the same counts as a
+`notice`, and every skipped test with its reason. `scripts/ci_annotate_failures.py` does the same
+from a report file, for a workflow that wants a separate step.

@@ -16,6 +16,7 @@ never re-dispatched automatically.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from ..audit.log import AuditLog
 from ..core.clock import monotonic, now
 from ..core.errors import DeadlineExceeded, Refused, ToolFailed, UncertainEffect, UnsafePath
 from ..core.redaction import redact
-from ..policy.engine import PolicyEngine
+from ..policy.engine import ActionGrant, PolicyEngine
 from ..policy.registry import ToolRegistry
 from ..storage.mapping import dumps, row_to_proposal
 from ..storage.repositories import Repositories
@@ -63,6 +64,7 @@ class ToolBroker:
         workspace: Path,
         data_root: Path,
         actor: str = 'local-owner',
+        grant: Callable[[], ActionGrant | None] | None = None,
     ):
         self.repos = repos
         self.audit = audit
@@ -72,6 +74,7 @@ class ToolBroker:
         self.workspace = Path(workspace)
         self.data_root = Path(data_root)
         self.actor = actor
+        self._grant = grant
 
     # ------------------------------------------------------------------ dispatch
     def dispatch(self, *, action_id: str, deadline_seconds: float) -> dict[str, Any]:
@@ -155,7 +158,12 @@ class ToolBroker:
             )
         spec, tool = self.registry.get(proposal.tool_id)
 
-        decision = self.policy.evaluate(proposal, stopped=False, ts=now())
+        decision = self.policy.evaluate(
+            proposal,
+            stopped=False,
+            ts=now(),
+            grant=self._grant() if self._grant else None,
+        )
         if decision.denied:
             return self._record(
                 proposal,

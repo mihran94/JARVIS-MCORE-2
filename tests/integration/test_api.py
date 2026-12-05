@@ -32,14 +32,17 @@ def test_health_needs_no_session(api_factory):
 def test_hud_is_served(api_client):
     """The built React HUD is served at / with its hashed assets under /assets."""
     client, _ = api_client
-    response = client.get('/')
-    assert response.status_code == 200
-    assert 'JARVIS M-CORE 2.0' in response.text
 
+    # The built HUD is a build artefact and is not committed. Check for it first, so a
+    # checkout without a build reports an explicit skip rather than a false failure.
     dist = Path(__file__).resolve().parents[2] / 'apps' / 'hud' / 'dist'
     index = dist / 'index.html'
     if not index.is_file():
-        pytest.skip('HUD has not been built; run `npm run build` in apps/hud')
+        pytest.skip('the HUD has not been built; run `npm run build` in apps/hud')
+
+    response = client.get('/')
+    assert response.status_code == 200
+    assert 'JARVIS M-CORE 2.0' in response.text
 
     body = index.read_text(encoding='utf-8')
     asset_paths = re.findall(r'(?:src|href)="(/assets/[^"]+)"', body)
@@ -101,11 +104,10 @@ def test_capabilities_and_status(api_client):
     client, _ = api_client
     caps = client.get('/api/capabilities').json()
     assert caps['phase'] == 1
-    assert {tool['tool_id'] for tool in caps['tools']} == {
-        'system.stats',
-        'system.report',
-        'workspace.create_file',
-    }
+    tool_ids = {tool['tool_id'] for tool in caps['tools']}
+    assert {'system.stats', 'system.report', 'workspace.create_file'} <= tool_ids
+    assert 'control.type_text' in tool_ids
+    assert 'control.browser_submit' in tool_ids
 
     status = client.get('/api/status').json()
     assert status['provider'] == 'mock'
@@ -113,11 +115,16 @@ def test_capabilities_and_status(api_client):
     assert status['audit']['chain']['intact'] is True
 
 
-def test_memory_endpoint_is_explicitly_not_configured(api_client):
+def test_memory_endpoint_is_owner_scoped_and_session_protected(api_client, api_factory):
     client, _ = api_client
     response = client.get('/api/memory')
-    assert response.status_code == 501
-    assert response.json()['error_code'] == 'not_configured'
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload['items'] == []
+    assert payload['counts']
+
+    anonymous, _ = api_factory(authenticated=False)
+    assert anonymous.get('/api/memory').status_code == 401
 
 
 def test_openapi_is_generated_but_session_protected(api_client, api_factory):
