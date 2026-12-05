@@ -1,95 +1,96 @@
-# Live provider setup: the options, the cost cap and the credential entry
+# Live provider setup: the options, the cost, and the credential entry
 
 **Date:** 2026-12-05
 **Status:** the transports exist and are fixture-tested; **no live request has ever been
-made**. Nothing here runs until you authorise exactly one provider and a monthly cap.
+made**. The spending cap is **zero**, and the pricing below says why that matters.
 
 ## 1. What is supported
 
-The adapters and their transports are in src/jarvis/voice/. Every remote one refuses to
-open a session unless a credential **and** the explicit authorisation flag are both
-present, so the default wiring opens no socket.
+| Provider id | What it is | Live audio | Streaming | Declared languages | Cost class |
+|---|---|---|---|---|---|
+| **gemini_live** | Gemini Live (Google), the **primary** provider | yes | in and out | en, fr, ta | medium |
+| openai | OpenAI realtime voice | yes | in and out | en, fr | medium |
+| minimax | MiniMax realtime voice | yes | in and out | en, fr, ta | low |
+| groq | Groq speech and transcription | **no** | in and out | en, fr | low |
+| local | Offline fixtures only, no model, no network | yes | in and out | en, fr, ta, tanglish | free |
 
-| Provider id | What it is | Live audio | Streaming | Declared languages | Cost class | Latency class |
-|---|---|---|---|---|---|---|
-| gemini_live | Gemini Live (Google), model models/gemini-2.0-flash-live-001 | yes | in and out | en, fr, ta | medium | realtime |
-| openai | OpenAI realtime voice, model gpt-realtime | yes | in and out | en, fr | medium | realtime |
-| minimax | MiniMax realtime voice, model speech-2.8-turbo | yes | in and out | en, fr, ta | low | realtime |
-| groq | Groq speech and transcription, model whisper-large-v3-turbo | **no** | in and out | en, fr | low | fast |
-| local | Offline fixtures only, no model, no network | yes | in and out | en, fr, ta, tanglish | free | standard |
+Gemini Live is primary because it is the only remote provider that declares **Tamil**
+with live audio. MiniMax and OpenAI stay configurable as owner-enabled alternatives:
+nothing goes to them until the owner enables them, and the panel shows that switch.
 
-**Read the table against the acceptance languages.** The four-language voice acceptance
-is Tamil, Tanglish, English and French. Only **gemini_live** and **minimax** declare
-Tamil at all, and **no live provider declares Tanglish** - the local fixture is the only
-one that does. Choose accordingly, and expect the Tanglish part of the acceptance to need
-a language-detection decision rather than a provider capability.
+## 2. The cost question, answered from the vendors' own pages
 
-**Groq cannot carry the voice acceptance**: it has no live audio, so it is a speech and
-transcription backend, not a conversational one.
+**A key or a subscription does not make a request free. A request is billed.**
 
-## 2. What each option needs from you
+| Provider | What a live request costs | Can it be zero-cost? |
+|---|---|---|
+| **gemini_live** | Paid tier: $3.00 per 1M audio input tokens (about $0.005 per minute) and $12.00 per 1M audio output tokens (about $0.018 per minute). A ten-minute conversation is about $0.23 | **Possibly.** The pricing page lists every Live model as *free of charge* on the Free Tier. Two conditions: the free-tier rate limits for the Live models are **not published**, and on the free tier the content **is used to improve Google's products** (on the paid tier it is not). The paid tier needs a billing account with at least $5 in credits |
+| **openai** | gpt-realtime-2.1: $32.00 per 1M audio input tokens and $64.00 per 1M audio output tokens. gpt-live-1.1: $0.05 per minute active, $0.02 per minute standby. Container sessions are billed by the minute with a five-minute minimum | **No.** The free tier is listed as *not supported* for the realtime models |
+| **minimax** | Text to speech: $60 per 1M characters (speech-2.8-turbo) or $100 (speech-2.8-hd). Speech recognition: $0.38 per hour | **No.** No free quota is listed; usage is deducted from the account balance after funds are added |
+| **groq** | Speech and transcription, priced per hour | **Not established**, so it is treated as billable |
+| **local** | Nothing leaves the machine | **Yes.** This is the only zero-cost route today |
 
-| Provider | Credential | Where you create it | Entitlement to check |
-|---|---|---|---|
-| gemini_live | an API key | Google AI Studio or Google Cloud, your own project | the Live API must be available to the account and the region, and the model must be enabled for the project |
-| openai | an API key | the OpenAI platform, your own organisation | the realtime model must be available to the account; a ChatGPT subscription is not API access |
-| minimax | an API key | the MiniMax console, your own account | the realtime speech model must be enabled, and the account must have credit |
-| groq | an API key | the Groq console | the transcription model must be available |
+Sources: Google, *Gemini Developer API pricing* and *Billing*; OpenAI, *API pricing*;
+MiniMax, *Pricing Overview*.
 
-A subscription is not an API key. Never assume one implies the other.
+**The consequence, and it is the designed one:** with the spending cap at zero, the
+live voice path stays **blocked**. The code refuses a request that would exceed the
+cap before anything is sent, so a key on its own never becomes a bill. The one path
+that costs nothing is the **local** provider, so local chat and local planning are
+where the zero-cost work happens.
 
-## 3. The monthly spending cap
+If the owner later accepts the Gemini free tier, including its data-use condition,
+raising the cap in the panel is all that is needed - the transport, the switch and
+the guard are already in place.
 
-The cap is yours to set and yours to enforce first: set it **in the provider's own
-console** before any key is used, so a mistake here cannot become a bill. The project's
-own cost guard refuses a call that would exceed its configured limit, but it is the
-second line, not the first.
+## 3. The configuration, and where it is shown
 
-Decide and write down:
+The HUD has **Settings -> Providers, credentials and spending**. For every provider it
+shows, and never a secret:
 
-1. the provider and the model,
-2. the monthly cap in the provider's currency,
-3. what happens at the cap: the project must fail closed and say so, never silently
-   switch provider.
+- whether a credential is **present** or **missing**;
+- whether the **owner has enabled** it;
+- whether a **transport is wired**, so that nothing can be sent;
+- the **spending cap** and what has been **spent**;
+- whether a request on that path **can incur charges**;
+- **why it is blocked**, in words.
+
+Three things stand between a credential and a paid request, and all three are
+visible there: the credential, the owner's switch, and the spending cap. **A
+credential alone cannot send anything**, because the transport is not wired and the
+cap is zero.
 
 ## 4. Entering the credential locally
 
-The credential never goes into chat, source, a URL, a log or a command line. The CLI
-reads it with echo disabled and writes it to an owner-private file, mode 600, inside the
-data root:
+Never in chat, never in a command argument, never in source, never in a URL, never
+in a log.
+
+From the HUD: open **Settings -> Providers**, type the credential into the masked
+field and press **Save the credential**. The value is posted to the loopback API,
+written to an owner-private file with mode 0600, and never answered back - the
+answer only says *present*.
+
+From the command line, with the input hidden:
 
     jarvis credential set gemini_live
-
-It asks for the value with the input hidden, stores it, and prints a confirmation that
-does **not** contain the value. To see what is configured, without any value:
-
     jarvis credential status
-
-To forget one:
-
     jarvis credential clear gemini_live
 
-An environment variable also works for a single run (GEMINI_API_KEY, OPENAI_API_KEY,
-MINIMAX_API_KEY, GROQ_API_KEY) and the status command reports both sources. The file is
-the better choice because it survives a restart and does not land in a shell history.
+The doctor command reports the same thing: which providers hold a credential, without
+revealing one.
 
 ## 5. What happens after the credential is present
 
-Nothing, until you authorise the provider. The authorisation flag is a separate,
-explicit switch: a live session needs the credential **and** the flag. When you give
-both, the work that follows is:
+Nothing, until three more things are true: the **owner has enabled** the provider, a
+**transport is wired** for it, and the **spending cap** allows the request. When all
+three hold, the work that follows is:
 
-1. one real round trip, with the request id, the model, the usage and the cost recorded;
-2. the four-language evaluation: 10 intents x 3 paraphrases x 4 languages, with some
-   examples held out, and speech recognition, language detection, intent correctness,
-   plan validity and task success measured separately;
+1. one real round trip, with the request id, the model, the usage and the cost;
+2. the four-language evaluation: 10 intents x 3 paraphrases x 4 languages, with
+   recognition, language detection, intent correctness, plan validity and task
+   success measured separately;
 3. budget exhaustion, cancellation and reconnection tests;
-4. the first-audible-response and barge-in latencies on your hardware.
+4. the first-audible-response and barge-in latencies on the owner's hardware.
 
 The capability report says live_tested only after a real vendor handshake, and the
 audit log and the HUD must never contain the credential.
-
-## 6. The one thing to decide now
-
-Reply with: **the provider id**, **the model**, and **the monthly cap**. Everything else
-in this document is already prepared.

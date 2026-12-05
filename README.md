@@ -49,6 +49,10 @@ serves the built `apps/hud/dist/` output and never serves source.
 Run `run_jarvis.cmd doctor` to see exactly what is present and what is missing, with the
 install command for each. It writes nothing. `run_jarvis.cmd` itself installs nothing.
 
+Run `run_jarvis.cmd setup` for the guided setup: it measures this installation now
+and prints each step with its state, the reason and the exact command that moves it
+forward. It reads only - it installs nothing, downloads nothing and spends nothing.
+
 ## Build the HUD
 
 ```bat

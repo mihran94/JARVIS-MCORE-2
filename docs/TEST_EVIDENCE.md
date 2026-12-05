@@ -26,6 +26,9 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | The reply-language policy | **PASS** | 19 tests: Tamil, Tanglish and mixed Tamil-English are answered in Tamil; English and French are answered in their own language; a mid-conversation switch is followed; a short utterance, a name and a technical term follow the conversation; an uncertain read of a consequential action asks for confirmation |
 | The voice language measurement | **MEASURED** | 120 utterances (10 intents x 3 paraphrases x 4 languages): reply-language accuracy **99.2 %**, voice-to-task intent accuracy **99.2 %**. The corpus is typed, not spoken: `docs/evidence/voice-language-report.md` lists what is **NOT RUN** (real speech, mixing on audio, mid-conversation change on audio, barge-in, live latency) |
 | The deterministic planner in the four acceptance languages | **PASS** | The system statistics, the system report and the file creation are now recognised in Tamil, Tanglish, English and French, with the Tamil verb-final and Tanglish word orders handled |
+| The provider settings | **PASS** | 9 backend tests: the view is masked, a stored credential is never answered back and never reaches the audit log, the file is mode 0600, the switch and the cap are remembered, an unknown provider and an empty change are refused, and the remote providers are marked billable |
+| The HUD provider panel | **PASS** | 5 HUD tests: the masked status is shown, the credential field is a password field with autocomplete off, the credential goes to the loopback API and the field is cleared, a negative cap is refused, and the primary provider is first |
+| What a live request costs | **VERIFIED FROM THE VENDORS' PAGES** | Google: Live audio $3.00 per 1M input tokens (about $0.005 per minute) and $12.00 per 1M output tokens (about $0.018 per minute) on the paid tier, with a free tier whose Live rate limits are not published and whose content is used to improve Google's products. OpenAI: realtime audio $32.00 and $64.00 per 1M tokens, $0.05 per minute for gpt-live, and the free tier is listed as not supported. MiniMax: $60 to $100 per 1M characters and $0.38 per hour of recognition, with no free quota. **A request can incur charges, so the live path stays blocked at a zero cap** |
 | A layout defect the real backend exposed | **FIXED** | The resources list was `position: fixed` because the corner panel's CSS class collided with `metrics compact`, so it escaped its panel and floated over the panel below. The class is namespaced now and the review measures element escapes |
 | HUD interaction review against the real backend | **PASS** | 19 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the compact corner: `docs/evidence/ui-review/interaction-review.md` |
 | Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
@@ -624,3 +627,64 @@ failures: `tests/conftest.py` writes a machine-readable report and publishes it 
 annotations, which the public Checks API exposes. A green job publishes the same counts as a
 `notice`, and every skipped test with its reason. `scripts/ci_annotate_failures.py` does the same
 from a report file, for a workflow that wants a separate step.
+---
+
+# Session evidence - 2026-12-05, the provider controls, the four roadmap items and MIS-01
+
+Branch `dev/windows-job-limit-abi`. Everything below was measured on the build machine
+(Linux, Python 3.11.2). The product targets 3.12, so exactly three `doctor` tests fail
+here for that reason alone; they pass on CI's 3.12 and 3.13.
+
+## Commands and results
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend suite | `python -m pytest -q` | **2106 passed, 3 failed, 5 skipped** |
+| The 3 failures | `tests/integration/test_cli.py::test_doctor_writes_nothing`, `::test_doctor_reports_each_dependency`, `tests/security/test_foundation_regressions.py::test_doctor_no_write` | fail only because this machine runs Python 3.11 and the doctor requires 3.12 |
+| HUD typecheck / test / build | `npm run typecheck`, `npx vitest run`, `npm run build` | exit 0, **61 passed**, built |
+| HUD layout review | `python scripts/hud_ui_review.py` | **70 checks, 0 failures** |
+| HUD interaction review | `python scripts/hud_interaction_review.py` | **23 checks, 0 failures** |
+| Uncertain-effect evidence | `python scripts/uncertain_effect_report.py` | dispatch uncertain, ledger 1; after restart ledger 1; reconciled `already_applied`, ledger 1 |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean, 0 findings in the tree and in the history |
+| SBOM | `python scripts/generate_sbom.py --check` | current, 28 components |
+| Requirement reconciliation | `python scripts/reconcile_requirements.py --check` | current, 20 requirements |
+
+## The new tests and what they prove
+
+| Area | Tests | What is proved |
+|---|---|---|
+| Uncertain effect (MIS-01) | 5 | A submission whose response is lost is recorded as uncertain; a restart re-dispatches nothing; the sink ledger still holds **exactly one** entry; a receipt settles the action without repeating it; a restart **while the action was dispatched** (child killed with SIGKILL) behaves the same; a duplicate is reported as a duplicate |
+| Missions (QUAL-01) | 9 | A mission survives a restart; the quality gate refuses completion while a checkpoint is open and names what is missing; a settled checkpoint is never moved again; a blocked mission is resumed and a failed one is not |
+| Adapter contract (ADP-01) | 6 | Every live adapter answers one contract with a version; an unknown contract version is refused; two families may not claim the same id; an unauthorised adapter says so |
+| Guided setup (SETUP-01) | 6 | Every step is measured on the running installation, carries a reason and a command, and the guide writes nothing and never spends |
+| Workflow lifecycle (SKILL-01) | 8 | Propose, approve, version, review, disable, enable and delete; the version history is kept; an earlier approval never covers new steps |
+| New API surface | 6 | Adapters, setup, missions and workflows over the real backend, with the CSRF header required on every write |
+| Provider settings | 9 | The masked provider view, the owner switch, the spending cap and the credential path |
+
+## One defect this session found and fixed
+
+The voice package is restricted to a small allowlist of standard modules, and the new
+provider-settings module broke it by importing `stat`, `json`, `tempfile`,
+`contextlib` and `pathlib`. The atomic owner-private file write now lives in
+`jarvis/core/json_file.py`, which the voice package may import, and the settings path is
+passed as a string. The allowlist test is green again and the rule itself is unchanged.
+
+## A second defect, found by a test that was already there
+
+`tests/unit/test_backup.py::test_a_tampered_backup_is_reported_and_never_restored` began
+to fail once the database grew. The cause was a real weakness rather than a flaky test:
+`verify_backup` inspected the file **before** checking the checksum and returned early
+when the tampered file was no longer a readable database, so a tampered backup could be
+reported without the checksum finding. The checksum and the size are now checked first
+and are never skipped, so a tampered backup is always reported as tampered.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised` and the
+  spending cap stays at zero.
+* No vendor receipt: the uncertain-effect reconciliation is proven against a controlled
+  local sink, not against a real external effect.
+* No Google, weather, news, YouTube, creative or broker integration was contacted.
+* No real microphone, speaker, camera or desktop input.
+* No Windows display scaling run and no HUD review on the owner's own screen.

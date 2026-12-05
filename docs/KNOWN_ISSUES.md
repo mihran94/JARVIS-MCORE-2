@@ -208,6 +208,45 @@ workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
     on a real Windows runner and the probe **demonstrates the isolation there**, so generated
     code runs inside the sandbox on that host.
 
+### 24. The live voice path is blocked at a zero spending cap
+
+The owner holds Gemini, MiniMax and OpenAI keys, and Ollama is installed locally. A key is
+not free API access: a request is billed. Google's Live models have a documented free tier,
+but the free-tier rate limits for them are not published and the content is used to improve
+Google's products on that tier; OpenAI's realtime free tier is listed as not supported; and
+MiniMax has no free quota. **So the live voice path stays blocked**, the spending cap stays
+at zero, and only the local provider is free. The key, the owner's switch and the cap are all
+in place, so raising the cap is a one-click decision when the owner wants it - and it is
+their decision, because it costs their money.
+
+**What is ready:** the HUD's *Settings -> Providers* panel shows the masked credential
+status, the owner switch, whether a transport is wired, the cap, the spend and the reason
+each provider is blocked; a credential is entered there with the input hidden and is written
+to an owner-private file; and the guard refuses a request that would exceed the cap before
+anything is sent.
+
+### 25. The HUD does not yet show missions, workflows or the setup guide as panels
+
+The mission tracker, the workflow lifecycle and the guided setup are complete in the
+backend, in the API and in the CLI (`jarvis setup`), and the adapter registry and the
+setup steps are already visible in the HUD's *Delivered phases* panel. What is missing is
+a dedicated Mission Workspace view for missions and a workflow review panel in the HUD:
+the owner can drive both from the API or the CLI today, but not from a panel.
+
+*Impact:* the owner has to leave the HUD to inspect a mission or a workflow candidate.
+*Owner action:* none needed; this is development work on the branch.
+
+### 26. The uncertain-effect reconciliation has no live receipt
+
+The reconciliation is implemented and proven against a controlled local fixture - a
+submission sink that applies the effect and then loses the response - including a restart
+while the action was dispatched. The receipt lookup is a callable, so a vendor receipt
+endpoint would slot in unchanged. No provider is authorised, so no real vendor receipt has
+ever been consulted.
+
+*Impact:* the mechanism is proven against a fixture, not against a real external effect.
+*Owner action:* the same decision as issue 24 - authorise one provider and a cap.
+
 ## Resolved this session
 
 * **The Windows sandbox now demonstrates every isolation property.** The sandbox is built
