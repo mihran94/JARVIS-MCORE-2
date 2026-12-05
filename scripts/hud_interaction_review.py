@@ -399,7 +399,13 @@ def _uncommitted() -> list[str]:
         )
     except (OSError, subprocess.SubprocessError):
         return ["the working tree could not be read"]
-    return [line for line in result.stdout.splitlines() if line.strip()]
+    # The review's own output is not an uncommitted change to the source: it is
+    # what this run produces. Everything else in the tree is listed.
+    return [
+        line
+        for line in result.stdout.splitlines()
+        if line.strip() and "docs/evidence/ui-review/" not in line
+    ]
 
 
 def write_report(report: Report, out_dir: Path, source_note: str) -> Path:
