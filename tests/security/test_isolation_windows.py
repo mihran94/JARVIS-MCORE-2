@@ -483,7 +483,8 @@ def test_the_sandboxed_child_gets_a_scrubbed_environment(tmp_path: Path) -> None
     assert 'JARVIS_SANDBOX_SECRET' not in child
     assert 'USERPROFILE' not in child
     assert 'APPDATA' not in child
-    assert 'LOCALAPPDATA' not in child
+    assert child['LOCALAPPDATA'] == str(worktree.resolve() / '.jarvis-tmp')
+    assert child['LOCALAPPDATA'] != env['LOCALAPPDATA']
     assert child['PATH'] == 'C:\\Python312'
     assert child['SYSTEMROOT'] == 'C:\\Windows'
     assert child['JARVIS_SANDBOX'] == '1'
