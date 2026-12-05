@@ -91,8 +91,10 @@ class _FakeAdvapi32:
 
 
 class _FakeKernel32:
-    def __init__(self) -> None:
+    def __init__(self, ace_count: int = 3) -> None:
         self.freed: list[Any] = []
+        #: How many entries the access-control list the launcher holds.
+        self.ace_count = ace_count
 
     def LocalFree(self, pointer):
         self.freed.append(pointer)
@@ -101,13 +103,23 @@ class _FakeKernel32:
     def GetLastError(self):
         return 5
 
+    def GetAclInformation(self, acl, info, size, kind, returned):
+        # The caller passes a reference to the structure it owns, so the count is
+        # written straight into it.
+        target = getattr(info, '_obj', None)
+        assert target is not None, 'the launcher must pass a structure it owns'
+        target.AceCount = self.ace_count
+        target.AclBytesInUse = 64
+        target.AclBytesFree = 0
+        return 1
+
 
 class _FakeApi:
     """The little of the launcher API the access-control code touches."""
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(self, ace_count: int = 3, **kwargs: Any) -> None:
         self.advapi32 = _FakeAdvapi32(**kwargs)
-        self.kernel32 = _FakeKernel32()
+        self.kernel32 = _FakeKernel32(ace_count)
 
     def last_error(self) -> int:
         return 5
@@ -127,17 +139,25 @@ def test_every_access_control_write_passes_all_seven_win32_arguments() -> None:
     assert writes[0][-1] is None
 
 
-def test_the_restore_writes_back_the_list_that_was_read_before_the_change() -> None:
+def test_the_restore_revokes_the_entry_that_was_added() -> None:
+    """The restore takes back what the launcher added, and nothing else.
+
+    Writing back a remembered list can leave the owner unable to start their own
+    interpreter. Revoking the entry that was added cannot narrow the host: at worst
+    it leaves the sandbox identity with more access than it should have, and that is
+    reported, and the sandbox refuses to run anything.
+    """
     api = _FakeApi()
     grants = _grants(api)
     grants.grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
     assert grants.granted == 1
-    failures = grants.revert()
+    failures = grants.revoke(SID)
     assert failures == []
     writes = api.advapi32.writes()
     assert len(writes) == 2
-    # The second write is the restore, and it carries the list that was read first.
-    assert writes[1][5] == api.advapi32.dacl_read
+    entries = [args for name, args in api.advapi32.calls if name == 'entries']
+    assert entries[0][2] == isolation_windows_bootstrap.GRANT_ACCESS
+    assert entries[1][2] == isolation_windows_bootstrap.REVOKE_ACCESS
 
 
 def test_a_restore_that_the_system_refuses_is_reported() -> None:
@@ -145,7 +165,7 @@ def test_a_restore_that_the_system_refuses_is_reported() -> None:
     api = _FakeApi(write_results=(0, 1))
     grants = _grants(api)
     grants.grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
-    failures = grants.revert()
+    failures = grants.revoke(SID)
     assert failures
     assert INTERPRETER in failures[0]
 
@@ -165,7 +185,7 @@ def test_every_granted_path_is_restored() -> None:
     grants = _grants(api)
     grants.grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
     grants.grant('C:\\worktree', SID, isolation_windows_bootstrap.WORKTREE_MASK)
-    grants.revert()
+    grants.revoke(SID)
     # The restore runs in the opposite order, so the last grant is taken back first.
     restored = [args[0] for args in api.advapi32.writes()[2:]]
     assert restored == ['C:\\worktree', INTERPRETER]
@@ -205,3 +225,32 @@ def test_the_launcher_confirms_an_interpreter_that_starts() -> None:
         announce('Windows interpreter health', detail)
         pytest.skip(f'this host cannot start its own interpreter: {detail}')
     assert usable is True, detail
+
+
+def test_an_empty_access_control_list_is_never_written() -> None:
+    """An empty list denies everyone, including the owner.
+
+    The grant refuses it, and the revoke refuses to remove the last entry. Either
+    way the host keeps working and the leftover is reported.
+    """
+    api = _FakeApi(ace_count=0)
+    grants = _grants(api)
+    grants.grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
+    assert grants.granted == 0
+    assert grants.failures
+    assert 'empty' in grants.failures[0]
+    assert api.advapi32.writes() == []
+
+
+def test_a_revoke_that_would_empty_the_list_is_refused() -> None:
+    api = _FakeApi()
+    grants = _grants(api)
+    grants.grant(INTERPRETER, SID, isolation_windows_bootstrap.FILE_GENERIC_EXECUTE)
+    assert grants.granted == 1
+    # The list the launcher would write back now has no entries left.
+    api.kernel32.ace_count = 0
+    failures = grants.revoke(SID)
+    assert failures
+    assert INTERPRETER in failures[0]
+    # Only the grant was written. The host was not narrowed.
+    assert len(api.advapi32.writes()) == 1

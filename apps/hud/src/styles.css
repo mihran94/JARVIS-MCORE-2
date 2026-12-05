@@ -2,18 +2,37 @@
    Every value shown comes from a backend response. Nothing is simulated or animated on
    a timer, and a capability that does not exist is labelled "not configured". */
 
+@import './design/tokens.css';
+
 :root {
-  --bg: #05080d;
-  --panel: #0c131c;
-  --panel-2: #101a26;
-  --line: #1d2b3a;
-  --text: #e6f0fa;
-  --muted: #8ba0b6;
-  --accent: #37c8ff;
-  --ok: #3ddc97;
-  --warn: #ffb020;
-  --danger: #ff4d5e;
-  --radius: 10px;
+  /* The design system is the source of truth for every colour below. */
+  --bg: var(--mc-bg-base);
+  --panel: var(--mc-bg-surface);
+  --panel-2: var(--mc-bg-surface-raised);
+  --line: var(--mc-border-subtle);
+  --line-strong: var(--mc-border-strong);
+  --text: var(--mc-text-primary);
+  --text-secondary: var(--mc-text-secondary);
+  --muted: var(--mc-text-secondary);
+  --accent: var(--mc-accent-primary);
+  --accent-2: var(--mc-accent-secondary);
+  --ok: var(--mc-state-ok);
+  --warn: var(--mc-state-warn);
+  --danger: var(--mc-state-danger);
+  --info: var(--mc-state-info);
+  --radius: 12px;
+  --radius-sm: var(--mc-radius-sm);
+  --radius-md: var(--mc-radius-md);
+  --space-1: var(--mc-space-4);
+  --space-2: var(--mc-space-8);
+  --space-3: var(--mc-space-12);
+  --space-4: var(--mc-space-16);
+  --space-6: var(--mc-space-24);
+  --space-8: var(--mc-space-32);
+  --motion-fast: var(--mc-motion-fast);
+  --motion-base: var(--mc-motion-base);
+  --motion-slow: var(--mc-motion-slow);
+  --focus-ring: 0 0 0 var(--mc-focus-ring-width) var(--mc-accent-primary);
   /* The command bar is sticky at the viewport bottom. Panels that pin their own action
      row offset it by this height so the two never overlap. */
   --bottombar-h: 3.75rem;
@@ -869,4 +888,160 @@ h3 {
     --line: #3a5068;
     --muted: #b7c8d8;
   }
+}
+
+/* ------------------------------------------- the compact corner assistant */
+/* One panel, one corner, and the same task state as the workspace. It never covers
+   the whole viewport: the owner can always reach the mission workspace. */
+.compact {
+  position: fixed;
+  z-index: 50;
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--mc-bg-surface-raised);
+  border: 1px solid var(--mc-border-strong);
+  border-radius: var(--mc-radius-lg);
+  box-shadow: var(--mc-elevation-overlay);
+  color: var(--mc-text-primary);
+}
+
+.compact[data-corner='bottom-right'] {
+  right: var(--space-4);
+  bottom: var(--space-4);
+}
+
+.compact[data-corner='bottom-left'] {
+  left: var(--space-4);
+  bottom: var(--space-4);
+}
+
+.compact[data-corner='top-right'] {
+  right: var(--space-4);
+  top: var(--space-4);
+}
+
+.compact[data-corner='top-left'] {
+  left: var(--space-4);
+  top: var(--space-4);
+}
+
+.compact-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.compact-name {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.compact-privacy {
+  margin: 0;
+  color: var(--mc-text-muted);
+  font-size: 12px;
+}
+
+.compact-task {
+  margin: 0;
+  font-size: 14px;
+}
+
+.compact-detail {
+  margin: 0;
+  color: var(--mc-text-secondary);
+  font-size: 12px;
+}
+
+.compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.compact-command {
+  flex: 1 1 100%;
+}
+
+.compact-corners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.compact-corners .chip[aria-pressed='true'] {
+  background: var(--mc-accent-primary);
+  color: #001018;
+  border-color: var(--mc-accent-primary);
+}
+
+/* ------------------------------------------------- interaction state rules */
+/* Every interactive control states all of its states. Red is never the only
+   signal: the destructive button also carries the word "Emergency stop". */
+.btn.primary,
+.btn.danger {
+  min-height: 40px;
+}
+
+.command input {
+  min-height: 40px;
+}
+
+.btn:focus-visible,
+.chip:focus-visible,
+.command input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.btn[aria-pressed='true'],
+.chip[aria-pressed='true'] {
+  border-color: var(--mc-accent-primary);
+}
+
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compact {
+    transition: none !important;
+  }
+}
+
+/* A scroll affordance that can be seen. A panel that scrolls must show that it
+   scrolls, so the content that continues below the fold is never mistaken for a
+   clipped label. */
+.panel,
+.list,
+.settings-dialog,
+.compact {
+  scrollbar-color: var(--mc-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.panel::-webkit-scrollbar,
+.list::-webkit-scrollbar,
+.settings-dialog::-webkit-scrollbar,
+.compact::-webkit-scrollbar {
+  width: 10px;
+}
+
+.panel::-webkit-scrollbar-thumb,
+.list::-webkit-scrollbar-thumb,
+.settings-dialog::-webkit-scrollbar-thumb,
+.compact::-webkit-scrollbar-thumb {
+  background: var(--mc-border-strong);
+  border-radius: var(--mc-radius-sm);
+}
+
+.panel::-webkit-scrollbar-track,
+.list::-webkit-scrollbar-track,
+.compact::-webkit-scrollbar-track {
+  background: transparent;
 }

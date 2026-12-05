@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
@@ -171,7 +171,8 @@ describe('App', () => {
     render(<App />);
     await screen.findByText('IDLE');
     expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Interrupt: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop speaking: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel task' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Stage files: not configured' })).toBeDisabled();
     expect(screen.getByText(/No external data source is connected in Phase 1/)).toBeInTheDocument();
   });
@@ -197,3 +198,15 @@ describe('App', () => {
     expect(screen.getByText('Backend: offline')).toBeInTheDocument();
   });
 });
+
+  it('switches between the mission workspace and the compact corner', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+    expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
+    expect(document.querySelector('footer.bottombar')).toBeNull();
+    fireEvent.click(screen.getByTestId('compact-expand'));
+    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
+  });

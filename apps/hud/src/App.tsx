@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, HudError, setCsrfToken } from './api';
 import type {
@@ -18,11 +18,32 @@ import { BottomBar, SettingsDialog } from './components/BottomBar';
 import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
+import { CompactCorner } from './components/CompactCorner';
+import {
+  readStoredCorner,
+  readStoredMode,
+  writeStoredCorner,
+  writeStoredMode,
+  type Corner,
+  type Mode,
+} from './design/placement';
 
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
 
 const POLL_INTERVAL_MS = 5000;
 const WS_RETRY_MS = 3000;
+
+/** The task statuses that mean the mission is still live. */
+const LIVE_STATUSES = ['RECEIVED', 'PLANNED', 'WAITING_APPROVAL', 'QUEUED', 'RUNNING', 'VERIFYING'];
+
+/** Storage can be refused by the browser; the HUD still works without it. */
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -39,6 +60,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [mode, setMode] = useState<Mode>(() => readStoredMode(safeStorage()));
+  const [corner, setCorner] = useState<Corner>(() => readStoredCorner(safeStorage()));
 
   const sessionRef = useRef<SessionInfo | null>(null);
 
@@ -285,6 +308,40 @@ export default function App() {
 
   const core = deriveCoreState(status, connected, loaded);
 
+  const toggleMode = useCallback(() => {
+    setMode((current) => {
+      const next: Mode = current === 'workspace' ? 'compact' : 'workspace';
+      writeStoredMode(safeStorage(), next);
+      return next;
+    });
+  }, []);
+
+  const changeCorner = useCallback((next: Corner) => {
+    setCorner(next);
+    writeStoredCorner(safeStorage(), next);
+  }, []);
+
+  const onCancelSelected = useCallback(() => {
+    if (!selectedTask) return;
+    onCancel(selectedTask.task.task_id);
+  }, [onCancel, selectedTask]);
+
+  const canCancelTask = Boolean(
+    selectedTask && !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(selectedTask.task.status),
+  );
+
+  /** The task the compact assistant reports: the selected one, else the live one. */
+  const activeTask = useMemo(() => {
+    if (!status) return null;
+    if (selectedTask) {
+      const match = status.tasks.find((task) => task.task_id === selectedTask.task.task_id);
+      if (match) return match;
+    }
+    return (
+      status.tasks.find((task) => LIVE_STATUSES.includes(task.status)) ?? status.tasks[0] ?? null
+    );
+  }, [status, selectedTask]);
+
   const notify = useCallback((kind: 'ok' | 'warn' | 'error', text: string) => {
     setNotice({ kind, text });
   }, []);
@@ -295,12 +352,30 @@ export default function App() {
         Skip to command input
       </a>
 
+      {mode === 'compact' ? (
+        <CompactCorner
+          corner={corner}
+          onCornerChange={changeCorner}
+          onExpand={toggleMode}
+          state={core.state}
+          detail={core.detail}
+          stopped={status?.stopped ?? false}
+          busy={busy}
+          task={activeTask}
+          notice={notice}
+          onSubmit={onSubmit}
+          onEmergencyStop={onStop}
+        />
+      ) : (
+        <>
       <TopBar
         connected={connected}
         wsOpen={wsOpen}
         provider={status?.provider ?? null}
         stopped={status?.stopped ?? false}
         now={now}
+        mode={mode}
+        onToggleMode={toggleMode}
       />
 
       <main className="grid">
@@ -342,11 +417,15 @@ export default function App() {
       <BottomBar
         stopped={status?.stopped ?? false}
         busy={busy}
+        canCancelTask={canCancelTask}
         onSubmit={onSubmit}
         onStop={onStop}
         onResume={onResume}
+        onCancelTask={onCancelSelected}
         onOpenSettings={() => setSettingsOpen(true)}
       />
+        </>
+      )}
 
       <SettingsDialog
         open={settingsOpen}
