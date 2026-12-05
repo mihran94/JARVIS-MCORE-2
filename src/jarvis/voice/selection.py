@@ -22,6 +22,7 @@ from .models import (
     SelectionDecision,
     deterministic_ids,
 )
+from .policy import PRIMARY_PROVIDER_ID
 
 
 class ScoreWeights(BaseModel):
@@ -220,6 +221,13 @@ class ProviderSelector:
         if not eligible:
             raise Refused('No authorised voice provider is available')
         best = eligible[0]
+        # The owner named a primary provider. It wins whenever it is eligible, because
+        # the choice was made for a reason: the language coverage and the live audio.
+        # An explicit provider id above still wins over this, and the decision is
+        # recorded either way.
+        primary = next((item for item in eligible if item.provider_id == PRIMARY_PROVIDER_ID), None)
+        if primary is not None and primary.provider_id != best.provider_id:
+            best = primary
         return self._record(
             provider_id=best.provider_id,
             score=best,
