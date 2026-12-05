@@ -37,12 +37,11 @@ The probe uses exclusive creation for outside-write checks and accepts only expl
 denials as filesystem evidence. Other errors and connection refusals do not establish
 isolation. These checks do not constitute live acceptance of the Windows backend.
 
-**Merge blocker:** the launcher temporarily changes ACLs on the host interpreter tree and
-ancestor directories. The parent uses a hard subprocess timeout, which can terminate the
-launcher before its `finally` block restores those ACLs. A successful child-process probe or
-an ordinary clean shutdown does not prove recovery from timeout or abrupt termination. Do not
-run the Windows backend on an owner's PC or claim host integrity until the design avoids host
-ACL changes or proves durable recovery under those failure modes on disposable hosts.
+The Windows launcher now relies on existing AppContainer permissions for both the probe
+and the actual command. Neither path adds temporary host ACL entries. An inaccessible
+interpreter or worktree results in refusal. Hosted interruption checks cover the ACLs
+of the interpreter, its ancestors and the worktree. Positive isolation remains a separate
+acceptance condition.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
 

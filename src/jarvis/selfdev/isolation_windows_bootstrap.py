@@ -1024,42 +1024,6 @@ def run_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: fl
         api.kernel32.CloseHandle(process)
 
 
-def apply_grants(api: _Api, grants: _Grants, config: dict[str, Any], sid: int) -> None:
-    """Give the AppContainer SID exactly the access it needs, and nothing more."""
-    temporary = config.get('temp_dir')
-    if temporary:
-        # The sandbox's scratch directory is created before the grants, so it inherits
-        # the worktree's access-control list like everything else in the worktree.
-        os.makedirs(temporary, exist_ok=True)
-    sid_bytes = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid))
-    started = time.monotonic()
-    entries = 0
-
-    def guard(stage: str) -> None:
-        if entries > MAX_GRANTED_ENTRIES or time.monotonic() - started > MAX_GRANT_SECONDS:
-            raise BootstrapError(
-                'acl',
-                f'the {stage} tree is too large to grant safely; the sandbox is refused',
-            )
-
-    for path in config['grant']['traverse_paths']:
-        grants.grant(path, sid_bytes, FILE_GENERIC_EXECUTE)
-        entries += 1
-        guard('interpreter')
-    for path in config['grant']['read_only_paths']:
-        for target in [path, *iter_tree(Path(path))]:
-            grants.grant(target, sid_bytes, READ_ONLY_MASK)
-            entries += 1
-            guard('interpreter')
-    for path in config['grant']['read_write_paths']:
-        for target in [path, *iter_tree(Path(path))]:
-            grants.grant(target, sid_bytes, WORKTREE_MASK)
-            entries += 1
-            guard('worktree')
-    if grants.failures and not grants.granted:
-        raise BootstrapError('acl', f'no access could be granted: {grants.failures[0]}')
-
-
 def run(config: dict[str, Any]) -> dict[str, Any]:
     """Build the sandbox, run the command and return the result document."""
     result: dict[str, Any] = {
@@ -1075,7 +1039,6 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
     job = 0
     sid = 0
     profile_created = False
-    grants: _Grants | None = None
     started = time.monotonic()
     try:
         api = _Api()
@@ -1085,9 +1048,8 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
             config['app_container']['display_name'],
             config['app_container']['description'],
         )
-        result['stage'] = 'acl'
-        grants = _Grants(api)
-        apply_grants(api, grants, config, sid)
+        # Use only the access already granted to the AppContainer. A terminated
+        # launcher cannot restore temporary permissions on the host.
         result['stage'] = 'job'
         job = create_job(api, config['job'])
         result['job'] = read_job_limits(api, job)
@@ -1112,33 +1074,23 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
     finally:
         if api is not None and job:
             api.kernel32.CloseHandle(job)
-        if grants is not None:
-            try:
-                failures = grants.revert()
-            except Exception as exc:  # a restore failure is reported, never raised
-                failures = [f'the access-control entries could not be reverted: {type(exc).__name__}: {exc}']
-            result['restore'] = {'ok': not failures, 'paths': grants.granted, 'failures': failures[:5]}
-            if failures and not result['reason']:
-                result['reason'] = f'{len(failures)} access-control entries could not be reverted'
-            # The host must be exactly as it was. If the interpreter cannot be reached
-            # any more, the sandbox is refused even when the restore reported success.
-            interpreter = str(config.get('python') or '')
-            if interpreter and not os.path.exists(interpreter):
-                damaged = 'the interpreter is no longer reachable after the restore'
+        interpreter = str(config.get('python') or '')
+        if interpreter and not os.path.exists(interpreter):
+            damaged = 'the interpreter is no longer reachable after the restore'
+            result['restore'] = {**result['restore'], 'ok': False}
+            result['restore']['failures'] = [*result['restore']['failures'], damaged][:5]
+            if not result['reason']:
+                result['reason'] = damaged
+        elif interpreter:
+            # The restore is only a claim until the host proves it: the
+            # interpreter has to start again, with the same libraries it needs.
+            started, detail = interpreter_is_usable(interpreter)
+            if not started:
+                damaged = f'the interpreter is no longer usable after the restore: {detail}'
                 result['restore'] = {**result['restore'], 'ok': False}
                 result['restore']['failures'] = [*result['restore']['failures'], damaged][:5]
                 if not result['reason']:
                     result['reason'] = damaged
-            elif interpreter:
-                # The restore is only a claim until the host proves it: the
-                # interpreter has to start again, with the same libraries it needs.
-                started, detail = interpreter_is_usable(interpreter)
-                if not started:
-                    damaged = f'the interpreter is no longer usable after the restore: {detail}'
-                    result['restore'] = {**result['restore'], 'ok': False}
-                    result['restore']['failures'] = [*result['restore']['failures'], damaged][:5]
-                    if not result['reason']:
-                        result['reason'] = damaged
         if api is not None and sid and profile_created:
             api.userenv.DeleteAppContainerProfile(config['app_container']['name'])
     if result['status'] == 'ok' and not result['restore']['ok']:
