@@ -1,6 +1,6 @@
 # Next live tests, in roadmap order
 
-**Date:** 2026-12-04. **Branch:** `dev/master-development`.
+**Date:** 2026-12-05. **Branch:** `dev/windows-job-limit-abi` (PR #2).
 
 Every item below is **implemented and fixture-tested** but has never touched a live service,
 a live device or the owner's desktop. Nothing here runs until the owner performs the stated
@@ -15,7 +15,8 @@ The order matters: each step depends on the one before it.
 
 | What | Owner action | Why it is first |
 |---|---|---|
-| Windows CI green | **None needed any more.** The branch now provisions the declared timezone database on a CI runner, so the Windows jobs pass on their own | The only failure was the scheduler's timezone resolution on Windows, and it is fixed at the source. `ci/ci-workflow-minimal.patch` and `ci/ci-workflow.patch` are now an optional declarative cleanup, not a blocker |
+| Windows CI green | **None needed.** Both Windows legs are green: 1997 passed, 24 skipped, 0 failed on Python 3.12 and on 3.13, with the sandbox probe verifying on both. HUD, Ubuntu and the secret scan are green too. Run `47505677462` | Nothing is outstanding on CI |
+| The Windows sandbox | **Resolved.** The sandbox is built inside the container's own package folder, so no access-control list the host owns is ever rewritten. The probe demonstrates every property and an allowlisted run exits zero with a verified result file | Nothing is outstanding |
 | Windows PC update | Follow `docs/PC_UPDATE_PREPARATION.md` and authorise it | Every live test below runs on the owner's machine |
 
 ---

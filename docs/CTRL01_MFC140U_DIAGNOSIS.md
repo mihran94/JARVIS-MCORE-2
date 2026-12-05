@@ -42,18 +42,24 @@ desktop by accident.
 
 ## How to confirm it on the owner's PC (read-only, changes nothing)
 
-Run these in a CMD window. They only read.
+Paste this into a CMD window. It only reads, and it prints every fact the decision needs in
+one go:
 
 ```cmd
-python -c "import win32ui"
-python -c "import pywinauto"
+python -c "import struct; print('python bits:', struct.calcsize('P') * 8)"
+python -c "import win32ui; print('win32ui ok')"
+python -c "import pywinauto; print('pywinauto ok')"
 where mfc140u.dll
 reg query "HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" /v Version
 ```
 
-Expected: the first two raise `ImportError` and `where` finds nothing. The runtime key may be
-present and still lack `mfc140u.dll`, because the v14 package is installed without the MFC DLL
-being present on this machine.
+Expected today: the two imports raise `ImportError`, `where` finds nothing, and the runtime
+key may still be present - the v14 package can be installed without the MFC DLL being on the
+machine.
+
+**The bitness line decides the package.** `win32ui.pyd` is loaded by the Python that imports
+it, so a 64-bit Python needs the **x64** redistributable. Install the x86 package as well only
+when a 32-bit component is involved.
 
 ## Owner options (none performed here)
 
@@ -66,7 +72,10 @@ installer for v14. One package is therefore enough.
 Official sources:
 
 * Microsoft, *Latest supported Visual C++ Redistributable downloads*:
-  <https://support.microsoft.com/en-us/topic/the-latest-supported-visual-c+-downloads-2647da03-1eea-4433-9aff-95f26a218cc0>
+  <https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist>
+* Microsoft, *Download Visual C++ Redistributable for Visual Studio 2015* — states that the
+  packages install the run-time components of the C Runtime, Standard C++, **MFC**, C++ AMP and
+  OpenMP: <https://www.microsoft.com/en-us/download/details.aspx?id=48145>
 * Microsoft, *Redistribute the MFC Library* (confirms `mfc140u.dll` belongs to the v14 runtime):
   <https://learn.microsoft.com/en-us/cpp/windows/redistributing-the-mfc-library>
 
@@ -93,8 +102,10 @@ only if a 32-bit component is involved.
    ```
 
    `Status` must be `Valid`.
-3. Run the installer (it needs administrator rights). A silent install is
-   `vc_redist.x64.exe /install /quiet /norestart`; an interactive install shows the licence.
+3. Run the installer (it needs administrator rights). Microsoft documents the silent
+   command as `vc_redist.x64.exe /install /passive /norestart` in *Redistribute Visual C++
+   Files* (<https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files>);
+   an interactive install shows the licence.
 4. Verify, read-only:
 
    ```cmd
@@ -103,9 +114,9 @@ only if a 32-bit component is involved.
    python -c "import pywinauto; print('pywinauto ok')"
    ```
 
-5. **How to undo it.** The package is a normal installed program: Settings → Apps → *Microsoft
-   Visual C++ 2015–2026 Redistributable (x64)* → Uninstall. Removing it restores the previous
-   state; no JARVIS file is involved, and JARVIS itself needs no change.
+5. **How to undo it.** The package is a normal installed program: Settings → Apps →
+   *Microsoft Visual C++ 2015–2022 Redistributable (x64)* → Uninstall. Removing it restores
+   the previous state; no JARVIS file is involved, and JARVIS itself needs no change.
 
 ### Option 2 — approve an alternative input backend
 

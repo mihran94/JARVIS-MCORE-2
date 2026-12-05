@@ -1,0 +1,43 @@
+/* The JARVIS M-CORE 2.0 design tokens.
+   The values here are the ones documented in `design/tokens.ts`; a test compares the
+   two files, so a colour cannot change in one place and stay stale in the other. */
+
+:root {
+  --mc-bg-base: #060a12;
+  --mc-bg-surface: #0d1420;
+  --mc-bg-surface-raised: #131d2b;
+  --mc-bg-surface-sunken: #090e17;
+  --mc-border-subtle: #1c2838;
+  --mc-border-strong: #5a7095;
+  --mc-text-primary: #e8f1fb;
+  --mc-text-secondary: #9db1c7;
+  --mc-text-muted: #6c8199;
+  --mc-accent-primary: #3ecfff;
+  --mc-accent-secondary: #9d7bff;
+  --mc-state-ok: #3ddc97;
+  --mc-state-warn: #ffb020;
+  --mc-state-danger: #ff4d5e;
+  --mc-state-info: #5aa9ff;
+
+  --mc-space-4: 4px;
+  --mc-space-8: 8px;
+  --mc-space-12: 12px;
+  --mc-space-16: 16px;
+  --mc-space-24: 24px;
+  --mc-space-32: 32px;
+  --mc-space-48: 48px;
+
+  --mc-radius-sm: 4px;
+  --mc-radius-md: 8px;
+  --mc-radius-lg: 12px;
+
+  --mc-elevation-raised: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --mc-elevation-overlay: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  --mc-motion-fast: 120ms;
+  --mc-motion-base: 180ms;
+  --mc-motion-slow: 240ms;
+
+  --mc-focus-ring-width: 2px;
+  --mc-focus-ring-offset: 2px;
+}

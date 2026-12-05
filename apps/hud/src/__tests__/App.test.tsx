@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
@@ -171,7 +171,8 @@ describe('App', () => {
     render(<App />);
     await screen.findByText('IDLE');
     expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Interrupt: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop speaking: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel task' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Stage files: not configured' })).toBeDisabled();
     expect(screen.getByText(/No external data source is connected in Phase 1/)).toBeInTheDocument();
   });
@@ -195,5 +196,80 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
     expect(screen.getByText('Backend: offline')).toBeInTheDocument();
+  });
+});
+
+  it('switches between the mission workspace and the compact corner', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+    expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
+    expect(document.querySelector('footer.bottombar')).toBeNull();
+    fireEvent.click(screen.getByTestId('compact-expand'));
+    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
+  });
+
+describe('disconnect, reconnect and long content', () => {
+  it('shows no invented telemetry while the backend is unreachable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
+    // A missing fact is reported as missing, never as a number.
+    expect(screen.getByText('No system data yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/of 8 logical/)).not.toBeInTheDocument();
+  });
+
+  it('recovers when the backend comes back', async () => {
+    const working = stubFetch();
+    let down = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (down) throw new Error('network down');
+        // The route stub answers on the path alone.
+        return working(input);
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
+    expect(screen.getByText('Backend: offline')).toBeInTheDocument();
+
+    down = false;
+    // The safety-net poll is the path that recovers without a reload.
+    await waitFor(() => expect(screen.getByText('IDLE')).toBeInTheDocument(), { timeout: 9000 });
+    expect(screen.getByText(/Backend: online/)).toBeInTheDocument();
+    expect(screen.getByText(/23\.2 % of 8 logical/)).toBeInTheDocument();
+  }, 15000);
+
+  it('renders a long multilingual goal and a large queue without losing anything', async () => {
+    const long =
+      'உங்கள் கணினியின் நிலையை முழுமையாகப் பதிவு செய்து, எழுத்துரு அளவை குறிப்பிட்டு, ' +
+      'சுத்தமான பதிவு கோப்பை உருவாக்கி, sha256 எனும் கைரேகையை கணிக்கவும் ' +
+      "veuillez vérifier l'état complet de l'ordinateur et produire un rapport vérifiable";
+    const tasks = Array.from({ length: 30 }, (_, index) => ({
+      task_id: `tsk-${index}`,
+      status: 'QUEUED' as const,
+      goal: `${long} #${index}`,
+      locale: 'en',
+      source: 'text',
+      created_at: 1,
+      updated_at: 2,
+      error_code: null,
+    }));
+    stubFetch({ '/api/status': { ...STATUS, tasks } });
+    render(<App />);
+    // Thirty queued tasks mean the core is thinking, not idle.
+    await screen.findByText('THINKING');
+    const queue = document.querySelector('.list.tasks');
+    expect(queue?.querySelectorAll('li').length).toBe(30);
+    expect(screen.getByText(`${long} #0`)).toBeInTheDocument();
+    expect(screen.getByText(`${long} #29`)).toBeInTheDocument();
   });
 });

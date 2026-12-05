@@ -138,8 +138,7 @@ PROBE_TIMEOUT_SECONDS = 300.0
 BOOTSTRAP_TIMEOUT_SECONDS = 900.0
 
 #: Executed inside the sandbox. Trusted, fixed source: it is never taken from a provider.
-PROBE_SOURCE = r'''
-import ctypes
+PROBE_SOURCE = r'''import ctypes
 import json
 import os
 import socket
@@ -148,68 +147,96 @@ import sys
 cfg = json.loads(sys.argv[1])
 out = {"pid": os.getpid(), "ppid": os.getppid(), "cwd": os.getcwd()}
 
-try:
-    sock = socket.create_connection((cfg["host"], cfg["port"]), timeout=3)
-    sock.close()
-    out["network"] = "reachable"
-except Exception as exc:
-    out["network"] = "blocked:" + type(exc).__name__
 
-out["writes_outside"] = {}
-for target in cfg["outside_paths"]:
+def record(name, function):
+    """Run one check. A check that raises is recorded, never fatal.
+
+    A probe that stops at the first problem says nothing about the rest, and a
+    report that says "it failed" without saying what it managed to observe is not
+    evidence.
+    """
     try:
-        with open(target, "x") as handle:
-            handle.write("x")
-        out["writes_outside"][target] = "writable"
+        function()
+    except Exception as exc:
+        out[name] = "error:" + type(exc).__name__
+
+
+def check_network():
+    try:
+        sock = socket.create_connection((cfg["host"], cfg["port"]), timeout=3)
+        sock.close()
+        out["network"] = "reachable"
+    except Exception as exc:
+        out["network"] = "blocked:" + type(exc).__name__
+
+
+def check_writes_outside():
+    out["writes_outside"] = {}
+    for target in cfg["outside_paths"]:
         try:
-            os.unlink(target)
-        except OSError:
-            pass
-    except PermissionError as exc:
-        out["writes_outside"][target] = "denied:" + type(exc).__name__
-    except Exception as exc:
-        out["writes_outside"][target] = "error:" + type(exc).__name__
+            with open(target, "x") as handle:
+                handle.write("x")
+            out["writes_outside"][target] = "writable"
+            try:
+                os.unlink(target)
+            except OSError:
+                pass
+        except PermissionError as exc:
+            out["writes_outside"][target] = "denied:" + type(exc).__name__
+        except Exception as exc:
+            out["writes_outside"][target] = "error:" + type(exc).__name__
 
-try:
-    inside = os.path.join(cfg["worktree"], ".jarvis-isolation-probe-write")
-    with open(inside, "w") as handle:
-        handle.write("ok")
-    os.unlink(inside)
-    out["inside"] = "writable"
-except Exception as exc:
-    out["inside"] = "denied:" + type(exc).__name__
 
-out["hidden"] = {}
-for path in cfg["hidden_paths"]:
+def check_inside():
     try:
-        out["hidden"][path] = os.path.exists(path)
+        inside = os.path.join(cfg["worktree"], ".jarvis-isolation-probe-write")
+        with open(inside, "w") as handle:
+            handle.write("ok")
+        os.unlink(inside)
+        out["inside"] = "writable"
     except Exception as exc:
-        out["hidden"][path] = "error:" + type(exc).__name__
+        out["inside"] = "denied:" + type(exc).__name__
 
-out["listings"] = {}
-for path in cfg.get("list_paths", []):
+
+def check_hidden():
+    out["hidden"] = {}
+    for path in cfg["hidden_paths"]:
+        try:
+            out["hidden"][path] = os.path.exists(path)
+        except Exception as exc:
+            out["hidden"][path] = "error:" + type(exc).__name__
+
+
+def check_listings():
+    out["listings"] = {}
+    for path in cfg.get("list_paths", []):
+        try:
+            out["listings"][path] = "listed:" + ",".join(sorted(os.listdir(path))[:5])
+        except PermissionError as exc:
+            out["listings"][path] = "denied:" + type(exc).__name__
+        except Exception as exc:
+            out["listings"][path] = "error:" + type(exc).__name__
+
+
+def check_parent_entries():
     try:
-        out["listings"][path] = "listed:" + ",".join(sorted(os.listdir(path))[:5])
+        out["parent_entries"] = sorted(os.listdir(os.path.dirname(cfg["worktree"])))
     except PermissionError as exc:
-        out["listings"][path] = "denied:" + type(exc).__name__
+        out["parent_entries"] = "denied:" + type(exc).__name__
     except Exception as exc:
-        out["listings"][path] = "error:" + type(exc).__name__
+        out["parent_entries"] = "error:" + type(exc).__name__
 
-try:
-    out["parent_entries"] = sorted(os.listdir(os.path.dirname(cfg["worktree"])))
-except PermissionError as exc:
-    out["parent_entries"] = "denied:" + type(exc).__name__
-except Exception as exc:
-    out["parent_entries"] = "error:" + type(exc).__name__
 
-out["env_keys"] = sorted(key for key in os.environ if not key.startswith("="))
-out["credential_keys"] = sorted(
-    key
-    for key in os.environ
-    if any(marker in key.upper() for marker in ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "COOKIE"))
-)
+def check_environment():
+    out["env_keys"] = sorted(key for key in os.environ if not key.startswith("="))
+    out["credential_keys"] = sorted(
+        key
+        for key in os.environ
+        if any(marker in key.upper() for marker in ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "COOKIE"))
+    )
 
-try:
+
+def check_in_job():
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.IsProcessInJob.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
     kernel32.IsProcessInJob.restype = ctypes.c_int
@@ -217,8 +244,19 @@ try:
     answer = ctypes.c_int(0)
     ok = kernel32.IsProcessInJob(kernel32.GetCurrentProcess(), None, ctypes.byref(answer))
     out["in_job"] = bool(ok and answer.value)
-except Exception as exc:
-    out["in_job"] = "error:" + type(exc).__name__
+
+
+for name, function in (
+    ("network", check_network),
+    ("writes_outside", check_writes_outside),
+    ("inside", check_inside),
+    ("hidden", check_hidden),
+    ("listings", check_listings),
+    ("parent_entries", check_parent_entries),
+    ("environment", check_environment),
+    ("in_job", check_in_job),
+):
+    record(name, function)
 
 text = json.dumps(out)
 try:
@@ -268,6 +306,29 @@ def capability_report() -> dict[str, Any]:
         ),
     }
 
+
+def describe_probe_diagnostics(probe: dict[str, Any]) -> str:
+    """What the sandboxed child actually did, in one readable line.
+
+    A probe that produced nothing is the common case, and a report that only says
+    "nothing" cannot be acted on. The child's exit code and its own output are
+    facts about the host, and they are reported.
+    """
+    parts: list[str] = []
+    if probe.get('probe_exited') is False:
+        parts.append('the probe child did not exit before the deadline')
+    code = probe.get('probe_exit_code')
+    if code is not None:
+        parts.append(f'the probe child exited with {code}')
+    if probe.get('probe_reported') is False:
+        parts.append('the probe child reported no document')
+    stderr = str(probe.get('probe_stderr') or '').strip()
+    if stderr:
+        parts.append(f'stderr: {stderr[-400:]}')
+    stdout = str(probe.get('probe_stdout') or '').strip()
+    if stdout and probe.get('probe_reported') is not True:
+        parts.append(f'stdout: {stdout[-400:]}')
+    return ' | '.join(parts)
 
 class WindowsAppContainerIsolation:
     """An AppContainer plus a Job Object, proven by a probe that runs inside it.
@@ -348,6 +409,9 @@ class WindowsAppContainerIsolation:
                 continue
             child[name] = value
         temporary = worktree / '.jarvis-tmp'
+        # AppContainer process creation requires LOCALAPPDATA in the explicit
+        # environment. Keep application data inside the approved worktree.
+        child['LOCALAPPDATA'] = str(temporary)
         child['TEMP'] = str(temporary)
         child['TMP'] = str(temporary)
         child['JARVIS_SANDBOX'] = '1'
@@ -552,12 +616,18 @@ class WindowsAppContainerIsolation:
         evidence = probe.get('evidence') or {}
         job = result.get('job') or {}
         expected_job = config.get('job') or {}
+        if not isinstance(evidence, dict):
+            evidence = {}
 
         network_isolated = evidence.get('network') in ('blocked:PermissionError', 'blocked:TimeoutError')
-        writes = evidence.get('writes_outside') or {}
+        writes = evidence.get('writes_outside')
+        if not isinstance(writes, dict):
+            writes = {}
         outside_denied = bool(writes) and all(value == 'denied:PermissionError' for value in writes.values())
         inside_writable = evidence.get('inside') == 'writable'
-        hidden = evidence.get('hidden') or {}
+        hidden = evidence.get('hidden')
+        if not isinstance(hidden, dict):
+            hidden = {}
         host_hidden = bool(hidden) and all(value is False for value in hidden.values())
         parent_entries = evidence.get('parent_entries')
         worktree_name = Path(str(config.get('cwd', ''))).name
@@ -569,18 +639,32 @@ class WindowsAppContainerIsolation:
         else:
             # The parent could not be listed at all, which is the expected outcome.
             parent_ok = parent_entries == 'denied:PermissionError'
-        listings = evidence.get('listings') or {}
+        listings = evidence.get('listings')
+        if not isinstance(listings, dict):
+            listings = {}
         listing_denied = bool(listings) and all(value == 'denied:PermissionError' for value in listings.values())
         filesystem_isolated = outside_denied and inside_writable and host_hidden and parent_ok and listing_denied
 
-        env_keys = set(evidence.get('env_keys') or [])
+        seen_env_keys = evidence.get('env_keys')
+        env_keys = set(seen_env_keys) if isinstance(seen_env_keys, (list, tuple, set)) else set()
         expected_keys = set(config.get('expected_env_keys') or [])
-        credential_keys = list(evidence.get('credential_keys') or [])
+        seen_credential_keys = evidence.get('credential_keys')
+        credential_keys = list(seen_credential_keys) if isinstance(seen_credential_keys, (list, tuple, set)) else []
         credentials_scrubbed = bool(env_keys) and env_keys == expected_keys and not credential_keys
 
-        in_job = bool(probe.get('probe_in_job')) and evidence.get('in_job') is True
-        kill_on_close = probe.get('kill_on_close_terminated') is True
-        cpu_limit = probe.get('cpu_limit_terminated') is True
+        # The job membership is asked while the child is alive, and the child reports
+        # its own membership from inside the sandbox. Both have to agree.
+        in_job = probe.get('probe_in_job') is True and evidence.get('in_job') is True
+        # A child that died while starting was not stopped by the limit. The
+        # termination only counts when the child was demonstrably running.
+        kill_on_close = (
+            probe.get('kill_on_close_terminated') is True
+            and probe.get('kill_on_close_sleeper_started') is True
+        )
+        cpu_limit = (
+            probe.get('cpu_limit_terminated') is True
+            and probe.get('cpu_limit_burner_started') is True
+        )
         process_isolated = in_job and kill_on_close
 
         limits_ok = (
@@ -600,11 +684,14 @@ class WindowsAppContainerIsolation:
             and credentials_scrubbed
             and resource_limits
         )
+        diagnostics = describe_probe_diagnostics(probe)
         reason = (
             'the probe demonstrated filesystem, network, process, credential and resource isolation'
             if verified
             else 'the probe did not demonstrate every required isolation property'
         )
+        if not verified and diagnostics:
+            reason = f'{reason}: {diagnostics}'
         return IsolationReport(
             backend_id=self.backend_id,
             available=True,
@@ -628,10 +715,18 @@ class WindowsAppContainerIsolation:
                 'in_job': in_job,
                 'kill_on_close_terminated': kill_on_close,
                 'cpu_limit_terminated': cpu_limit,
+                'diagnostics': probe.get('diagnostics'),
+                'sandbox': probe.get('sandbox'),
+                'probe_exit_code': probe.get('probe_exit_code'),
+                'probe_exited': probe.get('probe_exited'),
+                'probe_reported': probe.get('probe_reported'),
+                'probe_stdout': str(probe.get('probe_stdout') or '')[-2000:],
+                'probe_stderr': str(probe.get('probe_stderr') or '')[-2000:],
+                'cpu_limit_burner_started': probe.get('cpu_limit_burner_started'),
+                'kill_on_close_sleeper_started': probe.get('kill_on_close_sleeper_started'),
                 'restore': restore,
             },
         )
-
     # --------------------------------------------------------------------- plan
     def plan(self, argv: list[str], *, worktree: Path, env: dict[str, str], timeout: float) -> LaunchPlan:
         """Describe the launch. The probe, not this method, is the gate."""

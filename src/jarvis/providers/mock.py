@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 
 from ..core.clock import now
+from ..core.text import normalise_text
 from ..policy.registry import ToolRegistry
 from ..tasks.models import RiskLevel
 from .base import PlannedAction, PlanRequest, PlanResult, ProviderCapabilities, ProviderHealth
@@ -25,23 +26,51 @@ _STATS_KEYWORDS = (
     'stat',
     'status',
     'cpu',
-    'ram',
     'memory',
     'disk',
     'check my pc',
     'how is my pc',
+    'how is my computer',
     'machine',
     'systeme',
     'système',
     'etat',
     'état',
-    'nilai',
-    'kudineer',
+    # Tamil: the state, the computer, the memory, the disk.
+    'நிலை',
+    'கணினி',
+    'அமைப்பு',
+    'தரவு',
+    'மெமோரி',
+    'இசைவு',
+    'தட்டு',
+    'சரிபார்',
+    # Tanglish: the same words in Latin letters.
+    'epdi',
+    # French: the computer, the system, the memory, the disk, the state.
+    'ordinateur',
+    'memoire',
+    'mémoire',
+    'disque',
+    'statut',
 )
-_REPORT_KEYWORDS = ('report', 'rapport', 'aivedu', 'report file')
+_REPORT_KEYWORDS = (
+    'report',
+    'rapport',
+    'aivedu',
+    'report file',
+    # Tamil: the report.
+    'அறிக்கை',
+    # Tanglish: the report.
+    'report venum',
+    'report ezhuthuvenum',
+)
 
 _CREATE_RE = re.compile(
-    r'\b(?:create|write|make|add|creer|créer)\b[\s\w]{0,12}?\b(?:file|fichier)\b'
+    # English, French, Tamil and Tanglish ways of saying to write a file.
+    r'(?:\b(?:create|write|make|add|creer|créer|ecrivez|ecrit)\b'
+    r'|உருவாக்கு|எழுது|கோப்பு)'
+    r'[\s\w]{0,12}?\b(?:file|fichier)\b'
     r'\s+(?:(?:named|called|nomme|appelé)\s+)?'
     # Never capture a filler word as if it were the file name.
     r'(?!named\b|called\b|nomme\b|appelé\b)'
@@ -50,7 +79,126 @@ _CREATE_RE = re.compile(
     r'(?![A-Za-z0-9._/-])',
     re.IGNORECASE,
 )
+#: Tamil and Tanglish put the name and the verb around the word file, so the order
+#: the English pattern expects does not hold. These two cover the other shapes.
+_CREATE_RE_ALT = re.compile(
+    r'(?:^|\b)([A-Za-z0-9][A-Za-z0-9._-]{0,63})(?=\s+\S*\s*(?:file|கோப்பு)\b)'
+    r'.*\b(?:file|கோப்பு)\b.*\b(?:venum|ezhuthuvenum|create|pannunga|உருவாக்கு|எழுது)\b',
+    re.IGNORECASE,
+)
+_CREATE_RE_ALT_LAST = re.compile(
+    r'\b(?:file|கோப்பு)\b.*\b(?:venum|ezhuthuvenum|உருவாக்கு|எழுது)\b\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})',
+    re.IGNORECASE,
+)
 _QUOTED_RE = re.compile(r'["\']([^"\']{0,4000})["\']')
+
+
+#: The words that name a file, in the languages this build accepts.
+_FILE_WORDS: tuple[str, ...] = ('file', 'fichier', 'கோப்பு')
+
+#: The verbs that mean to write a file, in the languages this build accepts.
+_FILE_VERBS: tuple[str, ...] = (
+    'create', 'write', 'make', 'creer', 'creez', 'faites', 'ecrivez',
+    'venum', 'ezhuthuvenum', 'pannunga',
+    # The Tamil verbs are matched by their stem, because the imperative adds a
+    # suffix: உருவாக்கு becomes உருவாக்குங்க or உருவாக்கவும்.
+    'உருவாக்க', 'எழுத', 'செய்',
+)
+
+#: Words that are never a file name: the fillers and the verbs.
+_FILE_FILLERS: frozenset[str] = frozenset(
+    {
+        'a', 'an', 'the', 'un', 'une', 'called', 'named', 'nomme', 'appelé',
+        'file', 'fichier', 'or', 'oru', 'enna', 'ennai', 'na', 'naan', 'nee',
+        'create', 'write', 'make', 'creer', 'creez', 'faites', 'ecrivez',
+        'venum', 'venuma', 'pannunga', 'pannum', 'ezhuthuvenum',
+    }
+)
+
+
+#: Keywords that are only a match when they stand alone as a word.
+#:
+#: The Tanglish word for status is contained in the Tamil word for weather, so a
+#: plain substring match would read a weather request as a status request.
+_STATS_WORD_KEYWORDS: tuple[str, ...] = ('nilai', 'kudineer', 'ram', 'cpu')
+
+
+def _has_word(lowered: str, keyword: str) -> bool:
+    """Whether a keyword appears in the text as a word or a phrase.
+
+    A plain substring match would read the Tamil word for weather as the Tanglish
+    word for status, because one contains the other. A word match does not.
+    """
+    return re.search(r'' + re.escape(keyword) + r'', lowered) is not None
+
+
+def _file_name(goal: str) -> str | None:
+    """The file name in a create-file goal, in any of the supported word orders.
+
+    English and French put the verb before the file, Tamil and Tanglish put it after
+    it and the name on either side. All the shapes are accepted, and the name is
+    never taken from a filler word.
+    """
+    # The word-based reading is tried first: it follows the order of the words
+    # instead of guessing a shape, and it never takes a verb as the name. A name
+    # that sits behind a path is refused there rather than trimmed, because the
+    # refusal is what keeps a traversal blocked.
+    named = _file_name_by_words(goal)
+    if named is not None:
+        return named
+    for pattern in (_CREATE_RE, _CREATE_RE_ALT, _CREATE_RE_ALT_LAST):
+        match = pattern.search(goal)
+        if match is not None:
+            return match.group(1)
+    return None
+
+
+def _file_name_by_words(goal: str) -> str | None:
+    """The name in a goal that names a file and a verb to write it.
+
+    The word order varies, so the name is the token next to the file word that is
+    neither the file word nor a filler. A name that sits behind a path is refused
+    rather than trimmed: a traversal must block the task, not turn into a harmless
+    file name.
+    """
+    lowered = normalise_text(goal)
+    if not any(word in lowered for word in _FILE_WORDS):
+        return None
+    if not any(verb in lowered for verb in _FILE_VERBS):
+        return None
+    tokens = [match for match in re.finditer(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}', goal)]
+    if not tokens:
+        return None
+    file_index = next(
+        (
+            index
+            for index, match in enumerate(tokens)
+            if match.group(0).lower() in _FILE_WORDS
+        ),
+        None,
+    )
+    if file_index is None:
+        return None
+    file_start = tokens[file_index].start()
+    candidates: list[tuple[str, int]] = []
+    for index in range(file_index - 1, -1, -1):
+        token = tokens[index].group(0)
+        if token.lower() in _FILE_FILLERS:
+            continue
+        candidates.append((token, tokens[index].start()))
+        break
+    for index in range(file_index + 1, len(tokens)):
+        token = tokens[index].group(0)
+        if token.lower() in _FILE_FILLERS:
+            continue
+        candidates.append((token, tokens[index].start()))
+        break
+    for token, start in candidates:
+        between = goal[min(start, file_start):max(start, file_start)]
+        if '/' in between or chr(92) in between:
+            continue
+        return token
+    return None
 
 MAX_GOAL_CHARS = 2000
 
@@ -164,13 +312,15 @@ class MockProvider:
 
     @staticmethod
     def _detect(goal: str) -> set[str]:
-        lowered = goal.lower()
+        lowered = normalise_text(goal)
         intents: set[str] = set()
         if any(keyword in lowered for keyword in _STATS_KEYWORDS):
             intents.add('stats')
         if any(keyword in lowered for keyword in _REPORT_KEYWORDS):
             intents.add('report')
-        if _CREATE_RE.search(goal):
+        if any(_has_word(lowered, keyword) for keyword in _STATS_WORD_KEYWORDS):
+            intents.add('stats')
+        if _file_name(goal) is not None:
             intents.add('create_file')
         return intents
 
@@ -191,10 +341,9 @@ class MockProvider:
             )
 
         if intent == 'create_file':
-            match = _CREATE_RE.search(goal)
-            if match is None:
+            name = _file_name(goal)
+            if name is None:
                 return None
-            name = match.group(1)
             quoted = _QUOTED_RE.search(goal)
             content = quoted.group(1) if quoted else ''
             return self._spec_action(

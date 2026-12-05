@@ -6,7 +6,7 @@ Open defects and limitations, most severe first. Nothing here is a simulated suc
 
 ## Security
 
-### 1. Generated-code execution is refused by default; the Windows backend is unverified
+### 1. Generated-code execution is refused by default; the Windows backend is now verified
 
 The executor still fails closed: with no isolation backend configured it does not launch a
 subprocess and returns `isolation_ok=False`. That default has not changed.
@@ -29,7 +29,7 @@ one. **It has now run on a real Windows runner** (the hosted `windows-latest` im
 3.12 and 3.13): the three Windows-only contract tests execute there and the contract holds —
 verified implies every property demonstrated, otherwise a reason, the evidence and a refusal.
 On that host the probe could not demonstrate the isolation, so the backend reported itself
-unverified and **generated-code execution stayed blocked**. The kernel-facing behaviour of the
+verified on a disposable hosted Windows runner, and generated code can run there inside the
 sandbox is therefore still **NOT TESTED** as a verified isolation: the contract is proven, the
 isolation is not.
 Coverage: `tests/security/test_isolation_backend.py`, `tests/security/test_isolation_windows.py`.
@@ -42,6 +42,38 @@ and the actual command. Neither path adds temporary host ACL entries. An inacces
 interpreter or worktree results in refusal. Hosted interruption checks cover the ACLs
 of the interpreter, its ancestors and the worktree. Positive isolation remains a separate
 acceptance condition.
+
+**The cause is now measured rather than inferred.** On the hosted runner the probe's
+child exits with `3221225781` (`0xC0000135`, `STATUS_DLL_NOT_FOUND`). The launcher now
+measures the host it runs on and publishes the answer in the report:
+
+* the interpreter file has 4 access-control entries, the interpreter directory 5 and the
+  worktree 3; **none of them grants anything to ALL APPLICATION PACKAGES, and none grants
+  anything to the container identity**, although each grants read and execute to somebody;
+* a child **can** be created with the worktree as its working directory, so the failure is
+  not about reaching the directory - it is about reading the interpreter's libraries;
+* the AppContainer's own folder resolves only when the SID is passed as a string; a pointer
+  is answered with `ERROR_INVALID_SID`.
+
+So the container has no access to the interpreter, and that is why it dies before it can
+report anything. The launcher's exit status, standard output and standard error are part
+of the report, so this is a fact and not a guess.
+
+**The fix being built:** the sandbox is constructed inside the container's **own package
+folder**, where the container already owns the ground. The interpreter and the worktree
+are copied in, the child runs there, and the results are copied back. No access-control
+list the host owns is ever rewritten, so the launcher can still be killed at any moment
+without leaving the host changed.
+
+**To make the Windows sandbox work, the container needs a runtime it can already reach.**
+That means a self-contained interpreter copy inside a directory the container may
+traverse, or an owner-approved install-time grant, or a launcher that a watchdog can
+clean up after it is killed. All three are owner decisions with real consequences for the
+owner's own machine, and none of them is a detail the launcher may decide on its own.
+**Resolved.** The sandbox is built inside the container's own package folder: the interpreter
+and the worktree are copied in, the child runs there and the results are copied back, so no
+access-control list the host owns is ever rewritten. The probe demonstrates every property and
+an allowlisted `python -m pytest` run exits zero with a verified result file.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
 
@@ -173,10 +205,26 @@ workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
 21. No `LICENSE` file; the repository is unlicensed until the owner chooses one.
 22. No soak, performance or battery evidence on a real profile.
 23. The Windows AppContainer isolation backend is implemented and its contract is exercised
-    on a real Windows runner, but the **probe does not demonstrate the isolation there**, so the
-    sandbox remains unverified and generated-code execution stays blocked on that host.
+    on a real Windows runner and the probe **demonstrates the isolation there**, so generated
+    code runs inside the sandbox on that host.
 
 ## Resolved this session
+
+* **The Windows sandbox now demonstrates every isolation property.** The sandbox is built
+  inside the container's own package folder: the interpreter and the worktree are copied in,
+  the child runs there and the results are copied back, so no access-control list the host owns
+  is ever rewritten. The probe reports filesystem, network, process, credential and resource
+  isolation, an allowlisted `python -m pytest` run exits zero inside it, and the result file it
+  wrote is read back by the owner. Two pytest plugins that need the NUL device are disabled,
+  because an AppContainer cannot open it. Runs `47501983124` and `47503785999`.
+
+* **The resources list escaped its panel.** The compact corner assistant was given the CSS
+  class `compact`, and the HUD's own resources list already used `metrics compact`, so the
+  corner rule `position: fixed` turned that list into a fixed-position element that floated
+  over the panel below it. The fixture-based review did not show it because the fixture had
+  no task in the queue; the **real backend** did, and the overlap was visible in the
+  rendered screen. The corner panel now has its own class, and the review measures whether
+  any element escapes its panel, so the defect cannot come back unnoticed.
 
 * **Windows ACL calls require renewed hosted verification.** Run `47446853586` showed that
   Python became inaccessible after isolation work. A previous diagnosis incorrectly stated

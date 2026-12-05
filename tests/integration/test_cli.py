@@ -142,3 +142,65 @@ def test_help_does_not_require_a_data_root(capsys):
     with pytest.raises(SystemExit) as excinfo:
         main(['--help'])
     assert excinfo.value.code == 0
+
+
+def test_credential_status_reports_booleans_and_writes_nothing(capsys, tmp_path: Path):
+    root = tmp_path / 'never-created'
+    code, report = run(capsys, '--root', str(root), 'credential', 'status')
+    assert code == 0
+    assert report['credential_file'].endswith('credentials.json')
+    assert {row['provider_id'] for row in report['providers']} == {
+        'gemini_live',
+        'groq',
+        'minimax',
+        'openai',
+    }
+    for row in report['providers']:
+        assert row['in_file'] is False
+        assert set(row) == {'provider_id', 'environment_variable', 'in_environment', 'in_file'}
+    assert not root.exists(), 'status must not create the data root'
+
+
+def test_credential_set_stores_without_printing_the_value(capsys, tmp_path: Path, monkeypatch):
+    monkeypatch.setattr('getpass.getpass', lambda prompt='': 'super-secret')
+    code, report = run(capsys, '--root', str(tmp_path), 'credential', 'set', 'gemini_live')
+    assert code == 0
+    assert report['stored'] is True
+    captured = capsys.readouterr()
+    assert 'super-secret' not in captured.out
+    assert 'super-secret' not in captured.err
+
+    code, status = run(capsys, '--root', str(tmp_path), 'credential', 'status')
+    row = next(item for item in status['providers'] if item['provider_id'] == 'gemini_live')
+    assert row['in_file'] is True
+
+    code, cleared = run(capsys, '--root', str(tmp_path), 'credential', 'clear', 'gemini_live')
+    assert code == 0
+    assert cleared['removed'] is True
+
+
+def test_credential_refuses_an_empty_value_and_an_unknown_provider(capsys, tmp_path: Path, monkeypatch):
+    monkeypatch.setattr('getpass.getpass', lambda prompt='': '   ')
+    code, message = run(capsys, '--root', str(tmp_path), 'credential', 'set', 'gemini_live')
+    assert code == 1
+    assert 'empty' in str(message).lower()
+
+    code, message = run(capsys, '--root', str(tmp_path), 'credential', 'set', 'not-a-provider')
+    assert code == 1
+    assert 'unknown provider' in str(message).lower()
+
+
+def test_doctor_reports_which_provider_credentials_exist_without_values(capsys, tmp_path: Path, monkeypatch):
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    root = tmp_path / 'never-created'
+    code, report = run(capsys, '--root', str(root), 'doctor')
+    names = {check['name'] for check in report['checks']}
+    assert {f'provider_credential_{provider}' for provider in ('gemini_live', 'openai', 'minimax', 'groq')} <= names
+    for check in report['checks']:
+        if check['name'].startswith('provider_credential_'):
+            assert check['required'] is False
+            assert check['ok'] is False
+            assert check['install_command'].startswith('jarvis credential set ')
+    # The doctor still writes nothing.
+    assert report['writes_performed'] is False
+    assert report['data_root_exists'] is False

@@ -48,6 +48,16 @@ needs_windows = pytest.mark.skipif(
     ),
 )
 
+DISPOSABLE_WINDOWS_RUNNER = (
+    WINDOWS
+    and os.environ.get('GITHUB_ACTIONS') == 'true'
+    and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+)
+needs_disposable_windows_runner = pytest.mark.skipif(
+    not DISPOSABLE_WINDOWS_RUNNER,
+    reason='requires a disposable GitHub-hosted Windows runner',
+)
+
 GIT_MARKER = 'gitdir: /nonexistent/host/gitdir'
 
 
@@ -77,8 +87,15 @@ def _verified_result(config: dict[str, Any]) -> dict[str, Any]:
         },
         'probe': {
             'probe_in_job': True,
+            'probe_exit_code': 0,
+            'probe_exited': True,
+            'probe_reported': True,
+            'probe_stdout': '{}',
+            'probe_stderr': '',
             'cpu_limit_terminated': True,
+            'cpu_limit_burner_started': True,
             'kill_on_close_terminated': True,
+            'kill_on_close_sleeper_started': True,
             'evidence': {
                 'pid': 4242,
                 'network': 'blocked:TimeoutError',
@@ -363,8 +380,12 @@ def test_a_fully_demonstrated_probe_is_verified(tmp_path: Path) -> None:
     assert report.evidence['job_limits']['kill_on_close'] is True
 
 
+@pytest.mark.skipif(
+    WINDOWS and not DISPOSABLE_WINDOWS_RUNNER,
+    reason='only exercise the real Windows sandbox on a disposable GitHub-hosted runner',
+)
 def test_the_executor_only_runs_a_command_when_the_probe_verified(tmp_path: Path) -> None:
-    """Never skipped: on Windows it runs the real probe, elsewhere it refuses."""
+    """Run the real probe on hosted Windows and check platform refusal elsewhere."""
     worktree = _worktree(tmp_path)
     backend = WindowsAppContainerIsolation()
     report = backend.probe(worktree)
@@ -469,7 +490,8 @@ def test_the_sandboxed_child_gets_a_scrubbed_environment(tmp_path: Path) -> None
     assert 'JARVIS_SANDBOX_SECRET' not in child
     assert 'USERPROFILE' not in child
     assert 'APPDATA' not in child
-    assert 'LOCALAPPDATA' not in child
+    assert child['LOCALAPPDATA'] == str(worktree.resolve() / '.jarvis-tmp')
+    assert child['LOCALAPPDATA'] != env['LOCALAPPDATA']
     assert child['PATH'] == 'C:\\Python312'
     assert child['SYSTEMROOT'] == 'C:\\Windows'
     assert child['JARVIS_SANDBOX'] == '1'
@@ -602,6 +624,26 @@ def test_a_path_without_an_access_control_list_is_refused_rather_than_narrowed()
     assert 'the path has no access-control list to extend' in source
 
 
+def test_the_launcher_does_not_change_the_host_access_control_lists() -> None:
+    """The launcher must not touch the host's access-control lists.
+
+    An AppContainer identity holds no access of its own, so the sandboxed child
+    cannot load the interpreter unless the launcher grants it that access, and
+    granting it means rewriting the access-control lists of the interpreter
+    installation, the worktree and their ancestors. A launcher that can be killed
+    at any moment must not leave the host changed, so it does not.
+
+    The consequence is published rather than hidden: the sandboxed child dies
+    with STATUS_DLL_NOT_FOUND before it can report anything, the probe has no
+    evidence, and the backend reports itself unverified so that nothing is
+    executed.
+    """
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    runner = source[source.index('def run('):source.index('def main(')]
+    assert 'apply_grants' not in runner
+    assert '_Grants(' not in runner
+
+
 def test_the_launcher_uses_the_documented_win32_constants() -> None:
     assert isolation_windows_bootstrap.PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES == 0x00020009
     assert isolation_windows_bootstrap.PROC_THREAD_ATTRIBUTE_HANDLE_LIST == 0x00020002
@@ -627,7 +669,7 @@ def test_the_launcher_refuses_to_run_off_windows() -> None:
 
 
 # ----------------------------------------------------------------- the real thing
-@needs_windows
+@needs_disposable_windows_runner
 def test_the_windows_probe_demonstrates_every_isolation_property(tmp_path: Path) -> None:
     """Runs the real AppContainer, the real Job Object and the real probe."""
     report = WindowsAppContainerIsolation().probe(_worktree(tmp_path))
@@ -660,7 +702,7 @@ def test_the_windows_probe_demonstrates_every_isolation_property(tmp_path: Path)
     assert evidence['job_limits']['per_process_cpu_seconds'] > 0
 
 
-@needs_windows
+@needs_disposable_windows_runner
 def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_path: Path) -> None:
     worktree = _worktree(tmp_path)
     backend = WindowsAppContainerIsolation()
@@ -669,21 +711,28 @@ def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_
         'Windows sandboxed run',
         json.dumps({'verified': report.verified, 'reason': report.reason}, default=str),
     )
-    if not report.verified:
-        pytest.skip(
-            f'this Windows host did not demonstrate the isolation, so the sandboxed run '
-            f'cannot be asserted: {report.reason}'
-        )
+    assert report.verified, f'{report.reason}: {report.evidence}'
+    (worktree / 'test_sandbox_smoke.py').write_text(
+        'from pathlib import Path\n\n'
+        'def test_sandbox_smoke():\n'
+        '    Path("sandbox-smoke-result.txt").write_text("ran", encoding="utf-8")\n',
+        encoding='utf-8',
+    )
+    # An AppContainer cannot open the NUL device, and two pytest plugins need it:
+    # output capture (-s turns it off) and the logging plugin (-p no:logging).
+    # Everything else about the command is unchanged, and the result file is still
+    # written by the sandboxed test and read back by this one.
     result = run_in_sandbox(
         worktree,
-        command='python -m pytest -q -p no:cacheprovider',
+        command='python -m pytest -q -p no:cacheprovider -s -p no:logging',
         timeout=300,
         isolation=backend,
     )
     assert result.isolation_ok is True, result.stderr
     assert result.isolation['execution_started'] is True
     assert result.isolation['isolation_verified'] is True
-    assert result.exit_code in (0, 5), f'{result.stdout}\n{result.stderr}'
+    assert result.exit_code == 0, f'{result.stdout}\n{result.stderr}'
+    assert (worktree / 'sandbox-smoke-result.txt').read_text(encoding='utf-8') == 'ran'
 
 
 
@@ -708,7 +757,7 @@ def test_the_windows_backend_refuses_when_its_probe_fails(tmp_path: Path) -> Non
     assert 'execution refused' in result.stderr
 
 
-@needs_windows
+@needs_disposable_windows_runner
 def test_the_isolation_work_leaves_the_host_unchanged(tmp_path: Path) -> None:
     """A sandbox that damages the host has to be caught by the host, not by luck.
 
@@ -747,3 +796,128 @@ def test_the_isolation_work_leaves_the_host_unchanged(tmp_path: Path) -> None:
         pytest.fail(f'the isolation work left the host unable to start its own interpreter: {after.get("start")}')
     if not healthy_before:
         pytest.skip(f'this host could not start its own interpreter before the isolation work either: {before.get("start")}')
+
+
+# ------------------------------------------------ the probe has to explain itself
+def test_the_probe_source_always_reports_a_document(tmp_path: Path) -> None:
+    """The probe answers even when one of its checks fails.
+
+    A probe that stops at the first problem says nothing about the rest, and a
+    report that says "it failed" without saying what it managed to observe is not
+    evidence. Every check is therefore recorded separately and a document is
+    always printed.
+    """
+    config = {
+        'host': '127.0.0.1',
+        'port': 1,
+        'worktree': str(tmp_path),
+        'outside_paths': [str(tmp_path / 'escape.txt')],
+        'hidden_paths': [str(tmp_path / 'nowhere')],
+        'list_paths': [str(tmp_path / 'nowhere')],
+        'result_path': str(tmp_path / 'result.json'),
+    }
+    completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, '-c', PROBE_SOURCE, json.dumps(config)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    assert lines, 'the probe printed nothing at all'
+    document = json.loads(lines[-1])
+    assert isinstance(document['pid'], int)
+    for key in (
+        'network',
+        'writes_outside',
+        'inside',
+        'hidden',
+        'listings',
+        'parent_entries',
+        'env_keys',
+        'credential_keys',
+        'in_job',
+    ):
+        assert key in document, f'the probe did not report {key}'
+    assert document['writes_outside'][str(tmp_path / 'escape.txt')] in (
+        'writable',
+        'denied:PermissionError',
+    )
+    assert (tmp_path / 'result.json').is_file()
+
+
+def test_the_last_json_object_in_the_output_is_the_child_document() -> None:
+    """The launcher reads the child's own document out of what the child printed."""
+    assert isolation_windows_bootstrap.parse_json_document('{"a": 1}\n{"b": 2}\n') == {'b': 2}
+    assert isolation_windows_bootstrap.parse_json_document('nothing here') is None
+    assert isolation_windows_bootstrap.parse_json_document('{"broken": ') is None
+
+
+def test_the_job_membership_is_asked_while_the_child_is_alive() -> None:
+    """A process that has already exited is no longer in the job.
+
+    Asking after the exit answers a question about a corpse, and the answer is
+    always "no", so the probe could never demonstrate process isolation however
+    well the sandbox was built.
+    """
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    probe = source[source.index('def probe_mode('):source.index('def run_mode(')]
+    assert probe.index("evidence['probe_in_job'] = is_in_job(api, process, job)") < probe.index(
+        'wait_for_exit(api, process, deadline)'
+    )
+
+
+def test_the_probe_child_output_is_captured_rather_than_inherited() -> None:
+    """The launcher owns the child's output, so it can explain the child."""
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    probe = source[source.index('def probe_mode('):source.index('def run_mode(')]
+    assert 'stdout_handle=out_write' in probe
+    assert 'stderr_handle=err_write' in probe
+    assert 'probe_stdout' in probe
+    assert 'probe_stderr' in probe
+
+
+def test_a_probe_that_reported_nothing_says_why(tmp_path: Path) -> None:
+    """A report without the child's own facts is not actionable."""
+    backend = WindowsAppContainerIsolation()
+    config = backend.build_probe_config(
+        _worktree(tmp_path),
+        env={'PATH': os.environ.get('PATH', '')},
+        port=9,
+    )
+    result = _verified_result(config)
+    result['probe'].update(
+        {
+            'probe_in_job': False,
+            'probe_exit_code': 1,
+            'probe_exited': True,
+            'probe_reported': False,
+            'probe_stdout': '',
+            'probe_stderr': 'Fatal Python error: failed to map image',
+            'evidence': {},
+        }
+    )
+    report = backend.interpret_probe_result(result, config)
+    assert report.verified is False
+    assert 'failed to map image' in report.reason
+    assert report.evidence['probe_exit_code'] == 1
+    assert report.evidence['probe_stderr'] == 'Fatal Python error: failed to map image'
+    assert report.evidence['probe_reported'] is False
+
+
+def test_a_child_that_never_ran_does_not_prove_a_limit(tmp_path: Path) -> None:
+    """A process that died while starting was not stopped by the limit."""
+    backend = WindowsAppContainerIsolation()
+    config = backend.build_probe_config(
+        _worktree(tmp_path),
+        env={'PATH': os.environ.get('PATH', '')},
+        port=9,
+    )
+    result = _verified_result(config)
+    result['probe']['cpu_limit_burner_started'] = False
+    result['probe']['kill_on_close_sleeper_started'] = False
+    report = backend.interpret_probe_result(result, config)
+    assert report.verified is False
+    assert report.resource_limits is False
+    assert report.process_isolated is False

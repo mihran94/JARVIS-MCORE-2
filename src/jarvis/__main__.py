@@ -46,6 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest='command', required=True)
 
     sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
+
+    p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
+    p.add_argument('action', choices=['status', 'set', 'clear'])
+    p.add_argument('provider', nargs='?', default=None)
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
     sub.add_parser('recover', help='Startup scan; never re-dispatches an interrupted task')
@@ -98,8 +102,76 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _credential_command(args: argparse.Namespace) -> int:
+    """Guided local credential entry.
+
+    The value is read with echo disabled and is never accepted on the command line,
+    where it would land in a shell history and in the process list. Nothing here
+    prints a credential: status answers with booleans.
+    """
+    from .core.credential_file import FileCredentialStore
+    from .voice.credentials import CREDENTIAL_ENV_VARS, EnvironmentCredentialStore
+
+    path = args.root / 'credentials.json'
+    file_store = FileCredentialStore(path)
+    env_store = EnvironmentCredentialStore()
+
+    if args.action == 'status':
+        rows = [
+            {
+                'provider_id': provider_id,
+                'environment_variable': name,
+                'in_environment': env_store.has(provider_id),
+                'in_file': file_store.has(provider_id),
+            }
+            for provider_id, name in sorted(CREDENTIAL_ENV_VARS.items())
+        ]
+        _emit({'credential_file': str(path), 'providers': rows, 'note': 'values are never printed'})
+        return EXIT_OK
+
+    if args.provider is None:
+        print('A provider id is required for this action.', file=sys.stderr)
+        return EXIT_REFUSED
+    if args.provider not in CREDENTIAL_ENV_VARS:
+        print(f'Unknown provider: {args.provider!r}. Known: {sorted(CREDENTIAL_ENV_VARS)}', file=sys.stderr)
+        return EXIT_REFUSED
+
+    if args.action == 'set':
+        import getpass
+
+        value = getpass.getpass(f'Credential for {args.provider} (input is hidden): ')
+        if not value.strip():
+            print('Refused: an empty credential is not stored.', file=sys.stderr)
+            return EXIT_REFUSED
+        file_store.set(args.provider, value.strip())
+        _emit(
+            {
+                'provider_id': args.provider,
+                'stored': True,
+                'credential_file': str(path),
+                'note': 'the value was never printed and is not in this output',
+            }
+        )
+        return EXIT_OK
+
+    removed = file_store.clear(args.provider)
+    _emit({'provider_id': args.provider, 'removed': removed})
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.command == 'credential':
+        # Never opens the database: a credential must not depend on a running state.
+        try:
+            return _credential_command(args)
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            return EXIT_REFUSED
 
     if args.command == 'doctor':
         # Deliberately opens no database and creates no directory.

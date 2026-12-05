@@ -6,18 +6,22 @@ import { formatBytes } from '../derive';
 interface BottomBarProps {
   stopped: boolean;
   busy: boolean;
+  canCancelTask: boolean;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onResume: () => void;
+  onCancelTask: () => void;
   onOpenSettings: () => void;
 }
 
 export function BottomBar({
   stopped,
   busy,
+  canCancelTask,
   onSubmit,
   onStop,
   onResume,
+  onCancelTask,
   onOpenSettings,
 }: BottomBarProps) {
   const [value, setValue] = useState('');
@@ -49,9 +53,20 @@ export function BottomBar({
         className="btn"
         disabled
         aria-disabled="true"
-        title="Voice barge-in is not configured in Phase 1"
+        title="Stopping speech needs a live voice provider; nothing is being spoken"
       >
-        Interrupt: not configured
+        Stop speaking: not configured
+      </button>
+
+      <button
+        type="button"
+        className="btn"
+        data-testid="cancel-task"
+        disabled={busy || !canCancelTask}
+        title={canCancelTask ? 'Cancel the selected task' : 'Select a task to cancel it'}
+        onClick={onCancelTask}
+      >
+        Cancel task
       </button>
 
       {stopped ? (
@@ -97,7 +112,7 @@ export function BottomBar({
         className="btn"
         disabled
         aria-disabled="true"
-        title="File staging is not configured in Phase 1"
+        title="File staging is not configured yet; a dropped file is never read or uploaded"
       >
         Stage files: not configured
       </button>

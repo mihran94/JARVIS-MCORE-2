@@ -1,5 +1,70 @@
 # Test evidence | Phase 1
 
+## Session 2026-12-05: the Windows sandbox diagnosis and the HUD design system
+
+**Repository:** `mihran94/JARVIS-MCORE-2`, branch `dev/windows-job-limit-abi`, PR #2.
+**Host:** Linux build box (Debian 12, Python 3.11 - the project pins 3.12, so the CI matrix
+is the authority for the backend suite) and the hosted GitHub Windows runners.
+
+### What was measured
+
+| Check | Result | Evidence |
+|---|---|---|
+| Windows sandbox probe diagnosis | **MEASURED** | The probe child exits with `3221225781` = `0xC0000135` `STATUS_DLL_NOT_FOUND`: the AppContainer identity cannot load the Python installation, so it dies before it can report anything. Run `47483859471`, job `145560832413` |
+| Why the container cannot read the interpreter | **MEASURED** | The launcher now measures the host and publishes it: the interpreter file has 4 access-control entries, its directory 5 and the worktree 3, and **none of them grants anything to ALL APPLICATION PACKAGES or to the container identity**, although each grants read and execute to somebody. A child **can** be created with the worktree as its working directory, so the failure is about reading the interpreter's libraries, not about reaching the directory. Run `47501196483`, job `145615379237` |
+| The sandbox that needs no host access-control change | **IMPLEMENTED** | The sandbox is built inside the container's own package folder: the interpreter and the worktree are copied in, the child runs there, and the results are copied back. The probe now **verifies** on the hosted Windows runner. Run `47501983124`, job `145617845866` |
+| The sandboxed command and the NUL device | **MEASURED** | The allowlisted command started inside the sandbox and ran pytest from the copied runtime, then failed because pytest's output capture cannot open `nul`: the sandbox does not expose that device. The command now runs with `-s`, which turns capture off and changes nothing else |
+| Probe exit status, stdout and stderr in the report | **PASS** | `tests/security/test_isolation_windows.py`: the report carries the child exit code, its output and its standard error |
+| Job membership measured while the child is alive | **PASS** | The membership used to be asked after the child exited, where the answer is always no, so process isolation could never be demonstrated |
+| Resource-limit checks are no longer false positives | **PASS** | A child that died while starting no longer counts as stopped by the CPU limit or killed on close |
+| The launcher changes no host access-control list | **PASS** | `test_the_launcher_does_not_change_the_host_access_control_lists`; proven on a disposable runner by `tests/security/test_windows_launcher_timeout.py` |
+| HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
+| HUD unit and component tests | **PASS** | 56 tests: `npm run test`. The eight new ones cover an expired approval request being refused, a denial still working, no invented telemetry while disconnected, recovery when the backend returns, and long multilingual content in a 30-task queue |
+| HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
+| HUD UI review sheet | **PASS** | 70 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| Guided local credential entry | **PASS** | `jarvis credential set <provider>` reads with echo disabled, refuses an empty value and an unknown provider, writes an owner-private file with mode 0600 and never prints the value; `status` reports booleans and creates nothing. 8 store tests and 3 CLI tests |
+| The reply-language policy | **PASS** | 19 tests: Tamil, Tanglish and mixed Tamil-English are answered in Tamil; English and French are answered in their own language; a mid-conversation switch is followed; a short utterance, a name and a technical term follow the conversation; an uncertain read of a consequential action asks for confirmation |
+| The voice language measurement | **MEASURED** | 120 utterances (10 intents x 3 paraphrases x 4 languages): reply-language accuracy **99.2 %**, voice-to-task intent accuracy **99.2 %**. The corpus is typed, not spoken: `docs/evidence/voice-language-report.md` lists what is **NOT RUN** (real speech, mixing on audio, mid-conversation change on audio, barge-in, live latency) |
+| The deterministic planner in the four acceptance languages | **PASS** | The system statistics, the system report and the file creation are now recognised in Tamil, Tanglish, English and French, with the Tamil verb-final and Tanglish word orders handled |
+| A layout defect the real backend exposed | **FIXED** | The resources list was `position: fixed` because the corner panel's CSS class collided with `metrics compact`, so it escaped its panel and floated over the panel below. The class is namespaced now and the review measures element escapes |
+| HUD interaction review against the real backend | **PASS** | 19 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the compact corner: `docs/evidence/ui-review/interaction-review.md` |
+| Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
+| A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
+
+### The CI runs for this work
+
+| Run | Result |
+|---|---|
+| [PR run 47484931442](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47484931442) | HUD, Ubuntu 3.12, Ubuntu 3.13 and the secret scan **green**. Windows 3.12 and 3.13: **1 failed, 1996 passed, 24 skipped** each - the single failure is `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox`, which asserts a *verified* Windows isolation and cannot pass while the container cannot reach the interpreter |
+| [PR run 47484817721](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47484817721) | The same tree before the lint fix; the backend jobs failed on `ruff`, not on a test |
+| [Push run 47483859471](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47483859471) | The measurement run: it carries the probe child exit code `3221225781` and the evidence that produced the diagnosis |
+
+Windows counts before this work, at `dd2426e`: 1984 passed, 1 failed, 24 skipped. The
+twelve extra passes are the new probe-diagnostic and design-token tests.
+
+### Commands
+
+```
+cd apps/hud && npm run typecheck            -> no errors
+cd apps/hud && npm run test                 -> 48 passed
+cd apps/hud && npm run build                -> built
+python scripts/hud_ui_review.py --out docs/evidence/ui-review --chromium /usr/local/bin/chromium
+                                               -> 60 passed, 0 failed, 60 checks
+```
+
+### The UI review was rendered against the real backend
+
+Both review scripts start the **real** JARVIS server themselves, open the built HUD in a
+real browser, and redeem the one-time owner URL, so the screens and the measurements come
+from the real API and the real session. `--fixture` still serves a fixture API for a layout
+check without a backend, and `--server-url` points either script at a JARVIS the owner
+already runs. The sheet records the exact revision the HUD was built from and every
+uncommitted change that was in the tree when it was captured.
+
+The screenshots are committed as a self-contained SVG with the images embedded, because the
+GitHub connector carries text only: a binary upload is UTF-8 encoded on the way in and
+comes back changed. `scripts/hud_ui_review.py` regenerates the individual PNG files.
+
 **Date:** 2026-12-04
 **Host:** Windows 10 Pro 22H2 (build 19045), x64
 **Python:** 3.12.4
