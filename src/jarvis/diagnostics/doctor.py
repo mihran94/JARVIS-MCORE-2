@@ -101,6 +101,28 @@ def run(*, root: Path) -> dict[str, Any]:
 
     add('data_root_absent_or_private', True, f'{root} exists={root.exists()}', required=False)
 
+    # A provider credential is optional: the project runs with the mock planner and no
+    # network. What the report must say is which providers are configured, and how to
+    # configure one, without ever reading a value out loud.
+    try:
+        from ..core.credential_file import FileCredentialStore
+        from ..voice.credentials import CREDENTIAL_ENV_VARS, EnvironmentCredentialStore
+    except ImportError:  # pragma: no cover - a partial install
+        add('provider_credential', True, 'the credential modules are unavailable', required=False)
+    else:
+        file_store = FileCredentialStore(root / 'credentials.json')
+        env_store = EnvironmentCredentialStore()
+        for provider_id, variable in sorted(CREDENTIAL_ENV_VARS.items()):
+            present = file_store.has(provider_id) or env_store.has(provider_id)
+            source = 'file' if file_store.has(provider_id) else 'environment' if env_store.has(provider_id) else 'none'
+            add(
+                f'provider_credential_{provider_id}',
+                present,
+                f'configured in the {source}' if present else f'not configured (or set {variable})',
+                required=False,
+                install=f'jarvis credential set {provider_id}',
+            )
+
     missing_required = [c['name'] for c in checks if c['required'] and not c['ok']]
     missing_optional = [c['name'] for c in checks if not c['required'] and not c['ok']]
 

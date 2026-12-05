@@ -188,3 +188,19 @@ def test_credential_refuses_an_empty_value_and_an_unknown_provider(capsys, tmp_p
     code, message = run(capsys, '--root', str(tmp_path), 'credential', 'set', 'not-a-provider')
     assert code == 1
     assert 'unknown provider' in str(message).lower()
+
+
+def test_doctor_reports_which_provider_credentials_exist_without_values(capsys, tmp_path: Path, monkeypatch):
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    root = tmp_path / 'never-created'
+    code, report = run(capsys, '--root', str(root), 'doctor')
+    names = {check['name'] for check in report['checks']}
+    assert {f'provider_credential_{provider}' for provider in ('gemini_live', 'openai', 'minimax', 'groq')} <= names
+    for check in report['checks']:
+        if check['name'].startswith('provider_credential_'):
+            assert check['required'] is False
+            assert check['ok'] is False
+            assert check['install_command'].startswith('jarvis credential set ')
+    # The doctor still writes nothing.
+    assert report['writes_performed'] is False
+    assert report['data_root_exists'] is False
