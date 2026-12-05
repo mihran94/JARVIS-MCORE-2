@@ -44,10 +44,26 @@ of the interpreter, its ancestors and the worktree. Positive isolation remains a
 acceptance condition.
 
 **The cause is now measured rather than inferred.** On the hosted runner the probe's
-child exits with `3221225781` (`0xC0000135`, `STATUS_DLL_NOT_FOUND`): the AppContainer
-identity holds no access of its own, so it cannot load the Python installation, and it
-dies before it can report anything. The launcher's exit status, standard output and
-standard error are part of the report now, so this is a fact and not a guess.
+child exits with `3221225781` (`0xC0000135`, `STATUS_DLL_NOT_FOUND`). The launcher now
+measures the host it runs on and publishes the answer in the report:
+
+* the interpreter file has 4 access-control entries, the interpreter directory 5 and the
+  worktree 3; **none of them grants anything to ALL APPLICATION PACKAGES, and none grants
+  anything to the container identity**, although each grants read and execute to somebody;
+* a child **can** be created with the worktree as its working directory, so the failure is
+  not about reaching the directory - it is about reading the interpreter's libraries;
+* the AppContainer's own folder resolves only when the SID is passed as a string; a pointer
+  is answered with `ERROR_INVALID_SID`.
+
+So the container has no access to the interpreter, and that is why it dies before it can
+report anything. The launcher's exit status, standard output and standard error are part
+of the report, so this is a fact and not a guess.
+
+**The fix being built:** the sandbox is constructed inside the container's **own package
+folder**, where the container already owns the ground. The interpreter and the worktree
+are copied in, the child runs there, and the results are copied back. No access-control
+list the host owns is ever rewritten, so the launcher can still be killed at any moment
+without leaving the host changed.
 
 **To make the Windows sandbox work, the container needs a runtime it can already reach.**
 That means a self-contained interpreter copy inside a directory the container may

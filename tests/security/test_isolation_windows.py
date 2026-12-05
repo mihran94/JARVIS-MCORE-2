@@ -718,9 +718,11 @@ def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_
         '    Path("sandbox-smoke-result.txt").write_text("ran", encoding="utf-8")\n',
         encoding='utf-8',
     )
+    # The sandbox does not expose the NUL device, so pytest's output capture cannot
+    # open it. -s turns capture off; everything else about the command is unchanged.
     result = run_in_sandbox(
         worktree,
-        command='python -m pytest -q -p no:cacheprovider',
+        command='python -m pytest -q -p no:cacheprovider -s',
         timeout=300,
         isolation=backend,
     )

@@ -1196,7 +1196,7 @@ def diagnose(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
     # A System32 executable is something every AppContainer may execute, so a
     # suspended child created with it answers "can the container reach this
     # directory at all". It is never resumed.
-    system_root = os.environ.get('SYSTEMROOT') or 'C:\Windows'
+    system_root = os.environ.get('SYSTEMROOT') or r'C:\Windows'
     probe_exe = os.path.join(system_root, 'System32', 'cmd.exe')
     facts['create_in_worktree'] = _can_create_child(
         api, argv=[probe_exe], cwd=str(config.get('cwd') or ''), env=config['env'], sid=sid
