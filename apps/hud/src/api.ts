@@ -13,6 +13,8 @@ import type {
   ControlSession,
   ControlStatus,
   ControlTarget,
+  ProviderSettings,
+  ProviderSettingsRequest,
   SessionInfo,
   SelfDevBundle,
   SelfDevGaps,
@@ -109,6 +111,15 @@ export const api = {
     request<TaskView>(`/api/actions/${encodeURIComponent(actionId)}/deny`, { method: 'POST' }),
   emergencyStop: () => request<StatusResponse>('/api/emergency-stop', { method: 'POST' }),
   emergencyResume: () => request<StatusResponse>('/api/emergency-resume', { method: 'POST' }),
+
+  // ---------------------------------------------------------------- providers
+  providers: () =>
+    request<{ providers: ProviderSettings[]; live_requests_possible: boolean }>('/api/providers'),
+  updateProvider: (providerId: string, body: ProviderSettingsRequest) =>
+    request<{ provider: ProviderSettings }>(`/api/providers/${encodeURIComponent(providerId)}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // ------------------------------------------------------------------ control
   controlStatus: () => request<ControlStatus>('/api/control/status'),

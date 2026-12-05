@@ -1045,3 +1045,42 @@ h3 {
 .compact-corner::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ---------------------------------------------- providers, credentials, spending */
+.provider-settings {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.provider-row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  padding: 0.6rem 0.7rem;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.cap-input {
+  min-height: 32px;
+  padding: 0.2rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  width: 9rem;
+}
+
+.cap-input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}

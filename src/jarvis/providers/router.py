@@ -26,6 +26,10 @@ class ProviderRouter:
     def selected(self) -> ProviderAdapter:
         return self._providers[self._selected]
 
+    def adapters(self) -> dict[str, ProviderAdapter]:
+        """Every registered provider adapter, keyed by its id."""
+        return dict(self._providers)
+
     def plan(self, request: PlanRequest) -> PlanResult:
         return self.selected().plan(request)
 

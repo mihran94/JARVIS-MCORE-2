@@ -42,9 +42,13 @@ class VoiceService:
         cost_guard: CostGuard,
         devices: AudioDeviceManager,
         conversation: ConversationSession,
+        credentials: CredentialStore | None = None,
         clock: Callable[[], float] = now,
     ):
         self.providers = dict(providers)
+        #: The credential store, so the owner-facing settings can report presence
+        #: without ever reading a value.
+        self.credentials = credentials
         self.selector = selector
         self.cost_guard = cost_guard
         self.devices = devices
@@ -93,6 +97,7 @@ class VoiceService:
             cost_guard=cost_guard,
             devices=devices if devices is not None else AudioDeviceManager(_EmptyDeviceBackend()),
             conversation=conversation,
+            credentials=credentials,
             clock=clock,
         )
 

@@ -327,6 +327,27 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
         if tamil[:20] in queue:
             page.locator(".list.tasks li", has_text=tamil[:20]).first.click()
             page.wait_for_timeout(800)
+        # ------------------------------------------------- the settings panel
+        page.get_by_role('button', name='Settings').click()
+        page.wait_for_selector('[data-testid="provider-gemini_live"]', timeout=20_000)
+        page.locator('[data-testid="provider-gemini_live"]').scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        provider_text = page.inner_text('[data-testid="provider-gemini_live"]')
+        report.add(
+            'the settings panel shows the masked provider status',
+            'credential:' in provider_text and 'spending cap:' in provider_text,
+            'the primary provider shows its credential presence, its cap and why it is blocked',
+            _shot(page, out_dir, 'settings-providers'),
+        )
+        field = page.query_selector('#key-gemini_live')
+        report.add(
+            'the credential field is masked',
+            field is not None and field.get_attribute('type') == 'password',
+            'the credential field is a password field',
+        )
+        page.get_by_role('button', name='Close').click()
+        page.wait_for_timeout(500)
+
         _open_compact(page)
         compact_task = page.inner_text('[data-testid="compact-task"]')
         goal = compact_task.split(" — ")[0].strip()

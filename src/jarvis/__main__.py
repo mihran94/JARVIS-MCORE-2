@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest='command', required=True)
 
     sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
+    sub.add_parser('setup', help='Guided setup: what is ready, what is missing, what to run next')
 
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
@@ -219,6 +220,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == 'status':
                 _emit(orchestrator.status())
                 return EXIT_OK
+            if args.command == 'setup':
+                # The guided setup only reads: it measures the live state and
+                # prints the next command. It never installs or spends anything.
+                report = app.setup.report()
+                _emit(report)
+                return EXIT_OK if report['ready'] else EXIT_REFUSED
             if args.command == 'capabilities':
                 _emit(orchestrator.capabilities())
                 return EXIT_OK

@@ -33,6 +33,25 @@ class SessionResponse(BaseModel):
 
 
 # --------------------------------------------------------------------- control
+class ProviderSettingsRequest(BaseModel):
+    """What the owner changes about one provider.
+
+    The credential is written to an owner-private file and is never answered back,
+    never logged and never put in a URL. Every other field is a switch or a ceiling.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    #: The owner's switch. A provider the owner has not enabled is never used.
+    owner_enabled: bool | None = None
+    #: The spending ceiling. Zero means nothing may be sent.
+    spending_cap: float | None = Field(default=None, ge=0.0, le=1000.0)
+    #: The credential itself, when the owner is entering one.
+    credential: str | None = Field(default=None, max_length=4096)
+    #: Whether to forget the stored credential.
+    clear_credential: bool = False
+
+
 class ControlSessionRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -59,3 +78,65 @@ class SelfDevRunRequest(BaseModel):
     provider_id: str = Field(default='mock', max_length=32)
     max_retries: int = Field(default=1, ge=0, le=3)
     max_runtime_seconds: float = Field(default=120.0, gt=0, le=600)
+
+
+# ------------------------------------------------------------------- missions
+class MissionRequest(BaseModel):
+    """A mission the owner wants tracked."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    goal: str = Field(min_length=1, max_length=2000)
+    checkpoints: list[str] = Field(default_factory=list, max_length=64)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class MissionCheckpointRequest(BaseModel):
+    """One checkpoint of a mission."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    status: str | None = Field(default=None, max_length=32)
+    detail: str | None = Field(default=None, max_length=2000)
+    task_id: str | None = Field(default=None, max_length=64)
+    evidence_count: int | None = Field(default=None, ge=0, le=100000)
+
+
+class MissionReasonRequest(BaseModel):
+    """A reason, where a reason is required."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+# ------------------------------------------------------------------ workflows
+class WorkflowRequest(BaseModel):
+    """A workflow candidate proposed for review."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    name: str = Field(min_length=1, max_length=200)
+    steps: list[str] = Field(default_factory=list, max_length=100)
+    source: str = Field(default='owner', max_length=64)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class WorkflowVersionRequest(BaseModel):
+    """A new published version of a workflow."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    steps: list[str] | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class WorkflowOwnerRequest(BaseModel):
+    """The owner identity, where an owner decision is required."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    owner_id: str = Field(default='local-owner', min_length=1, max_length=64)
+    reason: str | None = Field(default=None, max_length=2000)

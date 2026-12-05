@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Capabilities, StatusResponse } from '../types';
 import { formatBytes } from '../derive';
+import { ProviderSettings } from './ProviderSettings';
 
 interface BottomBarProps {
   stopped: boolean;
@@ -141,15 +142,30 @@ interface SettingsDialogProps {
   capabilities: Capabilities | null;
   status: StatusResponse | null;
   onClose: () => void;
+  onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
 }
 
-export function SettingsDialog({ open, capabilities, status, onClose }: SettingsDialogProps) {
+export function SettingsDialog({
+  open,
+  capabilities,
+  status,
+  onClose,
+  onNotice,
+}: SettingsDialogProps) {
   if (!open) return null;
   const limits = capabilities?.limits;
 
   return (
     <dialog open className="settings-dialog">
       <h2>Settings</h2>
+      <h3>Providers, credentials and spending</h3>
+      <p className="muted">
+        A credential is stored on this machine and is never shown again. The check is local,
+        so it never calls the provider. A provider stays blocked until the credential is
+        there, the owner has enabled it and the spending cap allows it.
+      </p>
+      <ProviderSettings onNotice={onNotice} />
+
       <dl className="metrics compact">
         <div>
           <dt>Phase</dt>

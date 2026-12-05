@@ -9,10 +9,38 @@ on a database that already has the tables changes nothing.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 
 from ..core.clock import now
 
-MIGRATIONS: list[tuple[int, str, list[str]]] = [
+#: A migration statement is either SQL or a callable that performs the statement in
+#: a way that may depend on what the database already holds.
+Statement = str | Callable[[sqlite3.Connection], None]
+
+
+def _add_workflow_disabled_column(conn: sqlite3.Connection) -> None:
+    """Add the disabled flag, if the table does not already carry it.
+
+    The statement is safe to run against a database that already has the column,
+    so a partially applied migration never blocks the next start.
+    """
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(memory_workflows)')}
+    if 'disabled' in columns:
+        return
+    conn.execute('ALTER TABLE memory_workflows ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0')
+
+
+def _add_workflow_content_version(conn: sqlite3.Connection) -> None:
+    """Add the content version, if the table does not already carry it."""
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(memory_workflows)')}
+    if 'content_version' in columns:
+        return
+    conn.execute(
+        'ALTER TABLE memory_workflows ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1'
+    )
+
+
+MIGRATIONS: list[tuple[int, str, list[Statement]]] = [
     (
         1,
         'memory_core',
@@ -81,6 +109,32 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
             'CREATE INDEX IF NOT EXISTS idx_memory_workflows_status ON memory_workflows(status, created_at)',
         ],
     ),
+    (
+        2,
+        'workflow_versions',
+        [
+            """
+            CREATE TABLE IF NOT EXISTS memory_workflow_versions (
+              version_id      TEXT PRIMARY KEY,
+              workflow_id     TEXT NOT NULL REFERENCES memory_workflows(workflow_id) ON DELETE CASCADE,
+              content_version INTEGER NOT NULL,
+              name            TEXT NOT NULL,
+              steps           TEXT NOT NULL,
+              notes           TEXT,
+              created_at      REAL NOT NULL,
+              created_by      TEXT
+            )
+            """,
+            'CREATE INDEX IF NOT EXISTS idx_memory_workflow_versions '
+            'ON memory_workflow_versions(workflow_id, content_version)',
+            # A disabled workflow is not reusable, but it is not lost either.
+            _add_workflow_disabled_column,
+            # The content version counts the published versions of the steps. It is
+            # separate from the revision counter, which also moves when the owner
+            # approves, rejects or retires the workflow.
+            _add_workflow_content_version,
+        ],
+    ),
 ]
 
 SCHEMA_TABLE = 'memory_schema_migrations'
@@ -106,7 +160,10 @@ def apply(conn: sqlite3.Connection) -> list[int]:
             if version in applied:
                 continue
             for statement in statements:
-                conn.execute(statement)
+                if callable(statement):
+                    statement(conn)
+                else:
+                    conn.execute(statement)
             conn.execute(
                 f'INSERT INTO {SCHEMA_TABLE} (version, name, applied_at) VALUES (?, ?, ?)',
                 (version, name, now()),

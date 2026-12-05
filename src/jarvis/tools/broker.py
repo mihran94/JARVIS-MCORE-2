@@ -224,6 +224,9 @@ class ToolBroker:
             data_root=self.data_root,
             deadline_monotonic=monotonic() + max(1.0, deadline_seconds),
             approved_target=proposal.target,
+            # The tool sends this key with an external request, so a repeat can be
+            # refused at the destination and a lost response can be reconciled.
+            idempotency_key=proposal.idempotency_key,
         )
 
         try:

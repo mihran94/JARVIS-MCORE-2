@@ -257,6 +257,32 @@ export interface AuditResponse {
   events: AuditEvent[];
 }
 
+// -------------------------------------------------------------------- providers
+export interface ProviderSettings {
+  provider_id: string;
+  title: string;
+  /** 'present' or 'missing'. The value itself is never sent to the HUD. */
+  credential: string;
+  owner_enabled: boolean;
+  transport_available: boolean;
+  live_audio: boolean;
+  languages: string[];
+  spending_cap: number;
+  spent: number;
+  /** True when a request on this path can be billed. */
+  can_incur_charges: boolean;
+  /** Why the provider cannot be used, in the owner's words. Empty when it can. */
+  blocked_reason: string;
+  is_primary: boolean;
+}
+
+export interface ProviderSettingsRequest {
+  owner_enabled?: boolean;
+  spending_cap?: number;
+  credential?: string;
+  clear_credential?: boolean;
+}
+
 // --------------------------------------------------------------------- control
 export interface ControlSession {
   session_id: string;

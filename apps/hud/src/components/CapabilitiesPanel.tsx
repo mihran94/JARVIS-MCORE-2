@@ -30,6 +30,8 @@ const SECTIONS: Section[] = [
   { title: 'Agents', key: 'agents', summary: 'Bounded orchestration through one gateway' },
   { title: 'Office', key: 'office', summary: 'Document, spreadsheet and report helpers' },
   { title: 'Markets', key: 'markets', summary: 'Research and paper-trading simulation only' },
+  { title: 'Adapters', key: 'adapters', summary: 'Every adapter behind one versioned contract' },
+  { title: 'Setup', key: 'setup', summary: 'What is ready, what is missing and what to run next' },
 ];
 
 type Report = Record<string, unknown>;

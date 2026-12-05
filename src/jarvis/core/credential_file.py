@@ -16,16 +16,11 @@ widens that list.
 
 from __future__ import annotations
 
-import contextlib
-import json
-import os
-import stat
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from .errors import UnsafePath, ValidationFailed
-from .paths import checked_directory
+from .json_file import read_json_object, write_json_object
 
 #: The scope a provider credential belongs to.
 DEFAULT_SCOPE = 'voice'
@@ -43,28 +38,10 @@ class FileCredentialStore:
             raise UnsafePath(f'The credential file must not be a symlink: {self.path}')
 
     def _read(self) -> dict[str, Any]:
-        try:
-            raw = self.path.read_text(encoding='utf-8')
-        except (FileNotFoundError, OSError):
-            return {}
-        try:
-            payload = json.loads(raw)
-        except ValueError:
-            return {}
-        return payload if isinstance(payload, dict) else {}
+        return read_json_object(self.path)
 
     def _write(self, payload: dict[str, Any]) -> None:
-        directory = checked_directory(self.path.parent, create=True)
-        handle, temporary = tempfile.mkstemp(dir=str(directory), prefix='.credentials-', suffix='.tmp')
-        try:
-            with os.fdopen(handle, 'w', encoding='utf-8') as stream:
-                json.dump(payload, stream, indent=2, sort_keys=True)
-            os.replace(temporary, self.path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(temporary)
-            raise
-        os.chmod(self.path, stat.S_IRUSR | stat.S_IWUSR)
+        write_json_object(self.path, payload)
 
     def _key(self, provider_id: str, scope: str) -> str:
         return f'{scope}:{provider_id}'

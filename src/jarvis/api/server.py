@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .. import __version__
+from ..adapters import build_adapter_registry
 from ..app import App
 from ..control.models import ControlCategory
 from ..core.clock import now
@@ -29,8 +30,15 @@ from .schemas import (
     ApproveActionRequest,
     ControlActionRequest,
     ControlSessionRequest,
+    MissionCheckpointRequest,
+    MissionReasonRequest,
+    MissionRequest,
+    ProviderSettingsRequest,
     SelfDevRunRequest,
     SubmitTaskRequest,
+    WorkflowOwnerRequest,
+    WorkflowRequest,
+    WorkflowVersionRequest,
 )
 
 #: ``src/jarvis/api/server.py`` -> project root -> ``apps/hud``.
@@ -197,6 +205,209 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/status')
     def status() -> dict[str, Any]:
         return app.orchestrator.status()
+
+    # ------------------------------------------------------------- providers
+    @api.get('/api/providers')
+    def providers() -> dict[str, Any]:
+        """The masked provider view: presence, switches, ceilings, reasons.
+
+        No credential value is ever part of this answer, and the check is local, so
+        looking at it can never cost anything.
+        """
+        rows = [row.as_dict() for row in app.provider_settings.all()]
+        return {
+            'providers': rows,
+            'live_requests_possible': any(
+                row['owner_enabled'] and not row['blocked_reason'] for row in rows
+            ),
+            'spending_cap_total': round(sum(row['spending_cap'] for row in rows), 6),
+        }
+
+    @api.post('/api/providers/{provider_id}')
+    def update_provider(provider_id: str, body: ProviderSettingsRequest) -> dict[str, Any]:
+        """The owner's change to one provider.
+
+        A credential is written and never answered back. The response is the same
+        masked view the read returns, so the HUD cannot learn the value either.
+        """
+        try:
+            if body.clear_credential:
+                row = app.provider_settings.clear_credential(provider_id)
+            elif body.credential is not None:
+                row = app.provider_settings.store_credential(provider_id, body.credential)
+            elif body.owner_enabled is not None:
+                row = app.provider_settings.set_authorised(provider_id, body.owner_enabled)
+            elif body.spending_cap is not None:
+                row = app.provider_settings.set_cap(provider_id, body.spending_cap)
+            else:
+                return _error('nothing_to_change', 'No change was requested.', 400)
+        except JarvisError as exc:
+            return _error(exc.code, exc.message, 400)
+        return {'provider': row.as_dict()}
+
+    @api.get('/api/adapters')
+    def adapters() -> dict[str, Any]:
+        """Every adapter this build has, through one versioned contract.
+
+        The report names the contract version, the family, the capabilities, the
+        honest health and the usage. Nothing here performs an effect.
+        """
+        return build_adapter_registry(app).describe()
+
+    @api.get('/api/setup')
+    def setup_guide() -> dict[str, Any]:
+        """The guided setup, measured on this installation right now."""
+        return app.setup.report()
+
+    # ----------------------------------------------------------------- missions
+    @api.get('/api/missions')
+    def list_missions() -> dict[str, Any]:
+        return {
+            'missions': [mission.as_dict() for mission in app.missions.list_missions()],
+            'counts': app.missions.counts(),
+        }
+
+    @api.post('/api/missions', status_code=201)
+    def create_mission(body: MissionRequest) -> dict[str, Any]:
+        mission = app.missions.create(
+            goal=body.goal,
+            checkpoints=body.checkpoints,
+            notes=body.notes,
+        )
+        hub.publish({'type': 'mission_changed', 'mission_id': mission.mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.get('/api/missions/{mission_id}')
+    def get_mission(mission_id: str) -> dict[str, Any]:
+        return app.missions.get(mission_id).as_dict()
+
+    @api.post('/api/missions/{mission_id}/checkpoints', status_code=201)
+    def add_mission_checkpoint(mission_id: str, body: MissionCheckpointRequest) -> dict[str, Any]:
+        if not body.title:
+            raise ValidationFailed('A checkpoint needs a title')
+        mission = app.missions.add_checkpoint(mission_id, title=body.title)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.post('/api/missions/{mission_id}/checkpoints/{checkpoint_id}')
+    def update_mission_checkpoint(
+        mission_id: str, checkpoint_id: str, body: MissionCheckpointRequest
+    ) -> dict[str, Any]:
+        if body.status is None:
+            raise ValidationFailed('A checkpoint update needs a status')
+        mission = app.missions.set_checkpoint(
+            mission_id,
+            checkpoint_id,
+            status=body.status,
+            detail=body.detail,
+            task_id=body.task_id,
+            evidence_count=body.evidence_count,
+        )
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.post('/api/missions/{mission_id}/tasks/{task_id}')
+    def link_mission_task(mission_id: str, task_id: str) -> dict[str, Any]:
+        mission = app.missions.link_task(mission_id, task_id)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.post('/api/missions/{mission_id}/complete')
+    def complete_mission(mission_id: str) -> dict[str, Any]:
+        """Complete a mission. Refused while a checkpoint is still open."""
+        mission = app.missions.complete(mission_id)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.post('/api/missions/{mission_id}/block')
+    def block_mission(mission_id: str, body: MissionReasonRequest) -> dict[str, Any]:
+        mission = app.missions.block(mission_id, reason=body.reason)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.post('/api/missions/{mission_id}/resume')
+    def resume_mission(mission_id: str) -> dict[str, Any]:
+        mission = app.missions.resume(mission_id)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    @api.post('/api/missions/{mission_id}/cancel')
+    def cancel_mission(mission_id: str, body: MissionReasonRequest) -> dict[str, Any]:
+        mission = app.missions.cancel(mission_id, reason=body.reason)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return mission.as_dict()
+
+    # ---------------------------------------------------------------- workflows
+    @api.get('/api/workflows')
+    def list_workflows() -> dict[str, Any]:
+        """The review surface: every workflow, what it does and what changed."""
+        workflows = app.memory.workflows
+        return {
+            'workflows': workflows.review(),
+            'counts': workflows.counts(),
+        }
+
+    @api.post('/api/workflows', status_code=201)
+    def propose_workflow(body: WorkflowRequest) -> dict[str, Any]:
+        workflow = app.memory.workflows.propose(
+            name=body.name,
+            steps=body.steps,
+            source=body.source,
+            notes=body.notes,
+        )
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow.workflow_id, 'time': now()})
+        return workflow.as_dict()
+
+    @api.post('/api/workflows/{workflow_id}/approve')
+    def approve_workflow(workflow_id: str, body: WorkflowOwnerRequest) -> dict[str, Any]:
+        workflow = app.memory.workflows.approve(
+            workflow_id, owner_id=body.owner_id, notes=body.reason
+        )
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
+        return workflow.as_dict()
+
+    @api.post('/api/workflows/{workflow_id}/reject')
+    def reject_workflow(workflow_id: str, body: WorkflowOwnerRequest) -> dict[str, Any]:
+        workflow = app.memory.workflows.reject(
+            workflow_id, owner_id=body.owner_id, reason=body.reason
+        )
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
+        return workflow.as_dict()
+
+    @api.post('/api/workflows/{workflow_id}/versions')
+    def publish_workflow_version(workflow_id: str, body: WorkflowVersionRequest) -> dict[str, Any]:
+        workflow = app.memory.workflows.publish_version(
+            workflow_id,
+            steps=body.steps,
+            name=body.name,
+            notes=body.notes,
+            owner_id=app.orchestrator.owner_id,
+        )
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
+        return workflow.as_dict()
+
+    @api.get('/api/workflows/{workflow_id}/versions')
+    def workflow_versions(workflow_id: str) -> dict[str, Any]:
+        versions = app.memory.workflows.versions(workflow_id)
+        return {'workflow_id': workflow_id, 'versions': [item.as_dict() for item in versions]}
+
+    @api.post('/api/workflows/{workflow_id}/disable')
+    def disable_workflow(workflow_id: str) -> dict[str, Any]:
+        workflow = app.memory.workflows.disable(workflow_id)
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
+        return workflow.as_dict()
+
+    @api.post('/api/workflows/{workflow_id}/enable')
+    def enable_workflow(workflow_id: str) -> dict[str, Any]:
+        workflow = app.memory.workflows.enable(workflow_id)
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
+        return workflow.as_dict()
+
+    @api.delete('/api/workflows/{workflow_id}')
+    def delete_workflow(workflow_id: str, body: WorkflowOwnerRequest) -> dict[str, Any]:
+        app.memory.workflows.delete(workflow_id, owner_id=body.owner_id)
+        hub.publish({'type': 'workflow_changed', 'workflow_id': workflow_id, 'time': now()})
+        return {'deleted': workflow_id}
 
     @api.get('/api/tasks')
     def list_tasks(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
@@ -518,6 +729,10 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         from ..markets import capability_report as markets_report
         from ..offline import capability_report as offline_report
 
+        # The adapter registry is rebuilt here, so the report reflects what is
+        # authorised right now rather than what was authorised at start.
+        adapters = build_adapter_registry(app)
+
         return {
             'devstudio': app.devstudio.capability_report(),
             'mobile_api': api.state.mobile_router.capability_report(),
@@ -529,6 +744,21 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             'creative': app.creative.capability_report(),
             'youtube': app.youtube.capability_report(),
             'hardware': app.hardware.capability_report(),
+            # Every adapter answers one versioned contract, so the HUD can show
+            # them side by side with the phases they belong to.
+            'adapters': {
+                'contract_version': adapters.contract_version,
+                'capabilities': {
+                    item.identity.adapter_id: item.health.status
+                    for item in adapters.descriptors()
+                },
+            },
+            # The guided setup, measured on this installation.
+            'setup': {
+                'capabilities': {
+                    step['step_id']: step['status'] for step in app.setup.report()['steps']
+                },
+            },
             'offline': offline_report(
                 local_models=app.offline.local_models,
                 smart_home=app.offline.smart_home,

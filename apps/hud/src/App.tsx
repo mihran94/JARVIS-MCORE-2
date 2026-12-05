@@ -432,6 +432,7 @@ export default function App() {
         capabilities={capabilities}
         status={status}
         onClose={() => setSettingsOpen(false)}
+        onNotice={notify}
       />
 
       <span className="visually-hidden" data-testid="session-owner">
