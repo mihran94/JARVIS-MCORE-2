@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import socket
 import subprocess
 import sys
@@ -328,7 +327,7 @@ def capture(sheet: Sheet, base_url: str, out_dir: Path, executable: str | None) 
                     context = browser.new_context(viewport={'width': width, 'height': height})
                     page = context.new_page()
                     problems: list[str] = []
-                    page.on('pageerror', lambda error: problems.append(str(error)))
+                    page.on('pageerror', lambda error, sink=problems: sink.append(str(error)))
                     page.goto(base_url, wait_until='domcontentloaded')
                     page.wait_for_function(
                         "() => document.querySelector('[data-testid=\"session-owner\"]')"
@@ -502,7 +501,7 @@ def main(argv: list[str]) -> int:
 def write_contact_sheet(sheet: Sheet, out_dir: Path) -> Path | None:
     """One image that shows every rendered screen, so the review is readable at a glance."""
     try:
-        from PIL import Image, ImageDraw
+        from PIL import Image
     except ImportError:
         return None
     if not sheet.shots:
@@ -533,15 +532,20 @@ def write_contact_sheet(sheet: Sheet, out_dir: Path) -> Path | None:
     width = columns * (thumb_width + 16) + 16
     height = rows * (row_height + 16) + 16
     parts = []
-    parts.append('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">' % (width, height))
+    parts.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">')
     parts.append('<rect width="100%" height="100%" fill="#060a12"/>')
     for index, (caption, thumb_height, encoded) in enumerate(images):
         column = index % columns
         row = index // columns
         left = 16 + column * (thumb_width + 16)
         top = 16 + row * (row_height + 16)
-        parts.append('<text x="%d" y="%d" fill="#e8f1fb" font-family="sans-serif" font-size="13">%s</text>' % (left, top + 14, caption))
-        parts.append('<image x="%d" y="%d" width="%d" height="%d" href="data:image/png;base64,%s"/>' % (left, top + label_height, thumb_width, thumb_height, encoded))
+        parts.append(
+            f'<text x="{left}" y="{top + 14}" fill="#e8f1fb" font-family="sans-serif" font-size="13">{caption}</text>'
+        )
+        parts.append(
+            f'<image x="{left}" y="{top + label_height}" width="{thumb_width}" height="{thumb_height}" '
+            f'href="data:image/png;base64,{encoded}"/>'
+        )
     parts.append('</svg>')
     path = out_dir / "contact-sheet.svg"
     path.write_text("\n".join(parts), encoding="utf-8")
