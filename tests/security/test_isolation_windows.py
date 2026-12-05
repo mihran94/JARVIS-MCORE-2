@@ -589,27 +589,52 @@ def test_the_environment_block_encoding_agrees_with_the_codec_when_there_is_one(
     assert isolation_windows_bootstrap.encode_utf16le('\U0001f600') == '\U0001f600'.encode('utf-16-le')
 
 
-def test_the_restore_puts_the_access_control_list_back_as_it_was() -> None:
-    """The restore must be the mirror image of the grant.
+def test_the_restore_takes_back_only_what_the_launcher_added() -> None:
+    """The restore removes the entry that was added instead of rewriting the list.
 
-    ``SetFileSecurityW`` needs a full security descriptor, and the descriptor the
-    launcher read carries the access-control list alone, so it is restored with
-    ``SetNamedSecurityInfoW`` on the list that was read before the change. Both calls
-    The two calls answer in different ways, and the restore has to read them
-    differently too. `GetSecurityDescriptorDacl` answers with a boolean - true
-    when it read the list. `SetNamedSecurityInfoW` answers with an error code
-    whose zero means the write succeeded. Reading that zero as a failure reports
-    every restore as broken, and a launcher that calls its own restore broken is a
-    launcher nobody can trust.
+    A restore that writes back a remembered list can leave the owner unable to
+    start their own interpreter, which is exactly what the earlier design did. A
+    restore that only removes what it added can at worst leave the sandbox identity
+    with more access than it should have, and that is reported, and the sandbox
+    refuses to run anything.
     """
     source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
     assert 'advapi32.SetFileSecurityW' not in source
     assert 'advapi32.SetNamedSecurityInfoW' in source
-    assert 'GetSecurityDescriptorDacl' in source
-    revert = inspect.getsource(isolation_windows_bootstrap._Grants.revert)
-    assert 'if not extracted:' in revert
-    assert 'if code != 0:' in revert
-    assert 'if not restored:' not in revert
+    restore = inspect.getsource(isolation_windows_bootstrap._Grants._revoke_on_path)
+    assert 'REVOKE_ACCESS' in restore
+    assert 'SetEntriesInAclW' in restore
+
+
+def test_an_empty_access_control_list_is_never_written() -> None:
+    """An empty list denies everyone, including the owner.
+
+    The launcher must never write one, in either direction. The grant refuses an
+    empty result and the revoke refuses to remove the last entry, and the leftover
+    is reported instead of being silently accepted.
+    """
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    grant = inspect.getsource(isolation_windows_bootstrap._Grants.grant)
+    assert 'acl_ace_count' in grant
+    assert 'the new access-control list is empty' in source
+    restore = inspect.getsource(isolation_windows_bootstrap._Grants._revoke_on_path)
+    assert 'acl_ace_count' in restore
+    assert 'ERROR_ACCESS_DENIED' in restore
+
+
+def test_the_launcher_grants_the_interpreter_and_the_worktree_and_takes_them_back() -> None:
+    """The AppContainer identity holds no access of its own.
+
+    Without the grant the sandboxed child dies with STATUS_DLL_NOT_FOUND before it
+    can report anything, so the launcher has to grant the access and then revoke it.
+    """
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    assert 'apply_grants(api, grants, config, sid)' in source
+    assert 'grants.revoke(sid_bytes)' in source
+    grant = inspect.getsource(isolation_windows_bootstrap.apply_grants)
+    assert 'read_only_paths' in grant
+    assert 'read_write_paths' in grant
+    assert 'traverse_paths' in grant
 
 
 def test_the_launcher_checks_the_host_after_the_restore() -> None:

@@ -77,6 +77,16 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 SE_FILE_OBJECT = 1
 DACL_SECURITY_INFORMATION = 0x00000004
 
+#: The mode of an EXPLICIT_ACCESS entry that grants, and the one that revokes.
+GRANT_ACCESS = 0x00000001
+REVOKE_ACCESS = 0x00000002
+
+#: The GetAclInformation information class that reports how many entries a list holds.
+ACL_SIZE_INFORMATION = 2
+
+#: The Win32 error code for a denied access.
+ERROR_ACCESS_DENIED = 5
+
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 ACCESS_ALLOWED_ACE_TYPE = 0x00
@@ -137,6 +147,14 @@ class BootstrapError(Exception):
 
 
 # ------------------------------------------------------------------ ctypes types
+
+
+class _AclSizeInformation(ctypes.Structure):
+    _fields_ = [
+        ('AceCount', ctypes.c_uint32),
+        ('AclBytesInUse', ctypes.c_uint32),
+        ('AclBytesFree', ctypes.c_uint32),
+    ]
 
 
 class _AceHeader(ctypes.Structure):
@@ -346,6 +364,14 @@ class _Api:
         kernel32.IsProcessInJob.restype = ctypes.c_int
         kernel32.GetCurrentProcess.argtypes = []
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.GetAclInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        kernel32.GetAclInformation.restype = ctypes.c_int
         kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         kernel32.LocalFree.restype = ctypes.c_void_p
 
@@ -543,11 +569,23 @@ def interpreter_is_usable(python: str) -> tuple[bool, str]:
 
 
 class _Grants:
-    """The access-control entries this launcher added, and how to take them back."""
+    """The access-control entries this launcher added, and how to take them back.
+
+    The grant is a temporary addition: the AppContainer identity may read and
+    execute the interpreter and read and write the isolated worktree, and nothing
+    else. The restore **revokes the entry that was added** rather than writing back
+    a copy of the list that was read before the change.
+
+    That distinction is the whole safety argument. A restore that writes back a
+    remembered list can leave the owner unable to start their own interpreter,
+    which is exactly what the earlier design did. A restore that only ever removes
+    what it added can at worst leave the sandbox identity with more access than it
+    should have - and that is reported, and the sandbox refuses to run anything.
+    """
 
     def __init__(self, api: _Api) -> None:
         self._api = api
-        self._saved: list[tuple[str, int]] = []
+        self._paths: list[tuple[str, int]] = []
         self.granted = 0
         self.failures: list[str] = []
 
@@ -576,7 +614,7 @@ class _Grants:
             return
         try:
             sid = ctypes.create_string_buffer(sid_bytes)
-            entry = _ExplicitAccess(mask, 1, 0, _Trustee(None, 0, 0, 1, ctypes.addressof(sid)))
+            entry = _ExplicitAccess(mask, GRANT_ACCESS, 0, _Trustee(None, 0, 0, 1, ctypes.addressof(sid)))
             merged = ctypes.c_void_p()
             code = api.advapi32.SetEntriesInAclW(
                 1,
@@ -588,14 +626,17 @@ class _Grants:
                 self.failures.append(f'{path}: could not construct ACL (error {code})')
                 return
             try:
+                count = acl_ace_count(api, merged.value)
+                if count == 0:
+                    # An empty access-control list denies everyone, including the
+                    # owner. It is never written.
+                    self.failures.append(f'{path}: the new access-control list is empty')
+                    return
                 code = set_named_security_info(api, path, merged.value or 0)
                 if code != 0:
                     self.failures.append(f'{path}: {_describe_error(code)}')
                     return
-                # The original descriptor stays alive until the access control list is
-                # put back; freeing it here would leave the restore reading freed memory.
-                self._saved.append((path, int(descriptor.value or 0)))
-                descriptor = ctypes.c_void_p()
+                self._paths.append((path, mask))
                 self.granted += 1
             finally:
                 if merged.value:
@@ -604,54 +645,119 @@ class _Grants:
             if descriptor.value:
                 api.kernel32.LocalFree(descriptor)
 
-    def _build_ace(self, sid_bytes: bytes, mask: int) -> ctypes.Array:
-        size = ACCESS_ALLOWED_ACE_FIXED_SIZE + len(sid_bytes)
-        buffer = ctypes.create_string_buffer(size)
-        ace = ctypes.cast(buffer, ctypes.POINTER(_AccessAllowedAce)).contents
-        ace.Header.AceType = ACCESS_ALLOWED_ACE_TYPE
-        ace.Header.AceFlags = 0
-        ace.Header.AceSize = size
-        ace.Mask = mask
-        ctypes.memmove(ctypes.addressof(buffer) + ACCESS_ALLOWED_ACE_FIXED_SIZE, sid_bytes, len(sid_bytes))
-        return buffer
-
-    def revert(self) -> list[str]:
-        """Put every original access-control list back. Returns the paths that failed.
-
-        The restore uses the same API as the grant, on the access-control list that was
-        read before the change, because that is the only pairing that is guaranteed to
-        put the host back exactly as it was. ``SetFileSecurityW`` is not used: it needs
-        a full security descriptor, and the descriptor that was read carries the
-        access-control list alone.
-
-        The two calls answer in two different ways, and the difference matters.
-        ``GetSecurityDescriptorDacl`` answers with a boolean - true when it read
-        the list. ``SetNamedSecurityInfoW`` answers with an error code, and zero
-        means the write succeeded. Reading a zero as a failure would report every
-        restore as broken, and a launcher that claims its own restore failed is a
-        launcher nobody can trust.
-        """
+    def revoke(self, sid_bytes: bytes) -> list[str]:
+        """Take the granted access back. Returns the paths that failed."""
         failures: list[str] = []
-        for path, descriptor in reversed(self._saved):
-            present = ctypes.c_int(0)
-            dacl = ctypes.c_void_p()
-            defaulted = ctypes.c_int(0)
-            extracted = self._api.advapi32.GetSecurityDescriptorDacl(
-                ctypes.c_void_p(descriptor),
-                ctypes.byref(present),
-                ctypes.byref(dacl),
-                ctypes.byref(defaulted),
-            )
-            if not extracted:
-                failures.append(f'{path}: {_describe_error(self._api.last_error())}')
-                self._api.kernel32.LocalFree(ctypes.c_void_p(descriptor))
-                continue
-            code = set_named_security_info(self._api, path, dacl.value or 0)
+        for path, mask in reversed(self._paths):
+            code = self._revoke_on_path(path, sid_bytes, mask)
             if code != 0:
                 failures.append(f'{path}: {_describe_error(code)}')
-            self._api.kernel32.LocalFree(ctypes.c_void_p(descriptor))
-        self._saved = []
+        self._paths = []
         return failures
+
+    def _revoke_on_path(self, path: str, sid_bytes: bytes, mask: int) -> int:
+        api = self._api
+        dacl = ctypes.c_void_p()
+        descriptor = ctypes.c_void_p()
+        code = api.advapi32.GetNamedSecurityInfoW(
+            path,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            ctypes.byref(dacl),
+            None,
+            ctypes.byref(descriptor),
+        )
+        if code != 0:
+            return code
+        merged = ctypes.c_void_p()
+        try:
+            if not dacl.value:
+                return 0
+            sid = ctypes.create_string_buffer(sid_bytes)
+            entry = _ExplicitAccess(mask, REVOKE_ACCESS, 0, _Trustee(None, 0, 0, 1, ctypes.addressof(sid)))
+            code = api.advapi32.SetEntriesInAclW(
+                1,
+                ctypes.byref(entry),
+                dacl,
+                ctypes.byref(merged),
+            )
+            if code != 0:
+                return code
+            if not merged.value:
+                return 0
+            try:
+                count = acl_ace_count(api, merged.value)
+                if count == 0:
+                    # Revoking everything would leave a path that nobody may touch.
+                    # The current list is kept, and the leftover is reported.
+                    return int(ERROR_ACCESS_DENIED)
+                code = set_named_security_info(api, path, merged.value or 0)
+                return code
+            finally:
+                api.kernel32.LocalFree(merged)
+        finally:
+            if descriptor.value:
+                api.kernel32.LocalFree(descriptor)
+
+
+def acl_ace_count(api: _Api, acl: int) -> int:
+    """How many access-control entries an access-control list holds."""
+    info = _AclSizeInformation()
+    returned = ctypes.c_uint32(0)
+    ok = api.kernel32.GetAclInformation(
+        ctypes.c_void_p(acl),
+        ctypes.byref(info),
+        ctypes.sizeof(info),
+        ACL_SIZE_INFORMATION,
+        ctypes.byref(returned),
+    )
+    if not ok:
+        return -1
+    return int(info.AceCount)
+
+
+def apply_grants(api: _Api, grants: _Grants, config: dict[str, Any], sid: int) -> None:
+    """Give the AppContainer identity exactly the access it needs, and nothing more.
+
+    The AppContainer token holds no access of its own, so the interpreter cannot
+    even be loaded without these entries. Without them the sandboxed child dies
+    with STATUS_DLL_NOT_FOUND before it can report anything, which is why the
+    launcher has to grant them and then take them back.
+    """
+    temporary = config.get('temp_dir')
+    if temporary:
+        # The sandbox's scratch directory is created before the grants, so it inherits
+        # the worktree's access-control list like everything else in the worktree.
+        os.makedirs(temporary, exist_ok=True)
+    sid_bytes = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid))
+    started = time.monotonic()
+    entries = 0
+
+    def guard(stage: str) -> None:
+        if entries > MAX_GRANTED_ENTRIES or time.monotonic() - started > MAX_GRANT_SECONDS:
+            raise BootstrapError(
+                'acl',
+                f'the {stage} tree is too large to grant safely; the sandbox is refused',
+            )
+
+    for path in config['grant']['traverse_paths']:
+        grants.grant(path, sid_bytes, FILE_GENERIC_EXECUTE)
+        entries += 1
+        guard('interpreter')
+    for path in config['grant']['read_only_paths']:
+        for target in [path, *iter_tree(Path(path))]:
+            grants.grant(target, sid_bytes, READ_ONLY_MASK)
+            entries += 1
+            guard('interpreter')
+    for path in config['grant']['read_write_paths']:
+        for target in [path, *iter_tree(Path(path))]:
+            grants.grant(target, sid_bytes, WORKTREE_MASK)
+            entries += 1
+            guard('worktree')
+    if grants.failures and not grants.granted:
+        raise BootstrapError('acl', f'no access could be granted: {grants.failures[0]}')
 
 
 # ------------------------------------------------------------------ AppContainer
@@ -1185,7 +1291,9 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
     api: _Api | None = None
     job = 0
     sid = 0
+    sid_bytes = b''
     profile_created = False
+    grants: _Grants | None = None
     started = time.monotonic()
     try:
         api = _Api()
@@ -1195,8 +1303,13 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
             config['app_container']['display_name'],
             config['app_container']['description'],
         )
-        # Use only the access already granted to the AppContainer. A terminated
-        # launcher cannot restore temporary permissions on the host.
+        # The AppContainer token holds no access of its own, so the interpreter has
+        # to be made reachable before the child can even be loaded. The grant is
+        # temporary and is revoked before the launcher exits.
+        sid_bytes = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid))
+        result['stage'] = 'acl'
+        grants = _Grants(api)
+        apply_grants(api, grants, config, sid)
         result['stage'] = 'job'
         job = create_job(api, config['job'])
         result['job'] = read_job_limits(api, job)
@@ -1221,6 +1334,14 @@ def run(config: dict[str, Any]) -> dict[str, Any]:
     finally:
         if api is not None and job:
             api.kernel32.CloseHandle(job)
+        if grants is not None:
+            try:
+                failures = grants.revoke(sid_bytes)
+            except Exception as exc:  # a restore failure is reported, never raised
+                failures = [f'the access-control entries could not be reverted: {type(exc).__name__}: {exc}']
+            result['restore'] = {'ok': not failures, 'paths': grants.granted, 'failures': failures[:5]}
+            if failures and not result['reason']:
+                result['reason'] = f'{len(failures)} access-control entries could not be reverted'
         interpreter = str(config.get('python') or '')
         if interpreter and not os.path.exists(interpreter):
             damaged = 'the interpreter is no longer reachable after the restore'
