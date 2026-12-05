@@ -16,7 +16,7 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | Resource-limit checks are no longer false positives | **PASS** | A child that died while starting no longer counts as stopped by the CPU limit or killed on close |
 | The launcher changes no host access-control list | **PASS** | `test_the_launcher_does_not_change_the_host_access_control_lists`; proven on a disposable runner by `tests/security/test_windows_launcher_timeout.py` |
 | HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
-| HUD unit and component tests | **PASS** | 48 tests: `npm run test` |
+| HUD unit and component tests | **PASS** | 56 tests: `npm run test`. The eight new ones cover an expired approval request being refused, a denial still working, no invented telemetry while disconnected, recovery when the backend returns, and long multilingual content in a 30-task queue |
 | HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
 | HUD UI review sheet | **PASS** | 70 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
 | A layout defect the real backend exposed | **FIXED** | The resources list was `position: fixed` because the corner panel's CSS class collided with `metrics compact`, so it escaped its panel and floated over the panel below. The class is namespaced now and the review measures element escapes |

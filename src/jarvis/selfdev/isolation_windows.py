@@ -715,6 +715,7 @@ class WindowsAppContainerIsolation:
                 'in_job': in_job,
                 'kill_on_close_terminated': kill_on_close,
                 'cpu_limit_terminated': cpu_limit,
+                'diagnostics': probe.get('diagnostics'),
                 'probe_exit_code': probe.get('probe_exit_code'),
                 'probe_exited': probe.get('probe_exited'),
                 'probe_reported': probe.get('probe_reported'),

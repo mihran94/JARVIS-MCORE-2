@@ -366,6 +366,22 @@ class _Api:
         kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         kernel32.LocalFree.restype = ctypes.c_void_p
 
+        # The ACL readers live in advapi32, next to the other access-control calls.
+        advapi32.GetAclInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        advapi32.GetAclInformation.restype = ctypes.c_int
+        advapi32.GetAce.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        advapi32.GetAce.restype = ctypes.c_int
+
         advapi32.GetNamedSecurityInfoW.argtypes = [
             ctypes.c_wchar_p,
             ctypes.c_int,
@@ -396,20 +412,6 @@ class _Api:
         advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
         advapi32.GetLengthSid.restype = ctypes.c_uint32
 
-        kernel32.GetAclInformation.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-            ctypes.c_int,
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        kernel32.GetAclInformation.restype = ctypes.c_int
-        kernel32.GetAce.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-            ctypes.POINTER(ctypes.c_void_p),
-        ]
-        kernel32.GetAce.restype = ctypes.c_int
         kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         kernel32.TerminateProcess.restype = ctypes.c_int
 
@@ -1066,7 +1068,7 @@ def acl_ace_count(api: _Api, acl: int) -> int:
     # How many access-control entries an access-control list holds.
     info = _AclSizeInformation()
     returned = ctypes.c_uint32(0)
-    ok = api.kernel32.GetAclInformation(
+    ok = api.advapi32.GetAclInformation(
         ctypes.c_void_p(acl),
         ctypes.byref(info),
         ctypes.sizeof(info),
@@ -1105,7 +1107,7 @@ def dacl_aces(api: _Api, path: str) -> list[tuple[int, int, bytes]]:
         count = acl_ace_count(api, dacl.value)
         for index in range(max(0, count)):
             ace = ctypes.c_void_p()
-            if not api.kernel32.GetAce(ctypes.c_void_p(dacl.value), index, ctypes.byref(ace)):
+            if not api.advapi32.GetAce(ctypes.c_void_p(dacl.value), index, ctypes.byref(ace)):
                 continue
             if not ace.value:
                 continue
@@ -1185,7 +1187,6 @@ def diagnose(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
         facts['create_in_package_folder'] = _can_create_child(
             api, argv=[probe_exe], cwd=package_folder, env=config['env'], sid=sid
         )
-    facts['interpreter_files'] = len(iter_tree(Path(interpreter).parent)) if interpreter else 0
     return facts
 
 
@@ -1204,7 +1205,10 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     result_path = Path(probe['result_path'])
     evidence: dict[str, Any] = {}
 
-    evidence['diagnostics'] = diagnose(api, config, sid)
+    try:
+        evidence['diagnostics'] = diagnose(api, config, sid)
+    except Exception as exc:  # a diagnostic that breaks the launcher is not one
+        evidence['diagnostics'] = {'error': f'{type(exc).__name__}: {exc}'}
 
     out_read, out_write = create_pipe(api)
     err_read, err_write = create_pipe(api)
