@@ -21,7 +21,7 @@ def model_server(monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             state['calls'].append(self.path)
-            self.reply({'models': [{'name': 'owner:installed'}]})
+            self.reply({'models': state.get('inventory', [{'name': 'owner:installed'}])})
 
         def do_POST(self):
             assert self.path == '/api/generate'
@@ -170,3 +170,21 @@ def test_model_planned_observation_records_verifiable_evidence(tmp_path, model_s
         evidence = result['actions'][0]['evidence']
         assert evidence and evidence[0]['result'] == 'pass'
         assert simulator.typed_text == []
+
+
+@pytest.mark.parametrize('inventory', [
+    [{'name': 'owner:installed', 'remote_model': 'upstream-model'}],
+    [{'name': 'owner:installed', 'remote_host': 'https://upstream.invalid'}],
+    [{'name': 'owner:installed', 'remote_model': None}],
+    [{'name': 'owner:installed', 'model': 'different:cloud'}],
+    [{'name': 'owner:installed'}, {'name': 'owner:installed', 'remote_model': 'upstream'}],
+])
+def test_local_planner_blocks_unverified_model_before_any_prompt(tmp_path, model_server, inventory):
+    model_server['inventory'] = inventory
+    with open_local(tmp_path / 'data') as app:
+        task = app.orchestrator.submit('Create local-note')
+        assert task['task']['provider_id'] == 'ollama-local'
+        assert task['task']['status'] != 'WAITING_APPROVAL'
+        assert not task['actions']
+        assert not (app.workspace / 'local-note.txt').exists()
+    assert model_server['calls'] == ['/api/tags']

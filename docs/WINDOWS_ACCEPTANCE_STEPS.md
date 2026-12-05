@@ -4,27 +4,32 @@
 **Scope:** what only the owner can check, because it needs the owner's own Windows
 session, screen, audio hardware and applications.
 
-Do the steps **in order**. Each one is small, each one can be stopped after it, and
-each one has an exact command and an exact "what to send back". Nothing here is
-installed by the launch command, and every step is reversible.
-
-Before the first step, open a normal (non-elevated) Command Prompt and start JARVIS:
-
-    run_jarvis.cmd serve
-
-Open the one-time URL it prints. Do not run any of this against your old JARVIS data
-or repository.
-
----
+Do the steps in order from a separate checkout of the exact PR revision, in a
+normal (non-elevated) Windows CMD. Do not use the old JARVIS checkout or data.
+The mock HUD preview needs no provider credential, paid API, installer or Node
+build if the matching, verified CI `hud-dist` artifact is already placed in
+`apps/hud/dist` in the preview checkout. Do not mix assets and source revisions.
 
 ## Step 0 - Read-only probes
 
-Two probes read the machine and change nothing. Run them first: their answers decide
-which of the later steps are even possible.
+Choose an existing Python 3.12+ installation or virtual environment with the backend
+dependencies. Use its absolute path for both the probe and preview: `python` and
+the CMD launcher's `py -3` need not select the same interpreter. Run from the
+preview checkout root. Replace the illustrative `JARVIS_PY` path and use a
+previously unused preview name and free loopback port:
 
-    python scripts/windows_dependency_probe.py --out docs/evidence/windows-dependencies.md
-    python scripts/local_ai_probe.py --out docs/evidence/local-ai-probe.md
-    jarvis setup
+    set "JARVIS_PY=C:\path\to\existing\python.exe"
+    set "JARVIS_PREVIEW=%LOCALAPPDATA%\JarvisMCore2-HUD-Preview"
+    set "PYTHONPATH=%CD%\src"
+    git rev-parse HEAD
+    "%JARVIS_PY%" -c "import sys, fastapi, uvicorn; print(sys.executable); print(sys.version)"
+    "%JARVIS_PY%" scripts/windows_dependency_probe.py --out "%JARVIS_PREVIEW%\evidence\windows-dependencies.md"
+    "%JARVIS_PY%" scripts/local_ai_probe.py --out "%JARVIS_PREVIEW%\evidence\local-ai-probe.md"
+    "%JARVIS_PY%" -m jarvis --root "%JARVIS_PREVIEW%\data" --provider mock setup
+
+Record the executable and exact SHA locally. If an import is missing, stop and
+report it; do not install anything as part of this test. Store the reports outside
+the checkout.
 
 The first answers whether the Unicode MFC library the desktop control needs is
 present, whether the interpreter matches it, and whether the VC++ runtimes are
@@ -48,38 +53,36 @@ still missing?".
 
 ## Step 1 - HUD display scaling (do this next)
 
-The review sheets were rendered at 1280x720, 1366x768, 1920x1080, 2560x1440 and
-390 CSS px. Those are **browser viewports**, not Windows display scaling, and the
-sheets say so. This step supplies the missing evidence.
+Start the same mock-only preview in CMD:
 
-For each of 100 %, 125 %, 150 % and 200 %:
+    "%JARVIS_PY%" -m jarvis --root "%JARVIS_PREVIEW%\data" --provider mock serve --host 127.0.0.1 --port 18765
 
-1. Settings -> System -> Display -> Scale. Set the scale.
-2. Sign out and back in if Windows asks for it; some scales only apply after that.
-3. Reload the HUD.
-4. Look at the Mission Workspace and at the compact corner. The "Compact corner"
-   button in the header switches between them, and **Settings -> Providers** shows
-   the masked credential status, the owner switches and the spending caps.
-5. Open the **Delivered phases** panel and pick **Adapters** and **Setup**: every
-   adapter answers one versioned contract, and the setup steps show what is ready
-   and what is not. Both are read-only.
-6. Write down anything wrong: a clipped label, a hidden button, overlapping panels,
-   text that scrolls sideways, a control that does not fit.
+Open the one-time URL in your normal Windows browser. Do not paste that URL into a
+report or let it appear in screenshots. Verify both the Mission Workspace and
+Compact Corner load before taking measurements. If the HUD is not built, stop and
+check the checkout and matching asset path rather than running an installer.
 
-Capture the evidence into a **separate folder per scale**, so the four runs can be
-compared and none of them overwrites another:
+Browser viewport emulation is separate from Windows display scaling. Do not run
+a fixed-viewport Playwright capture or reuse a redeemed one-time URL for this
+acceptance. Record the original scale, monitor, display resolution, browser version
+and browser zoom (keep zoom at 100%). For each offered Windows scale, 100%, 125%,
+150% and 200%:
 
-    python scripts/hud_ui_review.py --out docs/evidence/ui-review/scale-100 --server-url http://127.0.0.1:8765 --bootstrap-url "<the one-time URL>"
-    python scripts/hud_ui_review.py --out docs/evidence/ui-review/scale-125 --server-url http://127.0.0.1:8765 --bootstrap-url "<the one-time URL>"
-    python scripts/hud_ui_review.py --out docs/evidence/ui-review/scale-150 --server-url http://127.0.0.1:8765 --bootstrap-url "<the one-time URL>"
-    python scripts/hud_ui_review.py --out docs/evidence/ui-review/scale-200 --server-url http://127.0.0.1:8765 --bootstrap-url "<the one-time URL>"
+1. Change **Settings > System > Display > Scale** in the actual Windows session.
+   If a sign-out is needed, close other work first or record that scale as NOT RUN.
+2. Reload the existing HUD tab. If a new session is required, restart the same mock
+   preview and use its new one-time URL; never reuse an old one.
+3. Check both modes for clipping, hidden controls, overlapping panels, unintended
+   horizontal scrolling, Emergency Stop reachability and placement in the work area.
+4. Save distinct captures for the Display Settings scale and both modes, for example
+   `scale-125-display.png`, `scale-125-workspace.png`, and `scale-125-compact.png`.
+   Crop unrelated content; keep bootstrap URLs, account details and keys out.
+5. Record PASS, FAIL with the exact control, or NOT RUN for an unavailable scale.
+   Restore the original Windows scale at the end and stop the preview in CMD.
 
-**Pass means:** no unintended horizontal scroll, no clipped label, no hidden action
-button, no overlapping panel, the emergency stop visible, the compact corner inside
-the work area.
-
-**Send back:** the four ui-review.md files and their screenshots, one folder per
-scale.
+**Send back:** the exact source SHA, browser version/zoom and results with one set
+of captures per tested scale. Do not infer native audio or desktop automation from
+this mock preview.
 
 ---
 

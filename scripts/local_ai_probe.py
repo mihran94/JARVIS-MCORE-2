@@ -2,7 +2,7 @@
 
 It answers four questions and changes nothing:
 
-1. Is Ollama reachable, and **which models are already installed**?
+1. Is Ollama reachable, and **which local candidate models are already installed**?
 2. Is its file size within conservative budgets of measured available RAM/VRAM?
 3. Is a **local speech recognition component** detected, separately from the chat model?
 4. Is a **local speech output component** detected, separately from the chat model?
@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from jarvis.core.errors import Refused  # noqa: E402
 from jarvis.core.loopback_http import assert_loopback_host, loopback_json  # noqa: E402
+from jarvis.core.ollama_inventory import model_inventory  # noqa: E402
 
 #: The Ollama server the local model runs on.
 DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434'
@@ -96,16 +97,10 @@ def ollama_status(url: str) -> dict[str, Any]:
         host_label = '[::1]' if host == '::1' else host
         report['url'] = f'http://{host_label}:{port}'
         payload = loopback_json('GET', '/api/tags', host=host, port=port)
-        models = payload.get('models')
-        if not isinstance(models, list):
-            raise ValueError('invalid model inventory')
         rows = []
-        for model in models:
-            if not isinstance(model, dict):
-                raise ValueError('invalid model entry')
-            name = model.get('name') or model.get('model')
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError('invalid model name')
+        for name, model in model_inventory(payload).items():
+            if model is None:
+                continue
             details = model.get('details')
             if details is not None and not isinstance(details, dict):
                 raise ValueError('invalid model details')

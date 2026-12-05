@@ -36,7 +36,11 @@ The single system report uses real local measurements.
 
 ### Optional local intelligence
 
-After checking the existing models with `ollama list`, select the exact installed name:
+Before real inference at zero API spend, verify cloud features are disabled on
+the running Ollama daemon. The [Ollama FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+describes the setting and the startup-log confirmation. An inventory entry or a
+loopback address alone does not establish local execution. Select the exact already
+installed local model name:
 
 ```bat
 run_jarvis.cmd --provider ollama-local --local-model "<exact-installed-model>" serve
@@ -46,9 +50,11 @@ This authorises local planning on `127.0.0.1:11434`; it does not authorise tool 
 The model proposes one registered tool call, with at most two bounded generation requests.
 The HUD shows the actual selected provider. Existing exact approvals, scoped control
 sessions, emergency stop, fresh-target checks and verification still govern execution.
-Missing/ambiguous targets, malformed replies and missing models block the task. This is
+Remote-backed or ambiguous model inventory entries block the task before any prompt
+is sent, as do missing models. Missing/ambiguous targets and malformed replies also
+block the task. This is
 not a general chat or autonomous multi-step loop. Model quality, real owner audio and
-actual desktop automation still need live acceptance. Cloud spending remains zero.
+actual desktop automation still need live acceptance. Do not enable paid providers for this acceptance.
 
 No installer, no EXE, no automatic installation.
 

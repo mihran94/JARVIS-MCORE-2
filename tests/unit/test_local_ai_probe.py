@@ -201,3 +201,17 @@ def test_standalone_probe_runs_without_site_packages(tmp_path):
     report = report_path.read_text(encoding='utf-8')
     assert 'synthetic-secret' not in result.stdout + result.stderr + report
     assert 'No provider was called' in report
+
+
+def test_probe_skips_cloud_candidates_and_ambiguous_names(inventory_server):
+    url, state = inventory_server
+    state['payload']['models'] = [
+        {'name': 'installed:1b', 'model': 'installed:1b', 'remote_model': '', 'size': 100},
+        {'name': 'cloud-alias:latest', 'remote_host': 'https://upstream.invalid'},
+        {'name': 'advertised:120b-cloud'},
+        {'name': 'duplicate:1b'},
+        {'name': 'duplicate:1b', 'remote_model': 'upstream-model'},
+    ]
+    report = probe.ollama_status(url)
+    assert report['reachable']
+    assert [row['name'] for row in report['models']] == ['installed:1b']

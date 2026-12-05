@@ -17,6 +17,7 @@ from ..control.tools import scope_target_for
 from ..core.clock import monotonic, now
 from ..core.errors import JarvisError, Refused
 from ..core.loopback_http import loopback_json
+from ..core.ollama_inventory import model_inventory
 from ..core.paths import safe_new_file
 from ..policy.registry import ToolRegistry
 from .base import PlannedAction, PlanRequest, PlanResult, ProviderCapabilities, ProviderHealth
@@ -83,10 +84,7 @@ class OllamaProvider:
 
     def _installed(self, *, timeout: float) -> bool:
         payload = self._call('GET', '/api/tags', timeout=timeout)
-        models = payload.get('models')
-        if not isinstance(models, list):
-            raise Refused('invalid local model inventory')
-        return any(isinstance(row, dict) and (row.get('name') or row.get('model')) == self.model for row in models)
+        return model_inventory(payload).get(self.model) is not None
 
     def health(self) -> ProviderHealth:
         try:
@@ -95,8 +93,8 @@ class OllamaProvider:
             present = False
         return ProviderHealth(
             self.provider_id, present,
-            'Selected model is installed; inference and language quality are not verified.' if present else
-            'Selected model is unavailable locally; no download or provider fallback was attempted.',
+            'Selected model is an installed local candidate; daemon cloud setting and inference are not verified.' if present else
+            'Selected model is absent or not eligible for local inference; no download or fallback was attempted.',
             now(),
         )
 
@@ -124,7 +122,7 @@ class OllamaProvider:
         deadline = monotonic() + min(60.0, request.limits.max_runtime_seconds)
         try:
             if not self._installed(timeout=min(2.0, max(0.01, deadline - monotonic()))):
-                raise Refused('the explicitly selected local model is not installed')
+                raise Refused('the explicitly selected model is not eligible for local inference')
             # Two bounded model decisions avoid sending every detailed schema on every turn.
             choice = self._decision(
                 'Select ONE registered tool for the owner goal. Return only '
