@@ -52,6 +52,7 @@ import contextlib
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -382,6 +383,12 @@ class _Api:
         ]
         advapi32.GetAce.restype = ctypes.c_int
 
+        advapi32.ConvertSidToStringSidW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
+
         advapi32.GetNamedSecurityInfoW.argtypes = [
             ctypes.c_wchar_p,
             ctypes.c_int,
@@ -415,8 +422,9 @@ class _Api:
         kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         kernel32.TerminateProcess.restype = ctypes.c_int
 
+        # GetAppContainerFolderPath takes the SID as a string, not as a pointer.
         userenv.GetAppContainerFolderPath.argtypes = [
-            ctypes.c_void_p,
+            ctypes.c_wchar_p,
             ctypes.POINTER(ctypes.c_wchar_p),
         ]
         userenv.GetAppContainerFolderPath.restype = ctypes.c_int32
@@ -1166,10 +1174,20 @@ def diagnose(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
             ),
         }
 
+    string_sid = ctypes.c_wchar_p()
+    converted = api.advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(string_sid))
+    sid_text = string_sid.value or '' if converted else ''
     folder = ctypes.c_wchar_p()
-    hresult = api.userenv.GetAppContainerFolderPath(ctypes.c_void_p(sid), ctypes.byref(folder))
+    hresult = (
+        api.userenv.GetAppContainerFolderPath(sid_text, ctypes.byref(folder))
+        if sid_text
+        else -1
+    )
     package_folder = folder.value or ''
+    if string_sid.value:
+        api.kernel32.LocalFree(ctypes.cast(string_sid, ctypes.c_void_p))
     facts['package_folder'] = {
+        'sid': sid_text,
         'hresult': int(hresult),
         'path': package_folder,
         'exists': bool(package_folder) and os.path.isdir(package_folder),
@@ -1190,6 +1208,88 @@ def diagnose(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
     return facts
 
 
+def sandbox_root(api: _Api, sid: int) -> str:
+    """The AppContainer's own folder, or an empty string when it cannot be resolved."""
+    string_sid = ctypes.c_wchar_p()
+    if not api.advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(string_sid)):
+        return ''
+    try:
+        sid_text = string_sid.value or ''
+        if not sid_text:
+            return ''
+        folder = ctypes.c_wchar_p()
+        hresult = api.userenv.GetAppContainerFolderPath(sid_text, ctypes.byref(folder))
+        return folder.value or '' if hresult >= 0 else ''
+    finally:
+        if string_sid.value:
+            api.kernel32.LocalFree(ctypes.cast(string_sid, ctypes.c_void_p))
+
+
+def _sandbox_env(config: dict[str, Any], work: str) -> dict[str, str]:
+    """The child environment, with every path moved inside the sandbox."""
+    env = dict(config['env'])
+    temporary = os.path.join(work, '.jarvis-tmp')
+    os.makedirs(temporary, exist_ok=True)
+    for name in ('LOCALAPPDATA', 'TEMP', 'TMP'):
+        if name in env:
+            env[name] = temporary
+    return env
+
+
+def prepare_sandbox(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
+    """Build the sandbox inside the container's own folder.
+
+    An AppContainer identity holds no access of its own. The diagnostic measures
+    that the interpreter and the owner's worktree grant read and execute to
+    somebody, but never to ALL APPLICATION PACKAGES and never to the container
+    identity, which is why the child dies with STATUS_DLL_NOT_FOUND.
+
+    Granting that access means rewriting the access-control lists of the host, and
+    a launcher that can be killed at any moment must not leave the host changed.
+    So the sandbox is built where the container already owns the ground: its own
+    package folder. The interpreter and the worktree are copied in, the child runs
+    there, and the results are copied back.
+    """
+    root = sandbox_root(api, sid)
+    if not root or not os.path.isdir(root):
+        return {'ok': False, 'reason': 'the AppContainer folder could not be resolved'}
+    interpreter = Path(str(config.get('python') or ''))
+    if not interpreter.is_file():
+        return {'ok': False, 'reason': f'the interpreter is not a file: {interpreter}'}
+    base = os.path.join(root, 'jarvis-sandbox')
+    if os.path.isdir(base):
+        shutil.rmtree(base, ignore_errors=True)
+    runtime = os.path.join(base, 'runtime')
+    worktree_name = Path(str(config.get('cwd') or '')).name or 'work'
+    work = os.path.join(base, 'sandbox', worktree_name)
+    try:
+        os.makedirs(os.path.dirname(work), exist_ok=True)
+        shutil.copytree(str(interpreter.parent), runtime)
+        shutil.copytree(str(config['cwd']), work)
+    except OSError as exc:
+        return {'ok': False, 'reason': f'the sandbox could not be prepared: {type(exc).__name__}: {exc}'}
+    # These are objects this launcher created inside the container's own folder, so
+    # extending their access-control lists changes nothing the host owns.
+    sid_bytes = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid))
+    grants = _Grants(api)
+    for target in [base, *iter_tree(Path(base))]:
+        grants.grant(target, sid_bytes, WORKTREE_MASK)
+    return {
+        'ok': True,
+        'base': base,
+        'runtime': runtime,
+        'work': work,
+        'python': os.path.join(runtime, interpreter.name),
+        'granted': grants.granted,
+        'failures': grants.failures[:5],
+    }
+
+
+def collect_results(sandbox: dict[str, Any], destination: str) -> None:
+    """Copy what the sandboxed command produced back into the owner's worktree."""
+    shutil.copytree(sandbox['work'], destination, dirs_exist_ok=True)
+
+
 def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: float) -> tuple[dict[str, Any], int]:
     """Run the probe children and collect the evidence.
 
@@ -1201,9 +1301,17 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     that died is not proving anything; it is guessing.
     """
     probe = config['probe']
-    worktree = config['cwd']
-    result_path = Path(probe['result_path'])
     evidence: dict[str, Any] = {}
+    sandbox = prepare_sandbox(api, config, sid)
+    if not sandbox.get('ok'):
+        raise BootstrapError('sandbox', str(sandbox.get('reason') or 'the sandbox could not be prepared'))
+    worktree = sandbox['work']
+    inner = dict(probe['config'])
+    inner['worktree'] = worktree
+    inner['result_path'] = os.path.join(worktree, '.jarvis-isolation-probe.json')
+    result_path = Path(inner['result_path'])
+    env = _sandbox_env(config, worktree)
+    evidence['sandbox'] = {key: value for key, value in sandbox.items() if key != 'base'}
 
     try:
         evidence['diagnostics'] = diagnose(api, config, sid)
@@ -1223,13 +1331,13 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     ]
     for reader in readers:
         reader.start()
-    argv = [config['python'], '-c', probe['source'], json.dumps(probe['config'])]
+    argv = [sandbox['python'], '-c', probe['source'], json.dumps(inner)]
     try:
         process, thread = create_child(
             api,
             argv=argv,
             cwd=worktree,
-            env=config['env'],
+            env=env,
             sid=sid,
             stdout_handle=out_write,
             stderr_handle=err_write,
@@ -1273,9 +1381,9 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     # child was still running.
     burner, burner_thread = create_child(
         api,
-        argv=[config['python'], '-c', 'while True:\n    pass\n'],
+        argv=[sandbox['python'], '-c', 'while True:\n    pass\n'],
         cwd=worktree,
-        env=config['env'],
+        env=env,
         sid=sid,
     )
     try:
@@ -1296,9 +1404,9 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     # Closing the job handle must kill everything that is still inside it.
     sleeper, sleeper_thread = create_child(
         api,
-        argv=[config['python'], '-c', 'import time\ntime.sleep(600)\n'],
+        argv=[sandbox['python'], '-c', 'import time\ntime.sleep(600)\n'],
         cwd=worktree,
-        env=config['env'],
+        env=env,
         sid=sid,
     )
     try:
@@ -1317,32 +1425,48 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     finally:
         api.kernel32.CloseHandle(sleeper_thread)
         api.kernel32.CloseHandle(sleeper)
+    shutil.rmtree(sandbox['base'], ignore_errors=True)
     return evidence, job
 
 
 def run_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: float) -> dict[str, Any]:
     """Run the requested command inside the sandbox and report its exit code."""
-    process, thread = create_child(
-        api,
-        argv=list(config['argv']),
-        cwd=config['cwd'],
-        env=config['env'],
-        sid=sid,
-    )
+    sandbox = prepare_sandbox(api, config, sid)
+    if not sandbox.get('ok'):
+        raise BootstrapError('sandbox', str(sandbox.get('reason') or 'the sandbox could not be prepared'))
+    worktree = sandbox['work']
+    argv = list(config['argv'])
+    if argv:
+        argv[0] = sandbox['python']
+    env = _sandbox_env(config, worktree)
     try:
-        assign_to_job(api, job, process)
-        api.kernel32.ResumeThread(thread)
-        exited, exit_code = wait_for_exit(api, process, deadline)
-        if not exited:
-            api.kernel32.TerminateJobObject(job, 124)
-            wait_for_exit(api, process, 15.0)
-            sys.stderr.write(f'[timeout after {deadline:.0f}s; the job object was terminated]\n')
-            return {'exit_code': 124, 'timed_out': True}
-        return {'exit_code': exit_code, 'timed_out': False}
+        process, thread = create_child(
+            api,
+            argv=argv,
+            cwd=worktree,
+            env=env,
+            sid=sid,
+        )
+        try:
+            assign_to_job(api, job, process)
+            api.kernel32.ResumeThread(thread)
+            exited, exit_code = wait_for_exit(api, process, deadline)
+            if not exited:
+                api.kernel32.TerminateJobObject(job, 124)
+                wait_for_exit(api, process, 15.0)
+                sys.stderr.write(('[timeout after %.0fs; the job object was terminated]' + chr(10)) % deadline)
+                return {'exit_code': 124, 'timed_out': True}
+            return {'exit_code': exit_code, 'timed_out': False}
+        finally:
+            api.kernel32.CloseHandle(thread)
+            api.kernel32.CloseHandle(process)
     finally:
-        api.kernel32.CloseHandle(thread)
-        api.kernel32.CloseHandle(process)
-
+        # The results belong to the owner, so they are copied back before the
+        # sandbox is removed.
+        try:
+            collect_results(sandbox, str(config['cwd']))
+        finally:
+            shutil.rmtree(sandbox['base'], ignore_errors=True)
 
 def run(config: dict[str, Any]) -> dict[str, Any]:
     """Build the sandbox, run the command and return the result document."""

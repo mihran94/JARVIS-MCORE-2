@@ -1,6 +1,6 @@
 # Next live tests, in roadmap order
 
-**Date:** 2026-12-04. **Branch:** `dev/master-development`.
+**Date:** 2026-12-05. **Branch:** `dev/windows-job-limit-abi` (PR #2).
 
 Every item below is **implemented and fixture-tested** but has never touched a live service,
 a live device or the owner's desktop. Nothing here runs until the owner performs the stated
@@ -15,7 +15,8 @@ The order matters: each step depends on the one before it.
 
 | What | Owner action | Why it is first |
 |---|---|---|
-| Windows CI green | **None needed any more.** The branch now provisions the declared timezone database on a CI runner, so the Windows jobs pass on their own | The only failure was the scheduler's timezone resolution on Windows, and it is fixed at the source. `ci/ci-workflow-minimal.patch` and `ci/ci-workflow.patch` are now an optional declarative cleanup, not a blocker |
+| Windows CI green | **One test still fails on both Windows legs.** `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox` asserts a *verified* Windows isolation, and the sandboxed child cannot load the interpreter, so the backend reports itself unverified and nothing runs. Everything else is green: HUD, Ubuntu 3.12 and 3.13, the secret scan, and 1996 passed on each Windows leg | The launcher will not rewrite the host's access-control lists, so the container has no access to the interpreter. That is a decision for the owner, not a defect to patch around |
+| The Windows sandbox decision | **Choose one:** a self-contained runtime copy the container can already traverse, an owner-approved install-time access grant, or a launcher with a watchdog that revokes the grant if it is killed | Until one is chosen, generated code stays blocked on Windows and the Windows sandbox stays unverified. This is the one item that blocks the core |
 | Windows PC update | Follow `docs/PC_UPDATE_PREPARATION.md` and authorise it | Every live test below runs on the owner's machine |
 
 ---
