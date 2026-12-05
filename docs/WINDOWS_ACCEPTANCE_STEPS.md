@@ -29,9 +29,13 @@ which of the later steps are even possible.
 The first answers whether the Unicode MFC library the desktop control needs is
 present, whether the interpreter matches it, and whether the VC++ runtimes are
 installed. The second answers whether Ollama is running, **which models are already
-installed**, whether each of them fits the actual RAM and VRAM, and - separately -
-whether local speech recognition and local speech output exist. It never downloads a
-model: if one is missing it says so and asks.
+installed**, screens their file sizes against measured available RAM/VRAM, and -
+separately - detects local speech recognition and speech output components. A
+file-size candidate is not verified runtime fit: context/KV cache and other overhead
+need extra memory. An installed speech package is not proof of working audio; the
+probe labels inference, recognition and playback readiness **NOT VERIFIED**. It never downloads a
+model: if one is missing it says so and asks. The Ollama URL must be a loopback
+HTTP origin; redirects, inherited proxies and oversized responses are refused.
 
 The third is the **guided setup**: it measures this installation right now and prints
 each step with its state, the reason and the exact command that moves it forward. It

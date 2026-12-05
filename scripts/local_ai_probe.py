@@ -3,13 +3,14 @@
 It answers four questions and changes nothing:
 
 1. Is Ollama reachable, and **which models are already installed**?
-2. Does each installed model fit the actual RAM and VRAM of this machine?
-3. Is **local speech recognition** available, separately from the chat model?
-4. Is **local speech output** available, separately from the chat model?
+2. Is its file size within conservative budgets of measured available RAM/VRAM?
+3. Is a **local speech recognition component** detected, separately from the chat model?
+4. Is a **local speech output component** detected, separately from the chat model?
 
 The three capabilities are reported separately on purpose: Ollama inference, speech
 recognition and speech output are three different things, and one of them being
-present says nothing about the others.
+present says nothing about the others. Model inference and audio readiness are NOT
+VERIFIED: no model is loaded, no microphone is opened and no audio is played.
 
 **Nothing is downloaded and nothing is installed.** When a model is missing the probe
 says so and asks; it never fetches one. Run it with:
@@ -20,20 +21,24 @@ says so and asks; it never fetches one. Run it with:
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
 import sys
 import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+
+from jarvis.core.errors import Refused  # noqa: E402
+from jarvis.offline.ollama import LoopbackHttpTransport  # noqa: E402
 
 #: The Ollama server the local model runs on.
 DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434'
 
-#: How much of the machine's memory a chat model may use, as a share of what is free.
+#: File-size screening budget, as a share of measured free memory. Not runtime fit.
 MEMORY_HEADROOM = 0.8
 
 #: What a local speech recognition stack can be.
@@ -75,24 +80,48 @@ def _module_version(module: str) -> str | None:
 
 def ollama_status(url: str) -> dict[str, Any]:
     """Whether the Ollama server answers, and which models it already has."""
-    report: dict[str, Any] = {'reachable': False, 'url': url, 'models': [], 'error': ''}
+    report: dict[str, Any] = {'reachable': False, 'url': '(refused URL)', 'models': [], 'error': ''}
     try:
-        with urllib.request.urlopen(url + '/api/tags', timeout=5) as response:
-            payload = json.loads(response.read().decode('utf-8'))
-    except (TimeoutError, urllib.error.URLError, OSError, ValueError) as exc:
-        report['error'] = f'{type(exc).__name__}: {exc}'
+        parts = urlsplit(url)
+        if (
+            parts.scheme != 'http' or parts.username is not None or parts.password is not None
+            or parts.path not in ('', '/') or parts.query or parts.fragment
+            or '?' in url or '#' in url
+        ):
+            raise Refused('use a loopback HTTP origin without credentials, path, query or fragment')
+        port = parts.port if parts.port is not None else 80
+        if not 1 <= port <= 65535:
+            raise Refused('invalid port')
+        transport = LoopbackHttpTransport(host=parts.hostname or '', port=port)
+        host = '[::1]' if transport.host == '::1' else transport.host
+        report['url'] = f'http://{host}:{port}'
+        payload = transport.call('GET', '/api/tags')
+        models = payload.get('models')
+        if not isinstance(models, list):
+            raise ValueError('invalid model inventory')
+        rows = []
+        for model in models:
+            if not isinstance(model, dict):
+                raise ValueError('invalid model entry')
+            name = model.get('name') or model.get('model')
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError('invalid model name')
+            details = model.get('details')
+            if details is not None and not isinstance(details, dict):
+                raise ValueError('invalid model details')
+            size = model.get('size')
+            rows.append({
+                'name': name,
+                'size_bytes': size if type(size) is int and size > 0 else None,
+                'parameter_count': (details or {}).get('parameter_size'),
+                'family': (details or {}).get('family'),
+            })
+    except (TimeoutError, urllib.error.URLError, OSError, ValueError, Refused) as exc:
+        # Do not echo a rejected URL, HTTP response or exception containing credentials.
+        report['error'] = f'{type(exc).__name__}: local inventory could not be verified'
         return report
     report['reachable'] = True
-    for model in payload.get('models', []) or []:
-        details = model.get('details') or {}
-        report['models'].append(
-            {
-                'name': model.get('name') or model.get('model') or 'unknown',
-                'size_bytes': int(model.get('size') or 0),
-                'parameter_count': details.get('parameter_size'),
-                'family': details.get('family'),
-            }
-        )
+    report['models'] = rows
     return report
 
 
@@ -110,7 +139,9 @@ def machine_memory() -> dict[str, Any]:
             page_size = os.sysconf('SC_PAGE_SIZE')
             pages = os.sysconf('SC_PHYS_PAGES')
             total = page_size * pages
-            available = total
+            # Physical capacity is not a measurement of currently available RAM.
+            available_pages = os.sysconf('SC_AVPHYS_PAGES')
+            available = page_size * available_pages
         except (AttributeError, ValueError, OSError):
             pass
     return {'total_bytes': total, 'available_bytes': available}
@@ -151,9 +182,10 @@ def speech_recognition() -> dict[str, Any]:
     for name in commands:
         found.append(f'the {name} command')
     return {
-        'available': bool(found),
+        'detected': bool(found),
+        'ready': None,
         'detail': found,
-        'note': 'a model must also be present on disk; this probe does not download one',
+        'note': 'Readiness NOT VERIFIED: model files, microphone capture and recognition were not exercised.',
     }
 
 
@@ -166,31 +198,39 @@ def speech_output() -> dict[str, Any]:
     commands = [name for name in SPEECH_OUTPUT_COMMANDS if shutil.which(name)]
     for name in commands:
         found.append(f'the {name} command')
-    return {'available': bool(found), 'detail': found, 'note': 'no voice model is downloaded here'}
+    return {
+        'detected': bool(found), 'ready': None, 'detail': found,
+        'note': 'Readiness NOT VERIFIED: voice files, language support and speaker playback were not exercised.',
+    }
 
 
 def evaluate_models(
     models: list[dict[str, Any]], memory: dict[str, Any], vram: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """Whether each installed model fits this machine."""
+    """File-size estimates only: runtime memory and inference are not measured."""
     budget = int(memory.get('available_bytes', 0) * MEMORY_HEADROOM)
+    gpu_budget = int(vram.get('available_bytes', 0) * MEMORY_HEADROOM)
     rows: list[dict[str, Any]] = []
     for model in models:
-        size = int(model.get('size_bytes') or 0)
-        fits_memory = bool(budget) and size <= budget
-        fits_vram = bool(vram.get('total_bytes')) and size <= int(vram['total_bytes'])
-        if fits_vram:
-            verdict = 'fits in the graphics memory'
-        elif fits_memory:
-            verdict = 'fits in the system memory'
+        size = model.get('size_bytes')
+        known_size = type(size) is int and size > 0
+        candidate = None
+        if not known_size or not (budget or gpu_budget):
+            verdict = 'unknown: model size or available memory was not measured'
+        elif (budget and size <= budget) or (gpu_budget and size <= gpu_budget):
+            candidate = True
+            verdict = 'candidate by file size only; runtime fit NOT VERIFIED'
         else:
-            verdict = 'too large for this machine as it is'
+            candidate = False
+            verdict = 'exceeds the measured file-size budgets; runtime fit NOT VERIFIED'
         rows.append(
             {
                 **model,
-                'fits': bool(fits_memory or fits_vram),
+                'fits': None,
+                'candidate': candidate,
                 'verdict': verdict,
                 'budget_bytes': budget,
+                'gpu_budget_bytes': gpu_budget,
             }
         )
     return rows
@@ -200,6 +240,10 @@ def write_report(report: dict[str, Any], out_path: Path) -> Path:
     ollama = report['ollama']
     memory = report['memory']
     vram = report['vram']
+
+    def measured_gib(value: int | None) -> str:
+        return f'{value / (1024**3):.1f} GiB' if value and value > 0 else 'unavailable'
+
     lines = [
         '# Local AI probe',
         '',
@@ -216,12 +260,13 @@ def write_report(report: dict[str, Any], out_path: Path) -> Path:
         lines += [
             f'The server answers at {ollama["url"]}.',
             '',
-            '| Model | Size | Parameters | Verdict |',
+            '| Model | File size | Parameters | Estimate |',
             '| --- | --- | --- | --- |',
         ]
         for model in report['models']:
+            size_label = f'{model["size_bytes"] / (1024**3):.1f} GiB' if model['size_bytes'] else 'unknown'
             lines.append(
-                f'| {model["name"]} | {model["size_bytes"] / (1024**3):.1f} GiB '
+                f'| {model["name"]} | {size_label} '
                 f'| {model.get("parameter_count") or "unknown"} | {model["verdict"]} |'
             )
         if not report['models']:
@@ -236,27 +281,29 @@ def write_report(report: dict[str, Any], out_path: Path) -> Path:
         '',
         '## 2. The machine',
         '',
-        f'- System memory: {memory["total_bytes"] / (1024**3):.1f} GiB total, '
-        f'{memory["available_bytes"] / (1024**3):.1f} GiB available',
-        f'- Graphics memory: {vram["total_bytes"] / (1024**3):.1f} GiB '
-        f'(source: {vram["source"]})',
-        f'- A chat model may use about {MEMORY_HEADROOM:.0%} of the free memory.',
+        f'- System memory: {measured_gib(memory["total_bytes"])} total, '
+        f'{measured_gib(memory["available_bytes"])} available',
+        f'- Graphics memory: {measured_gib(vram["total_bytes"])} total, '
+        f'{measured_gib(vram["available_bytes"])} available (source: {vram["source"]})',
+        f'- File-size screening budget: {MEMORY_HEADROOM:.0%} of measured available memory.',
+        '- These are file-size screening estimates, not measured inference readiness. Runtime,',
+        '  context/KV cache and other overhead require additional memory. No model was loaded.',
         '',
         '## 3. Local speech recognition',
         '',
     ]
     recognition = report['speech_recognition']
     lines += (
-        [f'**Available.** {"; ".join(recognition["detail"])}']
-        if recognition['available']
-        else ['**Not available.** No local speech recognition stack was found.']
+        [f'**Component detected.** {"; ".join(recognition["detail"])}']
+        if recognition['detected']
+        else ['**No component detected.** No local speech recognition stack was found.']
     )
     lines += ['', recognition['note'], '', '## 4. Local speech output', '']
     output = report['speech_output']
     lines += (
-        [f'**Available.** {"; ".join(output["detail"])}']
-        if output['available']
-        else ['**Not available.** No local speech output stack was found.']
+        [f'**Component detected.** {"; ".join(output["detail"])}']
+        if output['detected']
+        else ['**No component detected.** No local speech output stack was found.']
     )
     lines += [
         '',
@@ -302,8 +349,9 @@ def main(argv: list[str]) -> int:
     print(
         f'ollama {"reachable" if ollama["reachable"] else "unreachable"}, '
         f'{len(models)} installed model(s), '
-        f'speech recognition {"available" if report["speech_recognition"]["available"] else "not available"}, '
-        f'speech output {"available" if report["speech_output"]["available"] else "not available"} '
+        f'speech recognition component {"detected" if report["speech_recognition"]["detected"] else "not detected"}, '
+        f'speech output component {"detected" if report["speech_output"]["detected"] else "not detected"}; '
+        'inference and audio readiness NOT VERIFIED '
         f'-> {path}'
     )
     return 0
