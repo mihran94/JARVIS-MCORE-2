@@ -348,6 +348,9 @@ class WindowsAppContainerIsolation:
                 continue
             child[name] = value
         temporary = worktree / '.jarvis-tmp'
+        # AppContainer process creation requires LOCALAPPDATA in the explicit
+        # environment. Keep application data inside the approved worktree.
+        child['LOCALAPPDATA'] = str(temporary)
         child['TEMP'] = str(temporary)
         child['TMP'] = str(temporary)
         child['JARVIS_SANDBOX'] = '1'
