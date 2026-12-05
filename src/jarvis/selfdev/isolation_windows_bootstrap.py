@@ -385,6 +385,21 @@ class _Api:
         advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
         advapi32.GetLengthSid.restype = ctypes.c_uint32
 
+        kernel32.GetAce.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        kernel32.GetAce.restype = ctypes.c_int
+        kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.TerminateProcess.restype = ctypes.c_int
+
+        userenv.GetAppContainerFolderPath.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        userenv.GetAppContainerFolderPath.restype = ctypes.c_int32
+
         userenv.CreateAppContainerProfile.argtypes = [
             ctypes.c_wchar_p,
             ctypes.c_wchar_p,
@@ -1028,6 +1043,117 @@ def child_deadline(config: dict[str, Any], started: float) -> float:
     return max(1.0, total - (time.monotonic() - started) - margin)
 
 
+#: The binary form of ALL APPLICATION PACKAGES (S-1-15-2-4096).
+ALL_APPLICATION_PACKAGES_SID = bytes(
+    (0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x02, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00)
+)
+
+
+def dacl_aces(api: _Api, path: str) -> list[tuple[int, int, bytes]]:
+    """Every access-control entry of a path, as (type, mask, sid)."""
+    dacl = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    code = api.advapi32.GetNamedSecurityInfoW(
+        path,
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        ctypes.byref(dacl),
+        None,
+        ctypes.byref(descriptor),
+    )
+    if code != 0 or not dacl.value:
+        return []
+    try:
+        found: list[tuple[int, int, bytes]] = []
+        count = acl_ace_count(api, dacl.value)
+        for index in range(max(0, count)):
+            ace = ctypes.c_void_p()
+            if not api.kernel32.GetAce(ctypes.c_void_p(dacl.value), index, ctypes.byref(ace)):
+                continue
+            if not ace.value:
+                continue
+            header = ctypes.string_at(ace.value, 4)
+            ace_type = header[0]
+            ace_size = int.from_bytes(header[2:4], 'little')
+            mask = int.from_bytes(ctypes.string_at(ace.value + 4, 4), 'little')
+            sid_bytes = ctypes.string_at(ace.value + 8, max(0, ace_size - 8))
+            found.append((ace_type, mask, sid_bytes))
+        return found
+    finally:
+        if descriptor.value:
+            api.kernel32.LocalFree(descriptor)
+
+
+def _can_create_child(api: _Api, *, argv: list[str], cwd: str, env: dict[str, str], sid: int) -> dict[str, Any]:
+    """Whether a suspended child can be created there. Nothing is ever resumed."""
+    try:
+        process, thread = create_child(api, argv=argv, cwd=cwd, env=env, sid=sid)
+    except BootstrapError as exc:
+        return {'ok': False, 'stage': exc.stage, 'reason': exc.reason}
+    try:
+        return {'ok': True, 'reason': ''}
+    finally:
+        api.kernel32.TerminateProcess(ctypes.c_void_p(process), 1)
+        api.kernel32.CloseHandle(ctypes.c_void_p(thread))
+        api.kernel32.CloseHandle(ctypes.c_void_p(process))
+
+
+def diagnose(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
+    """Facts about why the sandboxed child cannot load the interpreter.
+
+    Every one of these is a measurement. The sandbox is refused anyway; this only
+    replaces a guess with an answer.
+    """
+    interpreter = str(config.get('python') or '')
+    container_sid = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid)) if sid else b''
+    facts: dict[str, Any] = {}
+
+    for label, target in (
+        ('interpreter_file', interpreter),
+        ('interpreter_dir', str(Path(interpreter).parent) if interpreter else ''),
+        ('worktree', str(config.get('cwd') or '')),
+    ):
+        if not target:
+            continue
+        aces = dacl_aces(api, target)
+        facts[label] = {
+            'path': target,
+            'aces': len(aces),
+            'all_application_packages': any(sid_bytes == ALL_APPLICATION_PACKAGES_SID for _, _, sid_bytes in aces),
+            'container_sid': any(sid_bytes == container_sid for _, _, sid_bytes in aces),
+            'read_execute_granted_to_anyone': any(
+                ace_type == ACCESS_ALLOWED_ACE_TYPE and mask & FILE_GENERIC_READ and mask & FILE_GENERIC_EXECUTE
+                for ace_type, mask, _ in aces
+            ),
+        }
+
+    folder = ctypes.c_wchar_p()
+    hresult = api.userenv.GetAppContainerFolderPath(ctypes.c_void_p(sid), ctypes.byref(folder))
+    package_folder = folder.value or ''
+    facts['package_folder'] = {
+        'hresult': int(hresult),
+        'path': package_folder,
+        'exists': bool(package_folder) and os.path.isdir(package_folder),
+    }
+
+    # A System32 executable is something every AppContainer may execute, so a
+    # suspended child created with it answers "can the container reach this
+    # directory at all". It is never resumed.
+    system_root = os.environ.get('SYSTEMROOT') or 'C:\Windows'
+    probe_exe = os.path.join(system_root, 'System32', 'cmd.exe')
+    facts['create_in_worktree'] = _can_create_child(
+        api, argv=[probe_exe], cwd=str(config.get('cwd') or ''), env=config['env'], sid=sid
+    )
+    if package_folder:
+        facts['create_in_package_folder'] = _can_create_child(
+            api, argv=[probe_exe], cwd=package_folder, env=config['env'], sid=sid
+        )
+    facts['interpreter_files'] = len(iter_tree(Path(interpreter).parent)) if interpreter else 0
+    return facts
+
+
 def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: float) -> tuple[dict[str, Any], int]:
     """Run the probe children and collect the evidence.
 
@@ -1042,6 +1168,8 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     worktree = config['cwd']
     result_path = Path(probe['result_path'])
     evidence: dict[str, Any] = {}
+
+    evidence['diagnostics'] = diagnose(api, config, sid)
 
     out_read, out_write = create_pipe(api)
     err_read, err_write = create_pipe(api)
