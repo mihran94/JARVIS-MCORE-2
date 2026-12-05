@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,13 @@ def test_the_file_is_owner_private(tmp_path: Path) -> None:
     path = tmp_path / 'credentials.json'
     FileCredentialStore(path).set('groq', 'secret-value')
     mode = stat.S_IMODE(os.stat(path).st_mode)
+    if sys.platform == 'win32':
+        # Windows does not honour POSIX mode bits: the protection there is the access
+        # control list the file inherits from the owner's private data directory, and
+        # the store never widens it. What must hold on every platform is that the owner
+        # can still rewrite the file, so clearing a credential works.
+        assert mode & stat.S_IWUSR, f'the owner cannot rewrite the credential file: {oct(mode)}'
+        return
     assert mode == 0o600, f'the credential file is {oct(mode)}, not owner-only'
 
 

@@ -7,6 +7,11 @@ The file is written with owner-only permissions and replaced atomically, so a cr
 cannot leave a half-written secret behind, and a symlink is refused so the secret can
 never land somewhere the owner did not choose. Nothing here ever prints, logs or
 echoes a value: has() answers with a boolean, and the file is read only by get().
+
+On Windows the POSIX mode is not a protection: Windows answers with the read-only
+attribute and leaves access to the access-control list. There the file is protected by
+the list it inherits from the owner's private data directory, and this store never
+widens that list.
 """
 
 from __future__ import annotations
