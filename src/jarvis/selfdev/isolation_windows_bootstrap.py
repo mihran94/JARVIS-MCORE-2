@@ -80,6 +80,9 @@ JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 
+#: The GetAclInformation information class that reports how many entries a list holds.
+ACL_SIZE_INFORMATION = 2
+
 SE_FILE_OBJECT = 1
 DACL_SECURITY_INFORMATION = 0x00000004
 
@@ -143,6 +146,14 @@ class BootstrapError(Exception):
 
 
 # ------------------------------------------------------------------ ctypes types
+
+
+class _AclSizeInformation(ctypes.Structure):
+    _fields_ = [
+        ('AceCount', ctypes.c_uint32),
+        ('AclBytesInUse', ctypes.c_uint32),
+        ('AclBytesFree', ctypes.c_uint32),
+    ]
 
 
 class _AceHeader(ctypes.Structure):
@@ -385,6 +396,14 @@ class _Api:
         advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
         advapi32.GetLengthSid.restype = ctypes.c_uint32
 
+        kernel32.GetAclInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        kernel32.GetAclInformation.restype = ctypes.c_int
         kernel32.GetAce.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint32,
@@ -1041,6 +1060,22 @@ def child_deadline(config: dict[str, Any], started: float) -> float:
     total = float(config.get('timeout', 60.0))
     margin = float(config.get('deadline_margin', 5.0))
     return max(1.0, total - (time.monotonic() - started) - margin)
+
+
+def acl_ace_count(api: _Api, acl: int) -> int:
+    # How many access-control entries an access-control list holds.
+    info = _AclSizeInformation()
+    returned = ctypes.c_uint32(0)
+    ok = api.kernel32.GetAclInformation(
+        ctypes.c_void_p(acl),
+        ctypes.byref(info),
+        ctypes.sizeof(info),
+        ACL_SIZE_INFORMATION,
+        ctypes.byref(returned),
+    )
+    if not ok:
+        return -1
+    return int(info.AceCount)
 
 
 #: The binary form of ALL APPLICATION PACKAGES (S-1-15-2-4096).
