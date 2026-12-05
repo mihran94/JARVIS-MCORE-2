@@ -1,5 +1,45 @@
 # Test evidence | Phase 1
 
+## Session 2026-12-05: the Windows sandbox diagnosis and the HUD design system
+
+**Repository:** `mihran94/JARVIS-MCORE-2`, branch `dev/windows-job-limit-abi`, PR #2.
+**Host:** Linux build box (Debian 12, Python 3.11 - the project pins 3.12, so the CI matrix
+is the authority for the backend suite) and the hosted GitHub Windows runners.
+
+### What was measured
+
+| Check | Result | Evidence |
+|---|---|---|
+| Windows sandbox probe diagnosis | **MEASURED** | The probe child exits with `3221225781` = `0xC0000135` `STATUS_DLL_NOT_FOUND`: the AppContainer identity cannot load the Python installation, so it dies before it can report anything. Run `47483859471`, job `145560832413` |
+| Probe exit status, stdout and stderr in the report | **PASS** | `tests/security/test_isolation_windows.py`: the report carries the child exit code, its output and its standard error |
+| Job membership measured while the child is alive | **PASS** | The membership used to be asked after the child exited, where the answer is always no, so process isolation could never be demonstrated |
+| Resource-limit checks are no longer false positives | **PASS** | A child that died while starting no longer counts as stopped by the CPU limit or killed on close |
+| The launcher changes no host access-control list | **PASS** | `test_the_launcher_does_not_change_the_host_access_control_lists`; proven on a disposable runner by `tests/security/test_windows_launcher_timeout.py` |
+| HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
+| HUD unit and component tests | **PASS** | 48 tests: `npm run test` |
+| HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
+| HUD UI review sheet | **PASS** | 60 checks over 5 viewports in 2 modes, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
+| A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
+
+### Commands
+
+```
+cd apps/hud && npm run typecheck            -> no errors
+cd apps/hud && npm run test                 -> 48 passed
+cd apps/hud && npm run build                -> built
+python scripts/hud_ui_review.py --out docs/evidence/ui-review --chromium /usr/local/bin/chromium
+                                               -> 60 passed, 0 failed, 60 checks
+```
+
+### The UI review was rendered against a fixture
+
+The build machine has no package index, so FastAPI cannot be installed and the real
+server cannot run here. The review script therefore served the built HUD against a
+fixture API, and the review sheet says so in its own header. A fixture is not a live
+backend: the real backend states are proved by the backend test suite, and the owner can
+re-run the same script against a running JARVIS with `--server-url`.
+
 **Date:** 2026-12-04
 **Host:** Windows 10 Pro 22H2 (build 19045), x64
 **Python:** 3.12.4

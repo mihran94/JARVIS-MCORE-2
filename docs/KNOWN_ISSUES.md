@@ -43,6 +43,20 @@ interpreter or worktree results in refusal. Hosted interruption checks cover the
 of the interpreter, its ancestors and the worktree. Positive isolation remains a separate
 acceptance condition.
 
+**The cause is now measured rather than inferred.** On the hosted runner the probe's
+child exits with `3221225781` (`0xC0000135`, `STATUS_DLL_NOT_FOUND`): the AppContainer
+identity holds no access of its own, so it cannot load the Python installation, and it
+dies before it can report anything. The launcher's exit status, standard output and
+standard error are part of the report now, so this is a fact and not a guess.
+
+**To make the Windows sandbox work, the container needs a runtime it can already reach.**
+That means a self-contained interpreter copy inside a directory the container may
+traverse, or an owner-approved install-time grant, or a launcher that a watchdog can
+clean up after it is killed. All three are owner decisions with real consequences for the
+owner's own machine, and none of them is a detail the launcher may decide on its own.
+Until one of them is chosen, the Windows backend stays unverified and generated code
+stays blocked there.
+
 ### 2. Live providers are unauthenticated and therefore unreachable
 
 MiniMax, OpenAI, Gemini, Codex, Groq and Ollama adapters exist and report capability status, but
