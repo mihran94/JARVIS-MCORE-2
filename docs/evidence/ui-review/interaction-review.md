@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `dac317a839bfc980ea18a45f0c1fa6f88c1ef7a7`
-**Backend:** http://127.0.0.1:50071/
+**Build SHA:** `eadee2d64453f56714df8538f4d0a31143bf9f02`
+**Backend:** http://127.0.0.1:42153/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 19 passed, 0 failed, 19 total.
@@ -30,7 +30,7 @@ The tree was clean.
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 50071 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 42153 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
