@@ -15,8 +15,8 @@ The order matters: each step depends on the one before it.
 
 | What | Owner action | Why it is first |
 |---|---|---|
-| Windows CI green | **One test still fails on both Windows legs.** `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox` asserts a *verified* Windows isolation, and the sandboxed child cannot load the interpreter, so the backend reports itself unverified and nothing runs. Everything else is green: HUD, Ubuntu 3.12 and 3.13, the secret scan, and 1996 passed on each Windows leg | The launcher will not rewrite the host's access-control lists, so the container has no access to the interpreter. That is a decision for the owner, not a defect to patch around |
-| The Windows sandbox decision | **Choose one:** a self-contained runtime copy the container can already traverse, an owner-approved install-time access grant, or a launcher with a watchdog that revokes the grant if it is killed | Until one is chosen, generated code stays blocked on Windows and the Windows sandbox stays unverified. This is the one item that blocks the core |
+| Windows CI green | **None needed.** Both Windows legs are green: 1997 passed, 24 skipped, 0 failed on Python 3.12 and on 3.13, with the sandbox probe verifying on both. HUD, Ubuntu and the secret scan are green too. Run `47505677462` | Nothing is outstanding on CI |
+| The Windows sandbox | **Resolved.** The sandbox is built inside the container's own package folder, so no access-control list the host owns is ever rewritten. The probe demonstrates every property and an allowlisted run exits zero with a verified result file | Nothing is outstanding |
 | Windows PC update | Follow `docs/PC_UPDATE_PREPARATION.md` and authorise it | Every live test below runs on the owner's machine |
 
 ---

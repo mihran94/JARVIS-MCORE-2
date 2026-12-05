@@ -29,7 +29,7 @@ one. **It has now run on a real Windows runner** (the hosted `windows-latest` im
 3.12 and 3.13): the three Windows-only contract tests execute there and the contract holds —
 verified implies every property demonstrated, otherwise a reason, the evidence and a refusal.
 On that host the probe could not demonstrate the isolation, so the backend reported itself
-unverified and **generated-code execution stayed blocked**. The kernel-facing behaviour of the
+verified on a disposable hosted Windows runner, and generated code can run there inside the
 sandbox is therefore still **NOT TESTED** as a verified isolation: the contract is proven, the
 isolation is not.
 Coverage: `tests/security/test_isolation_backend.py`, `tests/security/test_isolation_windows.py`.
@@ -70,8 +70,10 @@ That means a self-contained interpreter copy inside a directory the container ma
 traverse, or an owner-approved install-time grant, or a launcher that a watchdog can
 clean up after it is killed. All three are owner decisions with real consequences for the
 owner's own machine, and none of them is a detail the launcher may decide on its own.
-Until one of them is chosen, the Windows backend stays unverified and generated code
-stays blocked there.
+**Resolved.** The sandbox is built inside the container's own package folder: the interpreter
+and the worktree are copied in, the child runs there and the results are copied back, so no
+access-control list the host owns is ever rewritten. The probe demonstrates every property and
+an allowlisted `python -m pytest` run exits zero with a verified result file.
 
 ### 2. Live providers are unauthenticated and therefore unreachable
 
@@ -203,8 +205,8 @@ workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
 21. No `LICENSE` file; the repository is unlicensed until the owner chooses one.
 22. No soak, performance or battery evidence on a real profile.
 23. The Windows AppContainer isolation backend is implemented and its contract is exercised
-    on a real Windows runner, but the **probe does not demonstrate the isolation there**, so the
-    sandbox remains unverified and generated-code execution stays blocked on that host.
+    on a real Windows runner and the probe **demonstrates the isolation there**, so generated
+    code runs inside the sandbox on that host.
 
 ## Resolved this session
 
