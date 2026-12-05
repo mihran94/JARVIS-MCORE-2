@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
-from jarvis.offline import ollama
+from jarvis.core import loopback_http
 
 _spec = importlib.util.spec_from_file_location(
     'local_ai_probe', Path(__file__).resolve().parents[2] / 'scripts' / 'local_ai_probe.py',
@@ -73,7 +75,7 @@ def test_probe_refuses_redirect_without_a_second_request(inventory_server):
 
 def test_probe_bounds_inventory_response(inventory_server, monkeypatch):
     url, _ = inventory_server
-    monkeypatch.setattr(ollama, 'MAX_RESPONSE_BYTES', 8)
+    monkeypatch.setattr(loopback_http, 'MAX_RESPONSE_BYTES', 8)
     report = probe.ollama_status(url)
     assert not report['reachable']
     assert report['models'] == []
@@ -89,7 +91,7 @@ def test_invalid_origin_opens_no_connection_and_does_not_echo_secrets(url, monke
     def forbidden(*args, **kwargs):
         pytest.fail('invalid origin reached the HTTP transport')
 
-    monkeypatch.setattr(ollama.LoopbackHttpTransport, 'call', forbidden)
+    monkeypatch.setattr(probe, 'loopback_json', forbidden)
     report = probe.ollama_status(url)
     assert not report['reachable']
     assert 'secret' not in json.dumps(report)
@@ -131,7 +133,7 @@ def test_memory_screening_never_claims_verified_fit(size, memory, vram, candidat
 
 
 def test_ram_capacity_is_not_substituted_for_available_memory(monkeypatch):
-    monkeypatch.setitem(__import__('sys').modules, 'psutil', None)
+    monkeypatch.setitem(sys.modules, 'psutil', None)
 
     def sysconf(name):
         values = {'SC_PAGE_SIZE': 4096, 'SC_PHYS_PAGES': 1000}
@@ -159,11 +161,11 @@ def test_installed_speech_component_is_not_ready_audio(function, monkeypatch):
 def test_ipv6_origin_and_default_http_port_are_preserved(monkeypatch):
     seen = []
 
-    def call(self, method, path, payload=None):
-        seen.append((self.host, self.port, method, path))
+    def call(method, path, payload=None, *, host, port):
+        seen.append((host, port, method, path))
         return {'models': []}
 
-    monkeypatch.setattr(ollama.LoopbackHttpTransport, 'call', call)
+    monkeypatch.setattr(probe, 'loopback_json', call)
     assert probe.ollama_status('http://[::1]:11435/')['url'] == 'http://[::1]:11435'
     assert probe.ollama_status('http://localhost')['url'] == 'http://localhost:80'
     assert seen == [('::1', 11435, 'GET', '/api/tags'), ('localhost', 80, 'GET', '/api/tags')]
@@ -184,3 +186,18 @@ def test_report_handles_unknown_size_and_does_not_claim_speech_readiness(tmp_pat
     assert 'NOT VERIFIED' in text
     assert '**Available.**' not in text
     assert 'no model was loaded' in text.lower()
+
+
+
+def test_standalone_probe_runs_without_site_packages(tmp_path):
+    report_path = tmp_path / 'probe.md'
+    result = subprocess.run(
+        [sys.executable, '-S', str(Path(probe.__file__)), '--ollama-url',
+         'http://owner:synthetic-secret@127.0.0.1:11434', '--out', str(report_path)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert 'NOT VERIFIED' in result.stdout
+    report = report_path.read_text(encoding='utf-8')
+    assert 'synthetic-secret' not in result.stdout + result.stderr + report
+    assert 'No provider was called' in report

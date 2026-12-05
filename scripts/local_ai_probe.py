@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from jarvis.core.errors import Refused  # noqa: E402
-from jarvis.offline.ollama import LoopbackHttpTransport  # noqa: E402
+from jarvis.core.loopback_http import assert_loopback_host, loopback_json  # noqa: E402
 
 #: The Ollama server the local model runs on.
 DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434'
@@ -92,10 +92,10 @@ def ollama_status(url: str) -> dict[str, Any]:
         port = parts.port if parts.port is not None else 80
         if not 1 <= port <= 65535:
             raise Refused('invalid port')
-        transport = LoopbackHttpTransport(host=parts.hostname or '', port=port)
-        host = '[::1]' if transport.host == '::1' else transport.host
-        report['url'] = f'http://{host}:{port}'
-        payload = transport.call('GET', '/api/tags')
+        host = assert_loopback_host(parts.hostname or '')
+        host_label = '[::1]' if host == '::1' else host
+        report['url'] = f'http://{host_label}:{port}'
+        payload = loopback_json('GET', '/api/tags', host=host, port=port)
         models = payload.get('models')
         if not isinstance(models, list):
             raise ValueError('invalid model inventory')
