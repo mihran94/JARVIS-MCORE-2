@@ -61,8 +61,8 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 | Owner Windows acceptance steps | **PREPARED** | `docs/WINDOWS_ACCEPTANCE_STEPS.md` states exactly what to do for display scaling, microphone and desktop control, and what to send back. The checks themselves are **NOT RUN**: they need the owner's own screen, audio hardware and applications |
 | Design token contrast | **VERIFIED** | 15 colour pairs measured against their WCAG 2.2 AA target by two independent implementations (`apps/hud/src/design/tokens.ts`, `tests/security/test_hud_design_tokens.py`) |
 | OWASP agentic regression coverage | **VERIFIED** | `tests/security/test_asi_regressions.py` plus the new refusal suites |
-| OS isolation for generated code | **PARTIAL** | The Linux backend proves filesystem, network, process, credential and resource isolation at run time. The Windows AppContainer backend runs on a **real Windows runner** (`windows-latest`, Python 3.12 and 3.13) and the contract holds: verified implies every property demonstrated, otherwise a reason, the evidence and a refusal. The reason is now **measured**: the probe's child exits with `0xC0000135` (`STATUS_DLL_NOT_FOUND`) because the AppContainer identity holds no access to the interpreter, and the launcher deliberately grants it none because granting it would rewrite the host's access-control lists. The probe's exit status, stdout and stderr are part of the report. The Windows sandbox is therefore still **NOT TESTED** as a verified isolation |
-| Windows CI | **PARTIAL** | The hosted Windows jobs run the full backend suite on `windows-latest` (Python 3.12 and 3.13). They are green apart from the one sandbox test that asserts a *verified* Windows isolation, which cannot pass while the child cannot load the interpreter. The Ubuntu, HUD and secret-scan jobs are green. |
+| OS isolation for generated code | **VERIFIED** | The Linux backend proves filesystem, network, process, credential and resource isolation at run time. The Windows AppContainer backend now **demonstrates every property on a real disposable Windows runner** (`windows-latest`, Python 3.12 and 3.13): the probe reports filesystem, network, process, credential and resource isolation, an allowlisted `python -m pytest` run exits zero inside the sandbox, and the result file it wrote is read back by the owner. The sandbox is built inside the container's own package folder, so no access-control list the host owns is ever rewritten; the contract still holds, because verified implies every property demonstrated and anything else is a reason, the evidence and a refusal. Run `47503785999` |
+| Windows CI | **VERIFIED** | Both hosted Windows legs are green: **1997 passed, 24 skipped, 0 failed** on Python 3.12 and on Python 3.13. The Ubuntu legs, the HUD job and the secret scan are green too. Run `47503785999` |
 
 ## Not tested anywhere
 
@@ -74,9 +74,8 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 * Windows display scaling at 100 %, 125 %, 150 % and 200 %. The browser emulation in the
   review sheet is labelled as emulation and is not the same thing.
 * The HUD rendered in a Windows browser, on the owner's own screen.
-* A Windows host where the AppContainer probe **does** demonstrate the isolation. The probe ran
-  on the hosted Windows runner and reported that it could not, with the reason and the evidence;
-  the sandbox is implemented, contract-tested and still unverified there.
+* A Windows host that is **not** a disposable GitHub-hosted runner. The probe demonstrates
+  every property there and refuses everywhere else, which is the designed behaviour.
 
 ## Owner-only actions, in roadmap order
 

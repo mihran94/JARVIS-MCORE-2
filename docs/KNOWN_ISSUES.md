@@ -6,7 +6,7 @@ Open defects and limitations, most severe first. Nothing here is a simulated suc
 
 ## Security
 
-### 1. Generated-code execution is refused by default; the Windows backend is unverified
+### 1. Generated-code execution is refused by default; the Windows backend is now verified
 
 The executor still fails closed: with no isolation backend configured it does not launch a
 subprocess and returns `isolation_ok=False`. That default has not changed.
@@ -207,6 +207,14 @@ workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
     sandbox remains unverified and generated-code execution stays blocked on that host.
 
 ## Resolved this session
+
+* **The Windows sandbox now demonstrates every isolation property.** The sandbox is built
+  inside the container's own package folder: the interpreter and the worktree are copied in,
+  the child runs there and the results are copied back, so no access-control list the host owns
+  is ever rewritten. The probe reports filesystem, network, process, credential and resource
+  isolation, an allowlisted `python -m pytest` run exits zero inside it, and the result file it
+  wrote is read back by the owner. Two pytest plugins that need the NUL device are disabled,
+  because an AppContainer cannot open it. Runs `47501983124` and `47503785999`.
 
 * **The resources list escaped its panel.** The compact corner assistant was given the CSS
   class `compact`, and the HUD's own resources list already used `metrics compact`, so the
