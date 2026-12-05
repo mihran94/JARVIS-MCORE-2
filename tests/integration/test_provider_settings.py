@@ -8,12 +8,66 @@ because a call to check the connection can itself cost money.
 
 from __future__ import annotations
 
+import os
+import shutil
 import stat
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from jarvis.voice.settings import CAN_INCUR_CHARGES, PRIMARY_PROVIDER_ID
 
 SECRET = 'a-credential-value-that-must-never-be-seen-again'
+
+
+#: The principals that would make a credential readable by more than its owner.
+BROAD_PRINCIPALS = (
+    'EVERYONE',
+    'BUILTIN\\USERS',
+    'NT AUTHORITY\\AUTHENTICATED USERS',
+    'USERS',
+)
+
+
+def _acl_principals(path: Path) -> set[str] | None:
+    """The principals in the Windows access-control list of a path.
+
+    Returns None when icacls is not available or cannot read the list, so the
+    caller can skip that part with an explicit reason instead of pretending it
+    was checked.
+    """
+    tool = shutil.which('icacls')
+    if tool is None:
+        return None
+    completed = subprocess.run(  # noqa: S603 - a fixed argument vector, no shell
+        [tool, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if completed.returncode != 0:
+        return None
+    name = path.name.lower()
+    principals: set[str] = set()
+    for line in completed.stdout.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        lowered = stripped.lower()
+        if 'successfully processed' in lowered or 'failed processing' in lowered:
+            continue
+        # The first line starts with the path itself, and a principal may contain
+        # spaces, so the path is removed by its own name and the entry is then cut
+        # at the permission marker.
+        index = lowered.find(name)
+        if index != -1:
+            stripped = stripped[index + len(name) :]
+        principal = stripped.rsplit(':(', 1)[0].strip().upper()
+        if principal:
+            principals.add(principal)
+    return principals
 
 
 def test_the_provider_view_is_masked_and_names_the_primary(api_client):
@@ -47,8 +101,29 @@ def test_a_credential_is_stored_and_never_answered_back(api_client, app):
     # The file the owner was told about is owner-private.
     path = Path(app.root) / 'credentials.json'
     assert path.is_file()
-    mode = stat.S_IMODE(path.stat().st_mode)
-    assert mode == 0o600, f'the credential file is {oct(mode)}, not owner-only'
+    assert not path.is_symlink(), 'the credential file must not be a symlink'
+    assert path.parent == Path(app.root), 'the credential belongs in the owner data root'
+
+    if os.name == 'nt':
+        # Windows does not honour POSIX mode bits: os.chmod only toggles the
+        # read-only attribute, so the mode reads 0o666 whatever the store asks
+        # for. What protects the file here is the access-control list it inherits
+        # from the owner's private data directory, and the store never widens
+        # that list. That is the property this asserts.
+        assert path.stat().st_mode & stat.S_IWRITE, 'the owner must still be able to write it'
+        principals = _acl_principals(path)
+        if principals is None:
+            pytest.skip('icacls is not available, so the access list could not be read')
+        inherited = _acl_principals(path.parent) or set()
+        widened = sorted(
+            entry for entry in principals if entry in BROAD_PRINCIPALS and entry not in inherited
+        )
+        assert not widened, (
+            f'the credential file grants access to {widened}, which its directory does not'
+        )
+    else:
+        mode = stat.S_IMODE(path.stat().st_mode)
+        assert mode == 0o600, f'the credential file is {oct(mode)}, not owner-only'
 
 
 def test_the_credential_never_reaches_the_audit_log(api_client):

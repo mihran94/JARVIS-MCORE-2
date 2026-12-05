@@ -679,6 +679,22 @@ when the tampered file was no longer a readable database, so a tampered backup c
 reported without the checksum finding. The checksum and the size are now checked first
 and are never skipped, so a tampered backup is always reported as tampered.
 
+## A third defect, found by CI on Windows
+
+The first Windows run of this work failed one test:
+tests/integration/test_provider_settings.py::test_a_credential_is_stored_and_never_answered_back
+asserted that the credential file has mode 0o600. On Windows that is not a property the
+platform provides: os.chmod only toggles the read-only attribute, so the mode reads 0o666
+whatever the store asks for. The assertion claimed a protection Windows does not offer.
+
+The test now asserts what each platform actually guarantees. On POSIX it still requires
+owner-only mode bits. On Windows it requires that the file is not a symlink, that it sits
+in the owner's data root, that the owner can still write it, and - reading the
+access-control list with a fixed icacls argument vector - that the file grants nothing to
+a broad principal (Everyone, Users, Authenticated Users) that its directory does not
+already grant. When icacls is unavailable the test skips that part with an explicit reason
+rather than pretending it was checked.
+
 ## Not tested in this session
 
 * No live provider of any kind; every remote adapter reports `not_authorised` and the
