@@ -292,3 +292,8 @@ The existing approval/broker/verification path owns every effect. Loopback fixtu
 and simulated desktop tests prove the integration; actual model, audio and desktop
 acceptance remain NOT RUN. See `docs/LEGACY_CAPABILITY_PORT.md` for source provenance,
 commands, exact scope and outstanding capabilities. Work remains on PR #2.
+
+The Windows input guard also remeasures process/app/title identity before observing
+controls and before sending input, adapting the legacy actual-process focus check.
+Scoped observation records verification evidence. These additions are mock-native
+and simulator-tested; actual Windows UI input remains unverified.

@@ -106,3 +106,12 @@ A mock, fixture or simulator pass is never a live integration. A skip is never a
 ## Mission and workflow HUD integration, 2026-12-05
 
 The Missions and workflows panel uses the existing authenticated API. A review carries the displayed workflow revision. Stale approval, edits, rejection and deletion are refused. The approval service also refuses a revision changed between its read and write. The browser test covers mission creation, blocked premature completion, workflow approval, edit-to-candidate transition, version history and confirmed deletion. The control action row uses the measured command-bar height to avoid overlap after wrapping or font changes. See `docs/evidence/mission-workflows/review.md` for exact validation and outstanding Windows checks.
+
+
+## Model-planned control identity, 2026-12-05
+
+The Windows adapter no longer trusts the target's claimed PID/app/title: it queries
+the live window process before observing controls and immediately before input.
+Changed or unavailable identity refuses. Scoped read-only observations now carry
+recorded observation evidence through the task verifier. Mock-native identity and
+simulated model-to-control tests cover these guards; no owner Windows input was run.

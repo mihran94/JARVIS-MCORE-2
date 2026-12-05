@@ -154,3 +154,19 @@ def test_cli_selects_the_local_planner_explicitly(tmp_path, model_server, capsys
     assert task['task']['provider_id'] == 'ollama-local'
     assert task['task']['status'] == 'WAITING_APPROVAL'
     assert model_server['calls'] == ['/api/tags', '/api/generate', '/api/generate']
+
+
+def test_model_planned_observation_records_verifiable_evidence(tmp_path, model_server):
+    with open_local(tmp_path / 'data') as app:
+        simulator = app.control.adapter('simulator')
+        simulator.add_window()
+        target = simulator.list_targets()[0].model_dump(mode='json')
+        app.control.sessions.start(allowed_apps=('notepad',), allowed_categories=('window',), ttl_seconds=60)
+        model_server['tool'] = 'control.observe'
+        model_server['arguments'] = {'target': target, 'adapter_id': 'simulator'}
+        task = app.orchestrator.submit('Observe this exact target: ' + json.dumps(target))
+        result = app.orchestrator.run(task['task']['task_id'])
+        assert result['task']['status'] == 'SUCCEEDED'
+        evidence = result['actions'][0]['evidence']
+        assert evidence and evidence[0]['result'] == 'pass'
+        assert simulator.typed_text == []

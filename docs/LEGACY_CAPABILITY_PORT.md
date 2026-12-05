@@ -18,7 +18,7 @@ third-party vendor assets, installers or old database were imported.
 | `core/mission.py`, `parse_decision` and `system_instructions` | Fixed tool catalogue, one structured proposal, no success without evidence | `src/jarvis/providers/ollama.py`; two bounded local generation requests select one tool and produce its strict typed arguments. One tool proposal per task, through the existing broker. |
 | `core/engines.py`, `EngineRouter.plan_step` | Local planning with recorded engine identity | Explicit `ollama-local` selection; selected model and zero-cost usage in the task audit. No automatic cloud fallback. |
 | `core/local_model.py`, `installed_models` and `choose_model` | Discover an existing local model | Inventory check for the exact owner-selected installed name. No first-model fallback, process startup or download. |
-| `automation/input.py`, `validate_focus` | Refuse input after focus changes | Existing M-CORE scoped control sessions, fresh-target checks and adapter guards are retained. The model-to-broker integration tests exercise allowed input, denial, focus loss and stop against the desktop simulator. |
+| `automation/input.py`, `validate_focus` | Refuse input after focus changes | The Windows adapter now measures live PID, process name, app identity and reviewed title before observation and immediately before input. Existing scoped sessions, fresh-target and focus checks remain. The model-to-broker integration tests exercise allowed input, denial, focus loss and stop against the desktop simulator. |
 | `automation/inspection.py` | Bounded read-only window inspection | M-CORE already has adapter-backed target observation. No duplicate legacy inspector was introduced. |
 | `core/natural_commands.py` | Tamil/Tanglish slots for reminders and personal tasks | Reviewed for a later targeted adaptation; not included in this slice. |
 
@@ -59,11 +59,15 @@ selects a local text task planner and does not configure microphone capture.
 - Real loopback HTTP tests use a controlled model fixture and the real application,
   SQLite, approvals, broker and file verifier. An approved Tamil-content file is
   created and verified after restart; wrong-hash approval and replay are refused.
+- Scoped observation now records observation evidence so a model-planned read can pass
+  the same task verifier without inventing an input effect.
+- Mock-native identity tests refuse recycled HWND/PID, app or title changes, missing
+  process identity and missing target fields before controls are read or input is sent.
 - Simulated desktop tests verify model-planned typing, denial, changed focus and stop.
   They prove the integration and guards, not real Windows input.
 - Tool result provenance now comes from its durable task instead of the former
   hard-coded `mock` label. Explicit owner-typed actions retain no inference provider.
-- Local targeted planner, CLI, orchestration and control-safety checks: **124 passed**.
+- Local targeted planner, CLI, orchestration and control-safety checks: **133 passed**.
 - A full local run encountered the same seven Linux namespace/Developer Studio failures
   seen on this executor before this change: read-only bind remounts are denied. Sandbox
   execution refuses; those failures are not presented as passes.

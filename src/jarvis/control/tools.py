@@ -192,7 +192,13 @@ class ObserveTool(_ControlTool):
                 'focused_control': observation.focused_control,
                 'note': observation.note,
             },
-            evidence=[],
+            evidence=[EvidenceRecord(
+                evidence_id=new_id('evd'), action_id=ctx.action_id,
+                kind='control_observation', source='control/observe',
+                observed_at=observation.observed_at, ref=observation.observation_id,
+                checksum=None, verifier=f'{self.spec.tool_id}/{self.spec.version}',
+                result='pass', detail='A scoped adapter observation was recorded; no input was sent.',
+            )],
             cost=0.0,
         )
 

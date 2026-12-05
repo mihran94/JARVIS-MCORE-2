@@ -76,6 +76,18 @@ def _imports_ok(*module_names: str) -> bool:
     return True
 
 
+def _window_identity(hwnd: int) -> tuple[int, str, str]:
+    """Measure identity from the OS, never from planner-supplied target fields."""
+    import psutil
+    import win32gui
+    import win32process
+
+    if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+        raise UnsupportedTarget('the window is unavailable')
+    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+    return int(pid), psutil.Process(pid).name(), win32gui.GetWindowText(hwnd)
+
+
 class WindowsAdapter:
     """UI Automation and input for the owner's own desktop."""
 
@@ -186,8 +198,30 @@ class WindowsAdapter:
         win32gui.EnumWindows(callback, None)
         return targets
 
+    def _assert_window_identity(self, target: ControlTarget) -> None:
+        # Adapted from legacy automation/input.py's actual-process focus check.
+        # Recheck at observation AND immediately before input: HWNDs can be reused.
+        if target.kind != 'window' or not target.hwnd or not target.pid:
+            raise UnsupportedTarget('a measured window handle and process id are required')
+        try:
+            pid, process_name, title = _window_identity(target.hwnd)
+        except Exception as exc:
+            raise UnsupportedTarget('the live window identity could not be verified') from exc
+        if pid != target.pid or not process_name:
+            raise UnsupportedTarget('the window process changed or is unavailable')
+        app_id = canonical_app_id(process_name)
+        if app_id != target.app_id:
+            raise UnsupportedTarget('the actual process is outside the named application')
+        if target.process_name and target.process_name.casefold() != process_name.casefold():
+            raise UnsupportedTarget('the process name changed')
+        if target.window_title is not None and target.window_title != title:
+            raise UnsupportedTarget('the reviewed window title changed')
+        if classify(app_id, title, process_name, title)[0] == 'blocked':
+            raise UnsupportedTarget('the current window is a restricted surface')
+
     # --------------------------------------------------------------- observation
     def observe(self, target: ControlTarget) -> Observation:
+        self._assert_window_identity(target)
         import win32gui
 
         if target.hwnd and not win32gui.IsWindow(target.hwnd):
@@ -222,6 +256,11 @@ class WindowsAdapter:
 
     # -------------------------------------------------------------------- input
     def perform(self, action: ControlAction, observation: Observation) -> ActionOutcome:
+        try:
+            self._assert_window_identity(action.target)
+        except UnsupportedTarget:
+            return ActionOutcome(ok=False, error_code='target_identity_mismatch',
+                                 detail='the live process/window identity no longer matches the approved target')
         from pywinauto import mouse
 
         target = action.target
