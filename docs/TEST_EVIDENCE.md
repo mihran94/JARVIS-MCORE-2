@@ -22,6 +22,17 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
 | A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
 
+### The CI runs for this work
+
+| Run | Result |
+|---|---|
+| [PR run 47484931442](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47484931442) | HUD, Ubuntu 3.12, Ubuntu 3.13 and the secret scan **green**. Windows 3.12 and 3.13: **1 failed, 1996 passed, 24 skipped** each - the single failure is `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox`, which asserts a *verified* Windows isolation and cannot pass while the container cannot reach the interpreter |
+| [PR run 47484817721](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47484817721) | The same tree before the lint fix; the backend jobs failed on `ruff`, not on a test |
+| [Push run 47483859471](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47483859471) | The measurement run: it carries the probe child exit code `3221225781` and the evidence that produced the diagnosis |
+
+Windows counts before this work, at `dd2426e`: 1984 passed, 1 failed, 24 skipped. The
+twelve extra passes are the new probe-diagnostic and design-token tests.
+
 ### Commands
 
 ```
