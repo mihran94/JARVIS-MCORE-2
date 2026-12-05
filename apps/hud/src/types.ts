@@ -408,6 +408,11 @@ export interface ApiError {
 }
 
 export interface Mission {
+  notes?: string | null;
+  execution?: {
+    provider_id: string; model_id: string | null; spent_seconds: number; max_seconds: number;
+    interrupted: boolean; running: boolean;
+  } | null;
   mission_id: string;
   goal: string;
   status: string;
@@ -415,7 +420,7 @@ export interface Mission {
   ready_to_complete: boolean;
   progress: { total: number; settled: number; verified: number; percent: number };
   checkpoints: Array<{
-    checkpoint_id: string; title: string; status: string;
+    checkpoint_id: string; title: string; status: string; task_id?: string | null;
     detail: string | null; evidence_count: number;
   }>;
 }

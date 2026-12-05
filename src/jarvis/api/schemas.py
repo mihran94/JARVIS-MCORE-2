@@ -91,6 +91,13 @@ class MissionRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class MissionAdvanceRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    expected_plan_version: int = Field(ge=1)
+    checkpoint_id: str = Field(min_length=1, max_length=64)
+
+
 class MissionCheckpointRequest(BaseModel):
     """One checkpoint of a mission."""
 

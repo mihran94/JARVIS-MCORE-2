@@ -297,3 +297,16 @@ The Windows input guard also remeasures process/app/title identity before observ
 controls and before sending input, adapting the legacy actual-process focus check.
 Scoped observation records verification evidence. These additions are mock-native
 and simulator-tested; actual Windows UI input remains unverified.
+
+
+## Supervised mission advancement, 2026-12-05
+
+The existing mission tracker now has a bounded executor over the existing task engine.
+It reserves one task per checkpoint before planning, pauses for exact approval,
+freezes the plan/provider/model, passes bounded verified observations as untrusted
+data, and stops on failure, cancellation, uncertainty or exhausted budgets. Durable
+operation claims and atomic action claims prevent concurrent/repeated dispatch.
+Recovery performs no execution; verified work survives an abrupt process exit without
+replay. HUD and CMD expose advance, recovery, resume/cancel and proof-gated completion.
+See `docs/MISSION_EXECUTION.md` for limits and acceptance evidence. General dynamic
+ReAct planning and actual Ollama/audio/desktop acceptance are still outstanding.

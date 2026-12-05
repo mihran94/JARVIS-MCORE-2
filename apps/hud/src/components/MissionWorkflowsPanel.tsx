@@ -101,17 +101,34 @@ export function MissionWorkflowsPanel({ ownerId, connected }: { ownerId: string 
             {data.missions.map((mission) => (
               <li key={mission.mission_id}>
                 <div className="row-head"><strong>{mission.goal}</strong><span>{mission.status}</span></div>
+                {mission.notes && <p className="muted">{mission.notes}</p>}
+                {mission.execution && <p>Execution · {mission.execution.provider_id} · {mission.execution.spent_seconds.toFixed(1)} / {mission.execution.max_seconds} active seconds{mission.execution.running ? ' · Running' : ''}</p>}
                 <p>{mission.progress.verified} verified / {mission.progress.total} checkpoints · Plan {mission.plan_version}</p>
                 <progress value={mission.progress.settled} max={Math.max(1, mission.progress.total)} aria-label={`Progress for ${mission.goal}`} />
                 <ol>{mission.checkpoints.map((checkpoint) => <li key={checkpoint.checkpoint_id}>
                   {checkpoint.title} — {checkpoint.status} · {checkpoint.evidence_count} evidence
+                  {checkpoint.task_id && <p className="muted">Linked task: {checkpoint.task_id}</p>}
                   {checkpoint.detail && <p className="muted">{checkpoint.detail}</p>}
                 </li>)}</ol>
-                {mission.status === 'active' && <button type="button"
-                  disabled={!canWrite || !mission.ready_to_complete}
+                {mission.status === 'active' && (!mission.execution || mission.ready_to_complete) && <button type="button"
+                  disabled={!canWrite || !mission.ready_to_complete || !!mission.execution?.interrupted || !!mission.execution?.running}
                   onClick={() => void change(() => api.completeMission(mission.mission_id))}>
                   Complete mission
                 </button>}
+                {mission.status === 'active' && mission.checkpoints.some((c) => !['verified', 'skipped'].includes(c.status)) && <button type="button"
+                  disabled={!canWrite || mission.checkpoints.length > 8 || !!mission.execution?.running || !!mission.execution?.interrupted}
+                  onClick={() => {
+                    const checkpoint = mission.checkpoints.find((c) => !['verified', 'skipped'].includes(c.status));
+                    if (checkpoint) void change(() => api.advanceMission(mission, checkpoint.checkpoint_id));
+                  }}>
+                  {mission.execution ? 'Advance mission' : 'Start mission execution'}
+                </button>}
+                {mission.execution?.interrupted && <button type="button" disabled={!canWrite}
+                  onClick={() => void change(() => api.recoverMission(mission.mission_id))}>Recover without execution</button>}
+                {mission.status === 'blocked' && <button type="button" disabled={!canWrite || !!mission.execution?.interrupted}
+                  onClick={() => void change(() => api.resumeMission(mission.mission_id))}>Resume mission</button>}
+                {['active', 'blocked'].includes(mission.status) && <button type="button" disabled={!canWrite}
+                  onClick={() => void change(() => api.cancelMission(mission.mission_id))}>Cancel mission</button>}
               </li>
             ))}
           </ul>

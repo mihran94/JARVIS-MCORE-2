@@ -72,7 +72,9 @@ class Orchestrator:
         self.memory = memory
 
     # -------------------------------------------------------------------- submit
-    def submit(self, goal: str, *, locale: str = 'en', source: str = 'text') -> dict[str, Any]:
+    def submit(self, goal: str, *, locale: str = 'en', source: str = 'text',
+               context: dict[str, Any] | None = None, limits: Limits | None = None,
+               _task_id: str | None = None) -> dict[str, Any]:
         """Create a task, plan it with the selected provider, and gate it on policy."""
         ts = now()
         if self.repos.is_stopped():
@@ -89,8 +91,11 @@ class Orchestrator:
         if source not in ALLOWED_SOURCES:
             raise ValidationFailed(f'Unsupported source {source!r}')
 
-        task_id = new_id('tsk')
-        limits = self.limits
+        task_id = _task_id or new_id('tsk')
+        limits = limits or self.limits
+        if any(getattr(limits, key) > getattr(self.limits, key) for key in
+               ('max_actions', 'max_tool_calls', 'max_runtime_seconds', 'max_cost', 'max_output_bytes')):
+            raise Refused('A task cannot widen the configured budgets')
         with self.repos.db.tx():
             self.repos.insert_task(
                 task_id=task_id,
@@ -126,6 +131,7 @@ class Orchestrator:
                 limits=limits,
                 allocate_action_id=lambda: new_id('act'),
                 preferences=preferences,
+                context=context or {},
             )
         )
 
@@ -432,11 +438,16 @@ class Orchestrator:
         return self.get_task(proposal.task_id)
 
     # ------------------------------------------------------------------- execution
-    def run(self, task_id: str) -> dict[str, Any]:
+    def run(self, task_id: str, *, _mission_token: str | None = None,
+            _max_runtime_seconds: float | None = None) -> dict[str, Any]:
         """Execute every approved action of a QUEUED task, then verify."""
         ts = now()
         if self.repos.is_stopped():
             raise Refused('Emergency stop is active')
+        from ..missions.guards import task_permitted
+
+        if not task_permitted(self.repos.db, task_id, _mission_token):
+            raise Refused('Use the active mission runner for this linked task')
         task_row = self.repos.get_task(task_id)
         status = TaskStatus(task_row['status'])
         if status is not TaskStatus.QUEUED:
@@ -449,7 +460,12 @@ class Orchestrator:
             raise Refused('Not every action of this task is approved')
 
         limits = row_to_task(task_row).limits
-        deadline = monotonic() + limits.max_runtime_seconds
+        seconds = limits.max_runtime_seconds
+        if _max_runtime_seconds is not None:
+            seconds = min(seconds, _max_runtime_seconds)
+        if seconds <= 0 or (_max_runtime_seconds is not None and seconds < 1):
+            raise Refused('Task runtime budget exhausted')
+        deadline = monotonic() + seconds
 
         with self.repos.db.tx():
             assert_transition(status, TaskStatus.RUNNING)
@@ -475,7 +491,8 @@ class Orchestrator:
                 break
             tool_calls = index + 1
             result = self.broker.dispatch(
-                action_id=row['action_id'], deadline_seconds=max(1.0, deadline - monotonic())
+                action_id=row['action_id'], deadline_seconds=max(1.0, deadline - monotonic()),
+                _mission_token=_mission_token
             )
             if result['status'] != 'succeeded':
                 break

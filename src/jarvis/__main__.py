@@ -74,6 +74,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('deny', help='Deny one action and cancel its task')
     p.add_argument('action_id')
 
+    p = sub.add_parser('mission-advance', help='Advance an unchanged checkpoint plan; stops for exact approvals')
+    p.add_argument('mission_id')
+    p.add_argument('--plan-version', type=int, required=True)
+    p.add_argument('--checkpoint', required=True)
+    for name in ('mission-show', 'mission-recover'):
+        p = sub.add_parser(name)
+        p.add_argument('mission_id')
+
     p = sub.add_parser('audit', help='Recent audit events and chain verification')
     p.add_argument('--limit', type=int, default=50)
 
@@ -218,6 +226,17 @@ def main(argv: list[str] | None = None) -> int:
         with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
 
+            if args.command == 'mission-advance':
+                result = app.mission_runner.advance(args.mission_id, expected_version=args.plan_version,
+                                                    checkpoint_id=args.checkpoint)
+                _emit(result)
+                return EXIT_REFUSED if result['outcome'] == 'blocked' else EXIT_OK
+            if args.command == 'mission-recover':
+                _emit(app.mission_runner.recover(args.mission_id))
+                return EXIT_OK
+            if args.command == 'mission-show':
+                _emit(app.missions.get(args.mission_id).as_dict() | {'execution': app.mission_runner.info(args.mission_id)})
+                return EXIT_OK
             if args.command == 'status':
                 _emit(orchestrator.status())
                 return EXIT_OK

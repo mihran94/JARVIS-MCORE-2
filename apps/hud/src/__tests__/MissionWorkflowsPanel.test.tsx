@@ -104,3 +104,35 @@ describe('mission and workflow review', () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith(workflow, 'local-owner'));
   });
 });
+
+it('starts exactly the displayed plan and first unfinished checkpoint', async () => {
+  stub();
+  const advance = vi.spyOn(api, 'advanceMission').mockResolvedValue({ outcome: 'awaiting_approval' });
+  render(<MissionWorkflowsPanel connected ownerId="local-owner" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Start mission execution' }));
+  await waitFor(() => expect(advance).toHaveBeenCalledWith(mission, 'c1'));
+});
+
+it('shows linked tasks and prevents overlapping execution while a mission runs', async () => {
+  stub();
+  vi.mocked(api.missions).mockResolvedValue({ missions: [{ ...mission,
+    execution: { provider_id: 'mock', model_id: null, spent_seconds: 1, max_seconds: 120, running: true, interrupted: false },
+    checkpoints: [{ ...mission.checkpoints[0], task_id: 'task-linked' }],
+  }] });
+  render(<MissionWorkflowsPanel connected ownerId="local-owner" />);
+  expect(await screen.findByText('Linked task: task-linked')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Advance mission' })).toBeDisabled();
+  expect(screen.getByText(/Execution · mock/)).toHaveTextContent('Running');
+});
+
+it('offers recovery without execution and gates resume until recovery', async () => {
+  stub();
+  vi.mocked(api.missions).mockResolvedValue({ missions: [{ ...mission, status: 'blocked',
+    execution: { provider_id: 'mock', model_id: null, spent_seconds: 1, max_seconds: 120, running: false, interrupted: true },
+  }] });
+  const recover = vi.spyOn(api, 'recoverMission').mockResolvedValue({ outcome: 'recovered_without_execution' });
+  render(<MissionWorkflowsPanel connected ownerId="local-owner" />);
+  expect(await screen.findByRole('button', { name: 'Resume mission' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Recover without execution' }));
+  await waitFor(() => expect(recover).toHaveBeenCalledWith('m1'));
+});

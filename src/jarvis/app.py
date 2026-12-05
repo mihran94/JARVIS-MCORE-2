@@ -110,6 +110,7 @@ class App:
     integrations: Any = None
     #: The guided setup, computed from the live state of this installation.
     setup: Any = None
+    mission_runner: Any = None
 
     @classmethod
     def open(
@@ -280,6 +281,9 @@ class App:
         instance.mcp_gateway = McpToolGateway(instance.mcp_registry, db=db, audit=audit, owner_id=owner_id)
         # The guided setup reads the live state; it is built last so it sees the
         # finished application.
+        from .missions.runner import MissionRunner
+
+        instance.mission_runner = MissionRunner(instance.missions, orchestrator)
         instance.setup = SetupGuide(instance)
         return instance
 

@@ -30,6 +30,7 @@ from .schemas import (
     ApproveActionRequest,
     ControlActionRequest,
     ControlSessionRequest,
+    MissionAdvanceRequest,
     MissionCheckpointRequest,
     MissionReasonRequest,
     MissionRequest,
@@ -263,7 +264,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/missions')
     def list_missions() -> dict[str, Any]:
         return {
-            'missions': [mission.as_dict() for mission in app.missions.list_missions()],
+            'missions': [mission.as_dict() | {'execution': app.mission_runner.info(mission.mission_id)}
+                         for mission in app.missions.list_missions()],
             'counts': app.missions.counts(),
         }
 
@@ -279,7 +281,20 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.get('/api/missions/{mission_id}')
     def get_mission(mission_id: str) -> dict[str, Any]:
-        return app.missions.get(mission_id).as_dict()
+        return app.missions.get(mission_id).as_dict() | {'execution': app.mission_runner.info(mission_id)}
+
+    @api.post('/api/missions/{mission_id}/advance')
+    def advance_mission(mission_id: str, body: MissionAdvanceRequest) -> dict[str, Any]:
+        result = app.mission_runner.advance(mission_id, expected_version=body.expected_plan_version,
+                                             checkpoint_id=body.checkpoint_id)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return result
+
+    @api.post('/api/missions/{mission_id}/recover')
+    def recover_mission_execution(mission_id: str) -> dict[str, Any]:
+        result = app.mission_runner.recover(mission_id)
+        hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
+        return result
 
     @api.post('/api/missions/{mission_id}/checkpoints', status_code=201)
     def add_mission_checkpoint(mission_id: str, body: MissionCheckpointRequest) -> dict[str, Any]:
@@ -315,7 +330,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/missions/{mission_id}/complete')
     def complete_mission(mission_id: str) -> dict[str, Any]:
         """Complete a mission. Refused while a checkpoint is still open."""
-        mission = app.missions.complete(mission_id)
+        mission = (app.mission_runner.complete(mission_id) if app.mission_runner.info(mission_id)
+                   else app.missions.complete(mission_id))
         hub.publish({'type': 'mission_changed', 'mission_id': mission_id, 'time': now()})
         return mission.as_dict()
 

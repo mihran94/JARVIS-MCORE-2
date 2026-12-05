@@ -26,6 +26,7 @@ from ..core.errors import InvalidState, NotFound, Refused, ValidationFailed
 from ..core.ids import new_id
 from ..storage.db import Database
 from . import schema
+from .guards import managed
 from .models import (
     TERMINAL_MISSION_STATUSES,
     Checkpoint,
@@ -107,6 +108,7 @@ class MissionTracker:
 
     def add_checkpoint(self, mission_id: str, *, title: str, ts: float | None = None) -> Mission:
         """Add a checkpoint to an active mission and bump the plan version."""
+        self._manual_edit_allowed(mission_id)
         if not isinstance(title, str) or not title.strip():
             raise ValidationFailed('A checkpoint needs a title')
         mission = self.get(mission_id)
@@ -115,6 +117,7 @@ class MissionTracker:
         stamp = self.clock() if ts is None else ts
         ordinal = len(mission.checkpoints)
         with self.db.tx() as cur:
+            self._manual_edit_allowed(mission_id)
             cur.execute(
                 'INSERT INTO mission_checkpoints (checkpoint_id, mission_id, ordinal, title, '
                 'status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -145,6 +148,7 @@ class MissionTracker:
         detail: str | None = None,
         task_id: str | None = None,
         evidence_count: int | None = None,
+        _from_runner: bool = False,
         ts: float | None = None,
     ) -> Mission:
         """Move one checkpoint to a new state.
@@ -153,6 +157,8 @@ class MissionTracker:
         stands, so a later report cannot quietly turn a verified step into a failed
         one.
         """
+        if not _from_runner:
+            self._manual_edit_allowed(mission_id)
         wanted = CheckpointStatus(status) if not isinstance(status, CheckpointStatus) else status
         checkpoint = self._checkpoint(mission_id, checkpoint_id)
         if checkpoint.settled:
@@ -162,6 +168,10 @@ class MissionTracker:
         stamp = self.clock() if ts is None else ts
         verified_at = stamp if wanted is CheckpointStatus.VERIFIED else None
         with self.db.tx() as cur:
+            if not _from_runner:
+                self._manual_edit_allowed(mission_id)
+            if self._checkpoint(mission_id, checkpoint_id).settled:
+                raise InvalidState('Checkpoint is already settled')
             cur.execute(
                 'UPDATE mission_checkpoints SET status = ?, detail = ?, task_id = COALESCE(?, task_id), '
                 'evidence_count = COALESCE(?, evidence_count), updated_at = ?, verified_at = ? '
@@ -184,11 +194,15 @@ class MissionTracker:
         )
         return self.get(mission_id)
 
-    def link_task(self, mission_id: str, task_id: str, *, ts: float | None = None) -> Mission:
+    def link_task(self, mission_id: str, task_id: str, *, ts: float | None = None, _from_runner: bool = False) -> Mission:
         """Attach a task to a mission, so the task's outcome counts for it."""
+        if not _from_runner:
+            self._manual_edit_allowed(mission_id)
         self.get(mission_id)
         stamp = self.clock() if ts is None else ts
         with self.db.tx() as cur:
+            if not _from_runner:
+                self._manual_edit_allowed(mission_id)
             cur.execute(
                 'INSERT OR IGNORE INTO mission_tasks (mission_id, task_id, linked_at) VALUES (?, ?, ?)',
                 (mission_id, task_id, stamp),
@@ -198,13 +212,15 @@ class MissionTracker:
         return self.get(mission_id)
 
     # ------------------------------------------------------------------- closing
-    def complete(self, mission_id: str, *, ts: float | None = None) -> Mission:
+    def complete(self, mission_id: str, *, ts: float | None = None, _from_runner: bool = False) -> Mission:
         """Complete a mission - only when the quality gate is satisfied.
 
         A mission with an unverified checkpoint is refused. The refusal names the
         checkpoints that are still open, so the owner is told exactly what is
         missing instead of being asked to trust a summary.
         """
+        if not _from_runner:
+            self._manual_edit_allowed(mission_id)
         mission = self.get(mission_id)
         if mission.status in TERMINAL_MISSION_STATUSES:
             raise InvalidState(f'Mission is already {mission.status.value}')
@@ -222,6 +238,11 @@ class MissionTracker:
             )
         stamp = self.clock() if ts is None else ts
         with self.db.tx() as cur:
+            if not _from_runner:
+                self._manual_edit_allowed(mission_id)
+            current = self.get(mission_id)
+            if current.status in TERMINAL_MISSION_STATUSES or not current.ready_to_complete:
+                raise Refused('Mission changed before completion')
             cur.execute(
                 'UPDATE missions SET status = ?, updated_at = ?, completed_at = ? WHERE mission_id = ?',
                 (MissionStatus.COMPLETED.value, stamp, stamp, mission_id),
@@ -260,15 +281,26 @@ class MissionTracker:
     def _set_status(
         self, mission_id: str, status: MissionStatus, *, reason: str, ts: float | None
     ) -> Mission:
-        self.get(mission_id)
+        mission = self.get(mission_id)
+        if mission.status in TERMINAL_MISSION_STATUSES:
+            raise InvalidState('A terminal mission cannot be reopened')
         stamp = self.clock() if ts is None else ts
         with self.db.tx() as cur:
+            current = self.get(mission_id)
+            if current.status in TERMINAL_MISSION_STATUSES:
+                raise InvalidState('A terminal mission cannot be reopened')
+            if status is MissionStatus.ACTIVE and current.status is not MissionStatus.BLOCKED:
+                raise InvalidState('Only a blocked mission can resume')
             cur.execute(
                 'UPDATE missions SET status = ?, notes = ?, updated_at = ? WHERE mission_id = ?',
                 (status.value, reason, stamp, mission_id),
             )
         self._audit('mission.status_changed', mission_id, decision=status.value, reason=reason)
         return self.get(mission_id)
+
+    def _manual_edit_allowed(self, mission_id: str) -> None:
+        if managed(self.db, mission_id):
+            raise Refused('An executing mission has a frozen plan and server-verified checkpoints')
 
     # -------------------------------------------------------------------- reading
     def get(self, mission_id: str) -> Mission:

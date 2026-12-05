@@ -115,3 +115,17 @@ the live window process before observing controls and immediately before input.
 Changed or unavailable identity refuses. Scoped read-only observations now carry
 recorded observation evidence through the task verifier. Mock-native identity and
 simulated model-to-control tests cover these guards; no owner Windows input was run.
+
+
+## Supervised multi-step mission execution, 2026-12-05
+
+Owner-reviewed checkpoint plans can now advance through the real task broker with
+aggregate action/runtime bounds, exact approval waits, frozen provider/model/plan,
+durable task reservations and verified prior-result context. Recovery never executes
+or retries uncertain work. Managed checkpoints cannot be manually marked verified or
+linked to substitute tasks. A real abrupt process exit after a verified file write is
+recovered without rewriting the file. New integration tests: 19 passed; HUD: 71 passed;
+real-backend browser suite: 8 passed. See `docs/MISSION_EXECUTION.md` and the rendered
+review in `docs/evidence/mission-execution/review.md`. This is a fixed owner-reviewed
+checkpoint flow; dynamic model-generated planning and owner Windows/model acceptance
+remain outstanding.

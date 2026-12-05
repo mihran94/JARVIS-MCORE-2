@@ -102,6 +102,19 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         pytest.fail('the server never printed a bootstrap URL')
     instance = Server(process, port, bootstrap_url)
     try:
+        ready = False
+        while time.monotonic() < deadline and process.poll() is None:
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=0.25):
+                    ready = True
+                    break
+            except OSError:
+                time.sleep(0.05)
+        if not ready:
+            details = []
+            while not output.empty():
+                details.append(BOOTSTRAP_RE.sub('[one-time URL]', output.get_nowait()))
+            pytest.fail('Backend did not accept connections: ' + ''.join(details)[-2000:])
         yield instance
     finally:
         instance.stop()
@@ -286,3 +299,34 @@ def test_mission_creation_and_workflow_review_use_the_real_backend(page) -> None
         panel.get_by_role('button', name='Confirm delete').click()
     assert deleted.value.status == 200
     panel.get_by_text('No workflows proposed yet.', exact=True).wait_for()
+
+
+def test_supervised_multistep_mission_uses_the_real_backend(page) -> None:
+    resume = page.get_by_role('button', name='Resume execution', exact=True)
+    if page.request.get(page.url.rstrip('/') + '/api/status').json()['stopped']:
+        resume.wait_for()
+        resume.click()
+        resume.wait_for(state='hidden')
+    panel = page.get_by_role('region', name='Missions and workflows')
+    panel.get_by_label('Mission goal').fill('Bounded checkpoint execution')
+    panel.get_by_label('Checkpoints, one per line').fill('check my pc status\ncheck system statistics')
+    panel.get_by_role('button', name='Create mission', exact=True).click()
+    row = panel.get_by_role('listitem').filter(has=page.get_by_text('Bounded checkpoint execution', exact=True))
+    row.get_by_role('button', name='Start mission execution').wait_for()
+    review_dir = os.environ.get('JARVIS_REVIEW_DIR')
+    if review_dir:
+        row.screenshot(path=str(Path(review_dir) / 'mission-start.png'))
+    with page.expect_response(lambda response: response.url.endswith('/advance')) as advanced:
+        row.get_by_role('button', name='Start mission execution').click()
+    assert advanced.value.status == 200, advanced.value.text()
+    assert advanced.value.json()['outcome'] == 'completed'
+    row.get_by_text('completed', exact=True).wait_for()
+    assert row.get_by_text('2 verified / 2 checkpoints', exact=False).is_visible()
+    assert row.get_by_text('Linked task:', exact=False).count() == 2
+    for width, height in ((390, 844), (1280, 720), (1920, 1080)):
+        page.set_viewport_size({'width': width, 'height': height})
+        assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
+        assert page.get_by_role('contentinfo').get_by_role('button', name='Emergency stop', exact=True).is_visible()
+    page.set_viewport_size({'width': 1280, 'height': 720})
+    if review_dir:
+        row.screenshot(path=str(Path(review_dir) / 'mission-completed.png'))

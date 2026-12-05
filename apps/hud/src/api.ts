@@ -96,6 +96,15 @@ export const api = {
     request<Mission>('/api/missions', {
       method: 'POST', body: JSON.stringify({ goal, checkpoints }),
     }),
+  advanceMission: (mission: Mission, checkpointId: string) =>
+    request(`/api/missions/${encodeURIComponent(mission.mission_id)}/advance`, {
+      method: 'POST', body: JSON.stringify({ expected_plan_version: mission.plan_version, checkpoint_id: checkpointId }),
+    }),
+  recoverMission: (id: string) => request(`/api/missions/${encodeURIComponent(id)}/recover`, { method: 'POST' }),
+  resumeMission: (id: string) => request<Mission>(`/api/missions/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
+  cancelMission: (id: string) => request<Mission>(`/api/missions/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST', body: JSON.stringify({ reason: 'Owner cancelled from the HUD' }),
+  }),
   completeMission: (id: string) =>
     request<Mission>(`/api/missions/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
   workflows: () => request<{ workflows: Workflow[] }>('/api/workflows'),

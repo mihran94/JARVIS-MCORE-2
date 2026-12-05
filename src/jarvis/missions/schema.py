@@ -63,6 +63,21 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
             """,
         ],
     ),
+    (2, 'mission_execution', [
+        """CREATE TABLE IF NOT EXISTS mission_execution (
+          mission_id TEXT PRIMARY KEY REFERENCES missions(mission_id),
+          plan_version INTEGER NOT NULL, provider_id TEXT NOT NULL, model_id TEXT,
+          max_actions INTEGER NOT NULL, max_tool_calls INTEGER NOT NULL,
+          max_seconds REAL NOT NULL, spent_seconds REAL NOT NULL DEFAULT 0,
+          active_token TEXT, operation_started_at REAL
+        )""",
+        """CREATE TABLE IF NOT EXISTS mission_step_runs (
+          checkpoint_id TEXT PRIMARY KEY REFERENCES mission_checkpoints(checkpoint_id),
+          mission_id TEXT NOT NULL REFERENCES missions(mission_id),
+          task_id TEXT NOT NULL UNIQUE, ready INTEGER NOT NULL DEFAULT 0,
+          ready_at REAL
+        )""",
+    ]),
 ]
 
 SCHEMA_TABLE = 'mission_schema_migrations'

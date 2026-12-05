@@ -52,9 +52,11 @@ The HUD shows the actual selected provider. Existing exact approvals, scoped con
 sessions, emergency stop, fresh-target checks and verification still govern execution.
 Remote-backed or ambiguous model inventory entries block the task before any prompt
 is sent, as do missing models. Missing/ambiguous targets and malformed replies also
-block the task. This is
-not a general chat or autonomous multi-step loop. Model quality, real owner audio and
-actual desktop automation still need live acceptance. Do not enable paid providers for this acceptance.
+block the task. Owner-reviewed checkpoint missions can sequence these proposals with
+durable approval waits and verified prior-result context; see `docs/MISSION_EXECUTION.md`.
+This is not general chat or an open-ended dynamic ReAct loop. Model quality, real owner
+audio and actual desktop automation still need live acceptance. Do not enable paid
+providers for this acceptance.
 
 No installer, no EXE, no automatic installation.
 
