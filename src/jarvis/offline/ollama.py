@@ -31,6 +31,7 @@ DEFAULT_PORT = 11434
 DEFAULT_TIMEOUT = 5.0
 MAX_PROMPT_CHARS = 8000
 MAX_RESPONSE_CHARS = 8000
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 def assert_loopback_host(host: str) -> str:
@@ -71,15 +72,28 @@ class LoopbackHttpTransport:
         import urllib.error
         import urllib.request
 
-        url = f'http://{self.host}:{self.port}{path}'
+        # A local runtime must not redirect a prompt to another destination or
+        # forward it through a proxy inherited from the owner's environment.
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                raise Refused('the local model runtime returned a redirect')
+
+        if not path.startswith('/api/') or any(character in path for character in ('?', '#', '\\', '\r', '\n')):
+            raise Refused('the local model runtime requires an API path')
+        host = '[::1]' if self.host == '::1' else self.host
+        url = f'http://{host}:{self.port}{path}'
         data = None
         headers = {'Accept': 'application/json'}
         if payload is not None:
             data = json.dumps(payload).encode('utf-8')
             headers['Content-Type'] = 'application/json'
         request = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310 - loopback only
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - loopback only
-            body = response.read().decode('utf-8', 'replace')
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        with opener.open(request, timeout=self.timeout) as response:
+            body_bytes = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(body_bytes) > MAX_RESPONSE_BYTES:
+            raise Refused('the local model runtime response exceeds the size limit')
+        body = body_bytes.decode('utf-8', 'replace')
         try:
             parsed = json.loads(body)
         except ValueError:
