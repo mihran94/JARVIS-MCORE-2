@@ -232,8 +232,9 @@ class _JobObjectExtendedLimitInformation(ctypes.Structure):
         ('IoInfo', _IoCounters),
         ('ProcessMemoryLimit', ctypes.c_size_t),
         ('JobMemoryLimit', ctypes.c_size_t),
-        ('PeakProcessMemoryUsed', ctypes.c_uint32),
-        ('PeakJobMemoryUsed', ctypes.c_uint32),
+        # Both peak counters are SIZE_T, including when setting job limits.
+        ('PeakProcessMemoryUsed', ctypes.c_size_t),
+        ('PeakJobMemoryUsed', ctypes.c_size_t),
     ]
 
 

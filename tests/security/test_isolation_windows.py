@@ -48,6 +48,16 @@ needs_windows = pytest.mark.skipif(
     ),
 )
 
+DISPOSABLE_WINDOWS_RUNNER = (
+    WINDOWS
+    and os.environ.get('GITHUB_ACTIONS') == 'true'
+    and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+)
+needs_disposable_windows_runner = pytest.mark.skipif(
+    not DISPOSABLE_WINDOWS_RUNNER,
+    reason='requires a disposable GitHub-hosted Windows runner',
+)
+
 GIT_MARKER = 'gitdir: /nonexistent/host/gitdir'
 
 
@@ -363,8 +373,12 @@ def test_a_fully_demonstrated_probe_is_verified(tmp_path: Path) -> None:
     assert report.evidence['job_limits']['kill_on_close'] is True
 
 
+@pytest.mark.skipif(
+    WINDOWS and not DISPOSABLE_WINDOWS_RUNNER,
+    reason='only exercise the real Windows sandbox on a disposable GitHub-hosted runner',
+)
 def test_the_executor_only_runs_a_command_when_the_probe_verified(tmp_path: Path) -> None:
-    """Never skipped: on Windows it runs the real probe, elsewhere it refuses."""
+    """Run the real probe on hosted Windows and check platform refusal elsewhere."""
     worktree = _worktree(tmp_path)
     backend = WindowsAppContainerIsolation()
     report = backend.probe(worktree)
@@ -627,7 +641,7 @@ def test_the_launcher_refuses_to_run_off_windows() -> None:
 
 
 # ----------------------------------------------------------------- the real thing
-@needs_windows
+@needs_disposable_windows_runner
 def test_the_windows_probe_demonstrates_every_isolation_property(tmp_path: Path) -> None:
     """Runs the real AppContainer, the real Job Object and the real probe."""
     report = WindowsAppContainerIsolation().probe(_worktree(tmp_path))
@@ -660,7 +674,7 @@ def test_the_windows_probe_demonstrates_every_isolation_property(tmp_path: Path)
     assert evidence['job_limits']['per_process_cpu_seconds'] > 0
 
 
-@needs_windows
+@needs_disposable_windows_runner
 def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_path: Path) -> None:
     worktree = _worktree(tmp_path)
     backend = WindowsAppContainerIsolation()
@@ -669,11 +683,13 @@ def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_
         'Windows sandboxed run',
         json.dumps({'verified': report.verified, 'reason': report.reason}, default=str),
     )
-    if not report.verified:
-        pytest.skip(
-            f'this Windows host did not demonstrate the isolation, so the sandboxed run '
-            f'cannot be asserted: {report.reason}'
-        )
+    assert report.verified, f'{report.reason}: {report.evidence}'
+    (worktree / 'test_sandbox_smoke.py').write_text(
+        'from pathlib import Path\n\n'
+        'def test_sandbox_smoke():\n'
+        '    Path("sandbox-smoke-result.txt").write_text("ran", encoding="utf-8")\n',
+        encoding='utf-8',
+    )
     result = run_in_sandbox(
         worktree,
         command='python -m pytest -q -p no:cacheprovider',
@@ -683,7 +699,8 @@ def test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox(tmp_
     assert result.isolation_ok is True, result.stderr
     assert result.isolation['execution_started'] is True
     assert result.isolation['isolation_verified'] is True
-    assert result.exit_code in (0, 5), f'{result.stdout}\n{result.stderr}'
+    assert result.exit_code == 0, f'{result.stdout}\n{result.stderr}'
+    assert (worktree / 'sandbox-smoke-result.txt').read_text(encoding='utf-8') == 'ran'
 
 
 
@@ -708,7 +725,7 @@ def test_the_windows_backend_refuses_when_its_probe_fails(tmp_path: Path) -> Non
     assert 'execution refused' in result.stderr
 
 
-@needs_windows
+@needs_disposable_windows_runner
 def test_the_isolation_work_leaves_the_host_unchanged(tmp_path: Path) -> None:
     """A sandbox that damages the host has to be caught by the host, not by luck.
 
