@@ -231,9 +231,10 @@ describe('disconnect, reconnect and long content', () => {
     let down = true;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL) => {
         if (down) throw new Error('network down');
-        return working(input, init);
+        // The route stub answers on the path alone.
+        return working(input);
       }),
     );
     render(<App />);

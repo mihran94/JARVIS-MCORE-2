@@ -39,6 +39,31 @@ MULTILINGUAL_GOALS = {
 #: Tanglish is Tamil written in Latin letters; the backend stores it as Tamil locale.
 TANGGLISH_GOAL = "computer-ai check pannunga and oru report aIYungalama"
 
+#: A goal long enough to break a layout that does not wrap.
+LONG_GOAL = (
+    "உங்கள் கணினியின் நிலையை முழுமையாகப் பதிவு செய்து, எழுத்துரு அளவை குறிப்பிட்டு, "
+    "சுத்தமான பதிவு கோப்பை உருவாக்கி, sha256 எனும் கைரேகையை கணிக்கவும், "
+    "veuillez vérifier l'état complet de l'ordinateur, produire un rapport vérifiable "
+    "avec sa somme de contrôle et l'empreinte de la police, ثم تحقق من أن الملف قد "
+    "تم إنشاؤه بشكل صحيح داخل مساحة العمل المعتمدة، and write it to "
+    "C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/workspace/a-very-long-directory-name/"
+    "another-long-directory/and-another/system-report-with-a-long-name.json"
+)
+
+LONG_MEASURE = """
+() => {
+  const queue = document.querySelector('.panel.left');
+  const item = queue ? queue.querySelector('.list.tasks li') : null;
+  const text = item ? item.textContent || '' : '';
+  return {
+    present: text.includes('sha256') && text.includes('workspace'),
+    overflow: item ? item.scrollWidth > item.clientWidth + 1 : false,
+    scrollWidth: item ? item.scrollWidth : 0,
+    clientWidth: item ? item.clientWidth : 0,
+  };
+}
+"""
+
 
 @dataclass
 class Check:
@@ -279,6 +304,22 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
         )
         shot = _shot(page, out_dir, "multilingual-queue")
         report.add("the multilingual queue is captured", True, "four languages in the rendered queue", shot)
+
+        # ------------------------------------------------ long content
+        _create_task(page, LONG_GOAL)
+        page.wait_for_timeout(1500)
+        measured = page.evaluate(LONG_MEASURE)
+        report.add(
+            "a very long multilingual goal is rendered whole",
+            measured["present"] and not measured["overflow"],
+            f"the goal is in the queue and the item overflows: {measured['overflow']}",
+            _shot(page, out_dir, "long-multilingual-goal"),
+        )
+        report.add(
+            "a long goal does not push the queue into horizontal scroll",
+            not measured["overflow"],
+            f"scrollWidth {measured['scrollWidth']} against clientWidth {measured['clientWidth']}",
+        )
 
         # Select the Tamil task in the workspace so the compact corner shows it.
         queue = page.inner_text(".panel.left")
