@@ -14,9 +14,10 @@ made**. The spending cap is **zero**, and the pricing below says why that matter
 | groq | Groq speech and transcription | **no** | in and out | en, fr | low |
 | local | Offline fixtures only, no model, no network | yes | in and out | en, fr, ta, tanglish | free |
 
-Gemini Live is primary because it is the only remote provider that declares **Tamil**
-with live audio. MiniMax and OpenAI stay configurable as owner-enabled alternatives:
-nothing goes to them until the owner enables them, and the panel shows that switch.
+Gemini Live is the owner's primary cloud voice choice. Its transport default is
+`models/gemini-4-live`, the successor listed in [Google's model lifecycle](https://aistudio.google.com/docs/deprecations#live-api-deprecated-models).
+The model selection and wire messages are fixture-tested, not verified against a
+vendor account. MiniMax and OpenAI remain separately authorised alternatives.
 
 ## 2. The cost question, answered from the vendors' own pages
 
@@ -39,9 +40,11 @@ cap before anything is sent, so a key on its own never becomes a bill. The one p
 that costs nothing is the **local** provider, so local chat and local planning are
 where the zero-cost work happens.
 
-If the owner later accepts the Gemini free tier, including its data-use condition,
-raising the cap in the panel is all that is needed - the transport, the switch and
-the guard are already in place.
+A free-tier listing is not proof that this account can only use the free tier.
+Do not raise a cap to try a supposedly free call. The service refuses remote
+sessions with a missing, zero, non-finite or over-cap estimate before connection.
+Normal CMD/HUD startup does not currently wire the live transport, and none of these
+fixture checks establish a usable live session or account eligibility.
 
 ## 3. The configuration, and where it is shown
 
@@ -67,8 +70,8 @@ in a log.
 
 From the HUD: open **Settings -> Providers**, type the credential into the masked
 field and press **Save the credential**. The value is posted to the loopback API,
-written to an owner-private file with mode 0600, and never answered back - the
-answer only says *present*.
+stored locally and never answered back; the response only says *present*. Verify
+effective owner-only access to the data folder before storing a real key on Windows.
 
 From the command line, with the input hidden:
 

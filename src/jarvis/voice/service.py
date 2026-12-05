@@ -10,6 +10,7 @@ caller, which decides whether to pass it to the task layer.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from math import isfinite
 from typing import Any
 
 from ..core.clock import now
@@ -122,7 +123,7 @@ class VoiceService:
         languages: tuple[str, ...] = (),
         sample_rate: int = 16000,
         audio: AudioProcessingRequest | None = None,
-        estimated_cost: float = 0.0,
+        estimated_cost: float | None = None,
         session_id: str | None = None,
     ):
         """Open a streaming session with the selected provider.
@@ -135,7 +136,23 @@ class VoiceService:
         provider = self.providers[decision.provider_id]
         capabilities = provider.capabilities()
 
-        self.cost_guard.check(decision.provider_id, estimated_cost=estimated_cost)
+        # A caller's omitted/zero estimate is not proof of a free, non-billable
+        # vendor stream. No remote free entitlement is verified by this service.
+        if estimated_cost is not None and (
+            isinstance(estimated_cost, bool)
+            or not isinstance(estimated_cost, (int, float))
+            or not isfinite(estimated_cost)
+        ):
+            raise Refused('A finite session cost estimate is required')
+        # The capability flag describes observed network readiness; an injected
+        # transport can open a socket before that flag is true. Only the known
+        # offline provider is exempt from the remote estimate requirement.
+        local_only = decision.provider_id == 'local' and not capabilities.network
+        if not local_only and (estimated_cost is None or estimated_cost <= 0):
+            raise Refused('Live voice requires a positive cost estimate and an owner-approved budget')
+        self.cost_guard.check(
+            decision.provider_id, estimated_cost=0.0 if estimated_cost is None else estimated_cost,
+        )
 
         echo = False
         noise = False
