@@ -50,7 +50,7 @@ from .voice import VoiceService
 from .voice.settings import ProviderSettingsService
 from .youtube import build_youtube_studio
 
-SUPPORTED_PROVIDERS = ('mock',)
+SUPPORTED_PROVIDERS = ('mock', 'ollama-local')
 
 #: The repository root, used by the self-development engine to read the blueprint, the
 #: roadmap and the traceability map. Overridable so a packaged install can point at a
@@ -117,6 +117,7 @@ class App:
         root: Path | str | None = None,
         *,
         provider: str = 'mock',
+        local_model: str | None = None,
         owner_id: str = 'local-owner',
         config: Config | None = None,
         profile: str | None = None,
@@ -134,8 +135,18 @@ class App:
         if provider not in SUPPORTED_PROVIDERS:
             raise Refused(
                 f'Provider {provider!r} is not available in Phase 1. '
-                f'Registered: {", ".join(SUPPORTED_PROVIDERS)}. No live provider is implemented.'
+                f'Registered: {", ".join(SUPPORTED_PROVIDERS)}. Cloud planning is unavailable.'
             )
+
+        if provider == 'ollama-local' and (
+            not isinstance(local_model, str) or not local_model.strip() or len(local_model) > 128
+            or any(ord(char) < 32 for char in local_model)
+        ):
+            raise Refused('ollama-local requires an explicitly selected valid --local-model')
+        if local_model is not None and provider != 'ollama-local':
+            raise Refused('--local-model requires --provider ollama-local')
+        if local_model is not None:
+            local_model = local_model.strip()
 
         data_root = checked_directory(Path(root) if root else default_root(), create=True)
         workspace = checked_directory(data_root / 'workspace', create=True)
@@ -170,7 +181,15 @@ class App:
             actor=owner_id,
             grant=lambda: control.sessions.grant(),
         )
-        router = ProviderRouter({'mock': MockProvider(registry)}, selected=provider)
+        providers = {'mock': MockProvider(registry)}
+        local_runtime = None
+        if provider == 'ollama-local':
+            from .offline.ollama import OllamaAdapter
+            from .providers.ollama import OllamaProvider
+
+            providers['ollama-local'] = OllamaProvider(registry, model=local_model, stopped=repos.is_stopped)
+            local_runtime = OllamaAdapter(enabled=True, approved_models={local_model})
+        router = ProviderRouter(providers, selected=provider)
         # Memory is built before the orchestrator so the planner can consult the owner's
         # active, trusted preferences.
         memory = build_memory_service(db, audit=audit, owner_id=owner_id)
@@ -231,7 +250,7 @@ class App:
                 data_root,
                 override=None if cfg.profile_mode == 'auto' else cfg.profile_mode,
             ),
-            offline=build_offline_stack(),
+            offline=build_offline_stack(local_models=local_runtime),
             mobile=build_mobile_companion(db, orchestrator=orchestrator, audit=audit, owner_id=owner_id),
             # An agent request becomes a normal typed action, so the policy gateway, the
             # approval service, the broker and the audit log all still apply. A consequential

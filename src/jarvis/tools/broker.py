@@ -317,7 +317,7 @@ class ToolBroker:
                 output=dumps(safe_output),
                 evidence_ids=dumps([record.evidence_id for record in records]),
                 cost=cost,
-                provider_id='mock',
+                provider_id=self.repos.get_task(proposal.task_id)['provider_id'],
                 error_code=error_code,
                 retryable=0,
             )

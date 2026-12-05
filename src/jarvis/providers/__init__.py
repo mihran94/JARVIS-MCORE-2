@@ -1,4 +1,4 @@
-"""Provider adapters. Phase 1 ships exactly one: the deterministic mock."""
+"""Provider adapters. Mock is the default; explicit local Ollama planning is optional."""
 
 from __future__ import annotations
 

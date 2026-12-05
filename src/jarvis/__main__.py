@@ -32,11 +32,12 @@ def _emit(payload: Any) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='jarvis',
-        description='JARVIS M-CORE 2.0 - Phase 1 safe core. Mock provider only; no network, no AI inference.',
+        description='JARVIS M-CORE 2.0 - Safe core. Mock by default; owner-selected loopback Ollama planning is optional.',
     )
     parser.add_argument('--version', action='version', version=f'jarvis-mcore-2 {__version__}')
     parser.add_argument('--root', type=Path, default=default_root(), help='Private owner-controlled data directory')
-    parser.add_argument('--provider', default='mock', help='Provider adapter (Phase 1: mock only)')
+    parser.add_argument('--provider', default='mock', help='Provider adapter: mock (default) or ollama-local')
+    parser.add_argument('--local-model', default=None, help='Exact already installed Ollama model; no download')
     parser.add_argument(
         '--profile',
         default=None,
@@ -214,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_REFUSED
 
     try:
-        with App.open(args.root, provider=args.provider, profile=args.profile) as app:
+        with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
 
             if args.command == 'status':

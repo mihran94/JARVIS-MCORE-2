@@ -1,7 +1,9 @@
 # JARVIS M-CORE 2.0 | local-first personal AI and agent operating platform
 
-A new standalone project. The existing JARVIS-AI project is not used, read for reuse, or
-modified.
+A standalone M-CORE project with its own HUD and private runtime data. At the owner's
+request, selected planning and automation patterns from JARVIS-AI are adapted through
+the existing M-CORE broker. See `docs/LEGACY_CAPABILITY_PORT.md` for exact provenance
+and scope. The original repository and its runtime data are unchanged.
 
 **Core (Phases 0–1):** durable task queue, owner-controlled policy, single-use approvals,
 audit with tamper detection, cancellation and emergency stop, real system statistics, safe
@@ -22,15 +24,31 @@ See `docs/ADR/ADR-0006-universal-computer-control-engine.md`.
 
 **DEV-SELF-01 Autonomous Self-Development:** JARVIS can find a missing capability, ask an
 authorised AI provider for code, apply it in an isolated Git worktree and prepare a
-reviewable change bundle. Generated-code tests are blocked until a verified OS isolation
-backend exists. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
+reviewable change bundle. Generated-code tests require a verified OS isolation backend and refuse without it. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
 
-**Not in this release:** no live AI provider of any kind, no live microphone or speaker
+**Live acceptance outstanding:** no owner-observed live AI provider session, no live microphone or speaker
 hardware, no Windows UI Automation acceptance, no authorised Google, weather, news, YouTube,
-creative or broker integration, and no model download. Every transport in the tree is
-unreachable without an injected credential **and** an explicit authorisation flag. The
+creative or broker integration, and no model download. Cloud transports require an injected credential **and** explicit authorisation.
+The optional local planner needs explicit `--provider ollama-local --local-model <installed-model>`
+selection, uses loopback only and never downloads or starts anything. The
 `mock` provider label means exactly that — a deterministic rule-based planner, no inference.
 The single system report uses real local measurements.
+
+### Optional local intelligence
+
+After checking the existing models with `ollama list`, select the exact installed name:
+
+```bat
+run_jarvis.cmd --provider ollama-local --local-model "<exact-installed-model>" serve
+```
+
+This authorises local planning on `127.0.0.1:11434`; it does not authorise tool effects.
+The model proposes one registered tool call, with at most two bounded generation requests.
+The HUD shows the actual selected provider. Existing exact approvals, scoped control
+sessions, emergency stop, fresh-target checks and verification still govern execution.
+Missing/ambiguous targets, malformed replies and missing models block the task. This is
+not a general chat or autonomous multi-step loop. Model quality, real owner audio and
+actual desktop automation still need live acceptance. Cloud spending remains zero.
 
 No installer, no EXE, no automatic installation.
 

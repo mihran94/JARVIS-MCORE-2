@@ -101,7 +101,7 @@ class Orchestrator:
                 status=TaskStatus.RECEIVED.value,
                 plan_version=0,
                 plan_hash=None,
-                provider_id=None,
+                provider_id=self.router.selected_id,
                 limits=dumps(limits.model_dump()),
                 error_code=None,
                 error_detail=None,
@@ -186,7 +186,7 @@ class Orchestrator:
                 event='task_planned',
                 actor=plan.provider_id,
                 task_id=task_id,
-                metadata={'intent': plan.intent, 'actions': len(proposals), 'plan_hash': plan_hash},
+                metadata={'intent': plan.intent, 'actions': len(proposals), 'plan_hash': plan_hash, 'usage': plan.usage},
             )
 
         if denial is not None:
