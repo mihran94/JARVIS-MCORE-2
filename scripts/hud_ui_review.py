@@ -321,6 +321,27 @@ MEASURE = """
       }
     }
   }
+  // An element that is positioned out of flow must not escape the panel that
+  // contains it. A resource list that turns fixed-positioned floats over the
+  // panel below it, and no width measurement would ever notice.
+  const escaped = [];
+  for (const panel of document.querySelectorAll('.panel')) {
+    const pr = panel.getBoundingClientRect();
+    for (const child of panel.querySelectorAll('*')) {
+      const style = getComputedStyle(child);
+      if (style.position !== 'fixed' && style.position !== 'absolute') continue;
+      const box = child.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      if (
+        box.bottom > pr.bottom + 1 ||
+        box.top < pr.top - 1 ||
+        box.right > pr.right + 1 ||
+        box.left < pr.left - 1
+      ) {
+        escaped.push(child.tagName.toLowerCase() + '.' + String(child.className || '').split(' ')[0]);
+      }
+    }
+  }
   const stop = document.querySelector('footer.bottombar button.btn.danger, [data-testid="compact-emergency-stop"]');
   const stopBox = stop ? stop.getBoundingClientRect() : null;
   const input = document.querySelector('#command-input, #compact-command-input');
@@ -330,6 +351,7 @@ MEASURE = """
     clientWidth: doc.clientWidth,
     scrollHeight: doc.scrollHeight,
     clipped: clipped.slice(0, 8),
+    escaped: escaped.slice(0, 8),
     stopVisible: Boolean(stopBox && stopBox.width > 0 && stopBox.height > 0),
     stopInViewport: Boolean(stopBox && stopBox.top >= 0 && stopBox.left >= 0 && stopBox.bottom <= window.innerHeight + 1),
     inputVisible: Boolean(inputBox && inputBox.width > 0 && inputBox.height > 0),
@@ -429,6 +451,15 @@ def capture(
                         "no control is clipped",
                         not measured["clipped"],
                         "nothing clipped" if not measured["clipped"] else "; ".join(measured["clipped"]),
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "no element escapes its panel",
+                        not measured["escaped"],
+                        "nothing clipped out of its panel"
+                        if not measured["escaped"]
+                        else "; ".join(measured["escaped"]),
                     )
                     sheet.add(
                         label,

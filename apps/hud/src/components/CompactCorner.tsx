@@ -53,7 +53,7 @@ export function CompactCorner({
 
   return (
     <div
-      className="compact"
+      className="compact-corner"
       data-corner={corner}
       data-state={state}
       data-testid="compact-corner"

@@ -192,6 +192,14 @@ workflow is proposed in `ci/ci-workflow.patch`; `ci/README.md` describes it.
 
 ## Resolved this session
 
+* **The resources list escaped its panel.** The compact corner assistant was given the CSS
+  class `compact`, and the HUD's own resources list already used `metrics compact`, so the
+  corner rule `position: fixed` turned that list into a fixed-position element that floated
+  over the panel below it. The fixture-based review did not show it because the fixture had
+  no task in the queue; the **real backend** did, and the overlap was visible in the
+  rendered screen. The corner panel now has its own class, and the review measures whether
+  any element escapes its panel, so the defect cannot come back unnoticed.
+
 * **Windows ACL calls require renewed hosted verification.** Run `47446853586` showed that
   Python became inaccessible after isolation work. A previous diagnosis incorrectly stated
   that `SetNamedSecurityInfoW` takes eight arguments; Microsoft documents seven. The launcher

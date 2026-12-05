@@ -893,7 +893,7 @@ h3 {
 /* ------------------------------------------- the compact corner assistant */
 /* One panel, one corner, and the same task state as the workspace. It never covers
    the whole viewport: the owner can always reach the mission workspace. */
-.compact {
+.compact-corner {
   position: fixed;
   z-index: 50;
   width: min(22rem, calc(100vw - 2rem));
@@ -910,22 +910,22 @@ h3 {
   color: var(--mc-text-primary);
 }
 
-.compact[data-corner='bottom-right'] {
+.compact-corner[data-corner='bottom-right'] {
   right: var(--space-4);
   bottom: var(--space-4);
 }
 
-.compact[data-corner='bottom-left'] {
+.compact-corner[data-corner='bottom-left'] {
   left: var(--space-4);
   bottom: var(--space-4);
 }
 
-.compact[data-corner='top-right'] {
+.compact-corner[data-corner='top-right'] {
   right: var(--space-4);
   top: var(--space-4);
 }
 
-.compact[data-corner='top-left'] {
+.compact-corner[data-corner='top-left'] {
   left: var(--space-4);
   top: var(--space-4);
 }
@@ -1009,7 +1009,7 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .compact {
+  .compact-corner {
     transition: none !important;
   }
 }
@@ -1020,7 +1020,7 @@ h3 {
 .panel,
 .list,
 .settings-dialog,
-.compact {
+.compact-corner {
   scrollbar-color: var(--mc-border-strong) transparent;
   scrollbar-width: thin;
 }
@@ -1028,20 +1028,20 @@ h3 {
 .panel::-webkit-scrollbar,
 .list::-webkit-scrollbar,
 .settings-dialog::-webkit-scrollbar,
-.compact::-webkit-scrollbar {
+.compact-corner::-webkit-scrollbar {
   width: 10px;
 }
 
 .panel::-webkit-scrollbar-thumb,
 .list::-webkit-scrollbar-thumb,
 .settings-dialog::-webkit-scrollbar-thumb,
-.compact::-webkit-scrollbar-thumb {
+.compact-corner::-webkit-scrollbar-thumb {
   background: var(--mc-border-strong);
   border-radius: var(--mc-radius-sm);
 }
 
 .panel::-webkit-scrollbar-track,
 .list::-webkit-scrollbar-track,
-.compact::-webkit-scrollbar-track {
+.compact-corner::-webkit-scrollbar-track {
   background: transparent;
 }

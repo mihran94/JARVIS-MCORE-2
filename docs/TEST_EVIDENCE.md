@@ -18,7 +18,8 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
 | HUD unit and component tests | **PASS** | 48 tests: `npm run test` |
 | HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
-| HUD UI review sheet | **PASS** | 60 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| HUD UI review sheet | **PASS** | 70 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| A layout defect the real backend exposed | **FIXED** | The resources list was `position: fixed` because the corner panel's CSS class collided with `metrics compact`, so it escaped its panel and floated over the panel below. The class is namespaced now and the review measures element escapes |
 | HUD interaction review against the real backend | **PASS** | 19 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the compact corner: `docs/evidence/ui-review/interaction-review.md` |
 | Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
 | A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
