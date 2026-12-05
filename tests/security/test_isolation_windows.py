@@ -87,8 +87,15 @@ def _verified_result(config: dict[str, Any]) -> dict[str, Any]:
         },
         'probe': {
             'probe_in_job': True,
+            'probe_exit_code': 0,
+            'probe_exited': True,
+            'probe_reported': True,
+            'probe_stdout': '{}',
+            'probe_stderr': '',
             'cpu_limit_terminated': True,
+            'cpu_limit_burner_started': True,
             'kill_on_close_terminated': True,
+            'kill_on_close_sleeper_started': True,
             'evidence': {
                 'pid': 4242,
                 'network': 'blocked:TimeoutError',
@@ -765,3 +772,128 @@ def test_the_isolation_work_leaves_the_host_unchanged(tmp_path: Path) -> None:
         pytest.fail(f'the isolation work left the host unable to start its own interpreter: {after.get("start")}')
     if not healthy_before:
         pytest.skip(f'this host could not start its own interpreter before the isolation work either: {before.get("start")}')
+
+
+# ------------------------------------------------ the probe has to explain itself
+def test_the_probe_source_always_reports_a_document(tmp_path: Path) -> None:
+    """The probe answers even when one of its checks fails.
+
+    A probe that stops at the first problem says nothing about the rest, and a
+    report that says "it failed" without saying what it managed to observe is not
+    evidence. Every check is therefore recorded separately and a document is
+    always printed.
+    """
+    config = {
+        'host': '127.0.0.1',
+        'port': 1,
+        'worktree': str(tmp_path),
+        'outside_paths': [str(tmp_path / 'escape.txt')],
+        'hidden_paths': [str(tmp_path / 'nowhere')],
+        'list_paths': [str(tmp_path / 'nowhere')],
+        'result_path': str(tmp_path / 'result.json'),
+    }
+    completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, '-c', PROBE_SOURCE, json.dumps(config)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    assert lines, 'the probe printed nothing at all'
+    document = json.loads(lines[-1])
+    assert isinstance(document['pid'], int)
+    for key in (
+        'network',
+        'writes_outside',
+        'inside',
+        'hidden',
+        'listings',
+        'parent_entries',
+        'env_keys',
+        'credential_keys',
+        'in_job',
+    ):
+        assert key in document, f'the probe did not report {key}'
+    assert document['writes_outside'][str(tmp_path / 'escape.txt')] in (
+        'writable',
+        'denied:PermissionError',
+    )
+    assert (tmp_path / 'result.json').is_file()
+
+
+def test_the_last_json_object_in_the_output_is_the_child_document() -> None:
+    """The launcher reads the child's own document out of what the child printed."""
+    assert isolation_windows_bootstrap.parse_json_document('{"a": 1}\n{"b": 2}\n') == {'b': 2}
+    assert isolation_windows_bootstrap.parse_json_document('nothing here') is None
+    assert isolation_windows_bootstrap.parse_json_document('{"broken": ') is None
+
+
+def test_the_job_membership_is_asked_while_the_child_is_alive() -> None:
+    """A process that has already exited is no longer in the job.
+
+    Asking after the exit answers a question about a corpse, and the answer is
+    always "no", so the probe could never demonstrate process isolation however
+    well the sandbox was built.
+    """
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    probe = source[source.index('def probe_mode('):source.index('def run_mode(')]
+    assert probe.index("evidence['probe_in_job'] = is_in_job(api, process, job)") < probe.index(
+        'wait_for_exit(api, process, deadline)'
+    )
+
+
+def test_the_probe_child_output_is_captured_rather_than_inherited() -> None:
+    """The launcher owns the child's output, so it can explain the child."""
+    source = Path(isolation_windows_bootstrap.__file__).read_text(encoding='utf-8')
+    probe = source[source.index('def probe_mode('):source.index('def run_mode(')]
+    assert 'stdout_handle=out_write' in probe
+    assert 'stderr_handle=err_write' in probe
+    assert 'probe_stdout' in probe
+    assert 'probe_stderr' in probe
+
+
+def test_a_probe_that_reported_nothing_says_why(tmp_path: Path) -> None:
+    """A report without the child's own facts is not actionable."""
+    backend = WindowsAppContainerIsolation()
+    config = backend.build_probe_config(
+        _worktree(tmp_path),
+        env={'PATH': os.environ.get('PATH', '')},
+        port=9,
+    )
+    result = _verified_result(config)
+    result['probe'].update(
+        {
+            'probe_in_job': False,
+            'probe_exit_code': 1,
+            'probe_exited': True,
+            'probe_reported': False,
+            'probe_stdout': '',
+            'probe_stderr': 'Fatal Python error: failed to map image',
+            'evidence': {},
+        }
+    )
+    report = backend.interpret_probe_result(result, config)
+    assert report.verified is False
+    assert 'failed to map image' in report.reason
+    assert report.evidence['probe_exit_code'] == 1
+    assert report.evidence['probe_stderr'] == 'Fatal Python error: failed to map image'
+    assert report.evidence['probe_reported'] is False
+
+
+def test_a_child_that_never_ran_does_not_prove_a_limit(tmp_path: Path) -> None:
+    """A process that died while starting was not stopped by the limit."""
+    backend = WindowsAppContainerIsolation()
+    config = backend.build_probe_config(
+        _worktree(tmp_path),
+        env={'PATH': os.environ.get('PATH', '')},
+        port=9,
+    )
+    result = _verified_result(config)
+    result['probe']['cpu_limit_burner_started'] = False
+    result['probe']['kill_on_close_sleeper_started'] = False
+    report = backend.interpret_probe_result(result, config)
+    assert report.verified is False
+    assert report.resource_limits is False
+    assert report.process_isolated is False

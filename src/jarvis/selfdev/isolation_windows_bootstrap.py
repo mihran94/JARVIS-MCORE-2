@@ -48,6 +48,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -318,6 +319,21 @@ class _Api:
         kernel32.GetExitCodeProcess.restype = ctypes.c_int
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         kernel32.CloseHandle.restype = ctypes.c_int
+        kernel32.CreatePipe.argtypes = [
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+        ]
+        kernel32.CreatePipe.restype = ctypes.c_int
+        kernel32.ReadFile.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_void_p,
+        ]
+        kernel32.ReadFile.restype = ctypes.c_int
         kernel32.GetLastError.argtypes = []
         kernel32.GetLastError.restype = ctypes.c_uint32
         kernel32.SetHandleInformation.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
@@ -775,6 +791,70 @@ def inheritable_std_handles(api: _Api) -> tuple[int, int, int]:
     return resolved[0], resolved[1], resolved[2]
 
 
+def create_pipe(api: _Api) -> tuple[int, int]:
+    """Create an anonymous pipe. Returns (read end, write end).
+
+    The write end is the only half the sandboxed child ever sees. The read end
+    stays in this process, where the launcher can read what the child said.
+    """
+    read_end = ctypes.c_void_p()
+    write_end = ctypes.c_void_p()
+    if not api.kernel32.CreatePipe(ctypes.byref(read_end), ctypes.byref(write_end), None, 0):
+        raise BootstrapError(
+            'process',
+            f'a pipe for the sandboxed output could not be created: {_describe_error(api.last_error())}',
+        )
+    # The read end must not leak into the child, and the write end must be
+    # inheritable so the child can actually use it.
+    api.kernel32.SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0)
+    api.kernel32.SetHandleInformation(write_end, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+    return int(read_end.value or 0), int(write_end.value or 0)
+
+
+def read_pipe(api: _Api, handle: int, limit: int = 200_000) -> str:
+    """Read a pipe to its end and decode it as text.
+
+    A launcher that discards the output of the process it supervises cannot say
+    why that process failed. This is the channel that carries the answer.
+    """
+    collected = bytearray()
+    buffer = ctypes.create_string_buffer(4096)
+    while len(collected) < limit:
+        read = ctypes.c_uint32(0)
+        ok = api.kernel32.ReadFile(
+            ctypes.c_void_p(handle),
+            buffer,
+            ctypes.sizeof(buffer),
+            ctypes.byref(read),
+            None,
+        )
+        if not ok or read.value == 0:
+            break
+        collected.extend(buffer.raw[: read.value])
+    return collected.decode('utf-8', errors='replace')
+
+
+def parse_json_document(text: str) -> dict[str, Any] | None:
+    """The last JSON object in ``text``, or None when there is none."""
+    for line in reversed(text.splitlines()):
+        line = line.strip()
+        if not line.startswith('{'):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def process_is_running(api: _Api, process: int) -> bool:
+    """Whether the process is still alive. A zero wait answers this without blocking."""
+    waited = api.kernel32.WaitForSingleObject(ctypes.c_void_p(process), 0)
+    return waited == WAIT_TIMEOUT
+
+
 def create_child(
     api: _Api,
     *,
@@ -782,6 +862,8 @@ def create_child(
     cwd: str,
     env: dict[str, str],
     sid: int,
+    stdout_handle: int | None = None,
+    stderr_handle: int | None = None,
 ) -> tuple[int, int]:
     """Create a suspended child inside the AppContainer. Returns (process, thread)."""
     if argv and os.path.splitext(argv[0])[1].lower() in ('.cmd', '.bat'):
@@ -825,6 +907,12 @@ def create_child(
                 f'{_describe_error(api.last_error())}',
             )
         stdin, stdout, stderr = inheritable_std_handles(api)
+        # A caller that supplies its own handles wants the child to write there
+        # instead of to this launcher's streams.
+        if stdout_handle:
+            stdout = stdout_handle
+        if stderr_handle:
+            stderr = stderr_handle
         handles = [handle for handle in (stdin, stdout, stderr) if handle]
         if handles:
             handle_list = (ctypes.c_void_p * len(handles))(*handles)
@@ -939,28 +1027,77 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
 
     Returns the evidence and the job handle, which is zero once the handle has been
     closed on purpose.
+
+    Every child is observed through the same three channels: whether it was in the
+    job, how it ended, and what it printed. A launcher that cannot explain a child
+    that died is not proving anything; it is guessing.
     """
     probe = config['probe']
     worktree = config['cwd']
     result_path = Path(probe['result_path'])
     evidence: dict[str, Any] = {}
 
+    out_read, out_write = create_pipe(api)
+    err_read, err_write = create_pipe(api)
+    collected: dict[str, str] = {}
+
+    def drain(name: str, handle: int) -> None:
+        collected[name] = read_pipe(api, handle)
+
+    readers = [
+        threading.Thread(target=drain, args=('stdout', out_read), daemon=True),
+        threading.Thread(target=drain, args=('stderr', err_read), daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
     argv = [config['python'], '-c', probe['source'], json.dumps(probe['config'])]
-    process, thread = create_child(api, argv=argv, cwd=worktree, env=config['env'], sid=sid)
+    try:
+        process, thread = create_child(
+            api,
+            argv=argv,
+            cwd=worktree,
+            env=config['env'],
+            sid=sid,
+            stdout_handle=out_write,
+            stderr_handle=err_write,
+        )
+    finally:
+        # The parent must not hold the write ends open, or the readers never see the
+        # end of the child's output.
+        api.kernel32.CloseHandle(out_write)
+        api.kernel32.CloseHandle(err_write)
     try:
         assign_to_job(api, job, process)
         api.kernel32.ResumeThread(thread)
+        # The job membership is asked while the child is still alive. A process that
+        # has already exited is no longer in the job, so asking afterwards describes
+        # a corpse rather than the sandbox.
+        evidence['probe_in_job'] = is_in_job(api, process, job)
         exited, exit_code = wait_for_exit(api, process, deadline)
         evidence['probe_exit_code'] = exit_code
         evidence['probe_exited'] = exited
-        evidence['probe_in_job'] = is_in_job(api, process, job)
     finally:
         api.kernel32.CloseHandle(thread)
         api.kernel32.CloseHandle(process)
-    evidence['evidence'] = read_json(result_path) or {}
+    for reader in readers:
+        reader.join(timeout=30.0)
+        if not reader.is_alive():
+            api.kernel32.CloseHandle(out_read if reader is readers[0] else err_read)
+    stdout_text = collected.get('stdout', '')
+    stderr_text = collected.get('stderr', '')
+    evidence['probe_stdout'] = stdout_text[-4000:]
+    evidence['probe_stderr'] = stderr_text[-4000:]
+    # The child's own report is the authority. The result file is only a second
+    # channel: the sandboxed child may not be able to write inside the worktree, and
+    # a report that depends on that write is a report that disappears.
+    document = parse_json_document(stdout_text) or read_json(result_path) or {}
+    evidence['evidence'] = document
+    evidence['probe_reported'] = bool(document)
     remove(result_path)
 
-    # The per-process CPU limit must actually stop a runaway process.
+    # The per-process CPU limit must actually stop a runaway process. A child that
+    # died while starting was not stopped by the limit, so the check first proves the
+    # child was still running.
     burner, burner_thread = create_child(
         api,
         argv=[config['python'], '-c', 'while True:\n    pass\n'],
@@ -971,8 +1108,13 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     try:
         assign_to_job(api, job, burner)
         api.kernel32.ResumeThread(burner_thread)
+        burner_in_job = is_in_job(api, burner, job)
+        time.sleep(1.0)
+        burner_running = process_is_running(api, burner)
         exited, burner_code = wait_for_exit(api, burner, float(config['cpu_probe_timeout']))
-        evidence['cpu_limit_terminated'] = exited and burner_code != 0
+        evidence['cpu_limit_burner_started'] = burner_running
+        evidence['cpu_limit_burner_in_job'] = burner_in_job
+        evidence['cpu_limit_terminated'] = bool(exited and burner_code != 0 and burner_running)
         evidence['cpu_limit_exit_code'] = burner_code
     finally:
         api.kernel32.CloseHandle(burner_thread)
@@ -989,11 +1131,15 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     try:
         assign_to_job(api, job, sleeper)
         api.kernel32.ResumeThread(sleeper_thread)
-        time.sleep(0.5)
+        sleeper_in_job = is_in_job(api, sleeper, job)
+        time.sleep(1.0)
+        sleeper_running = process_is_running(api, sleeper)
+        evidence['kill_on_close_sleeper_started'] = sleeper_running
+        evidence['kill_on_close_sleeper_in_job'] = sleeper_in_job
         api.kernel32.CloseHandle(job)
         job = 0
         killed, killed_code = wait_for_exit(api, sleeper, 15.0)
-        evidence['kill_on_close_terminated'] = killed
+        evidence['kill_on_close_terminated'] = bool(killed and sleeper_running)
         evidence['kill_on_close_exit_code'] = killed_code
     finally:
         api.kernel32.CloseHandle(sleeper_thread)
