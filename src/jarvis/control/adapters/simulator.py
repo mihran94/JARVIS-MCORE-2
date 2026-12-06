@@ -56,6 +56,9 @@ class SimulatorAdapter:
     #: A simulated exercise proves the plumbing, never the application it imitates.
     evidence_kind = EVIDENCE_SIMULATED
 
+    #: The version of this implementation, recorded with every exercise.
+    adapter_version = '1.0.0'
+
     adapter_id: str = 'simulator'
     windows: list[SimWindow] = field(default_factory=list)
     clipboard: str = ''

@@ -310,3 +310,52 @@ Recovery performs no execution; verified work survives an abrupt process exit wi
 replay. HUD and CMD expose advance, recovery, resume/cancel and proof-gated completion.
 See `docs/MISSION_EXECUTION.md` for limits and acceptance evidence. General dynamic
 ReAct planning and actual Ollama/audio/desktop acceptance are still outstanding.
+
+## Blueprint reconciliation and the consolidated delivery branch, 2026-12-06
+
+Branch `dev/blueprint-completion-2026-12-06` from merged main `b3c69cf`. It carries
+the verified Notepad save, the owner-mediated Dot handoff, and the reconciliation of
+the blueprint v1.3 upgrade addendum and roadmap v1.4 with the source tree.
+
+**Documents now in the repository.** The blueprint v1.3 upgrade addendum and the
+complete execution roadmap v1.4 arrived as owner attachments and were not in the
+repository, so nothing in the tree could check itself against them. Both are now
+`docs/BLUEPRINT_v1_3_UPGRADE.md` and `docs/COMPLETE_EXECUTION_ROADMAP_v1_4.md`. The
+older v1.2 blueprint and the v1.3 roadmap are kept; the newest roadmap is the one the
+gap detector reads.
+
+**The requirement set is now complete in the machine-readable map.** The self-development
+gap detector reads the blueprint requirement table, and it never saw the nine v1.3
+requirements because their prefixes were not recognised and their document was absent.
+The prefixes are recognised, the addendum is read with its own column order, and
+`docs/TRACEABILITY.json` now carries all twenty-nine requirement ids with their real
+source and test files. A claim that names a file that is not on disk is now proved
+wrong by a test rather than believed.
+
+**COMP-01 gained a register that says what it knows.** Every known application now
+publishes the app version measured on this machine, the adapter version that was really
+exercised, the distinct actions exercised, the date, the limits and the evidence. The
+exercise ledger keeps the tested actions and the adapter version. A simulated exercise
+is recorded but never upgrades a capability status, so no application can claim
+`supported` before a live run exists.
+
+**The Dot handoff is owner-mediated, and says so.** `handoff-preview` displays an
+untrusted brief and nothing else: it opens no database, so it creates no mission, task,
+action, approval, result or evidence row, and it never grants an approval. The payload
+carries `trust: untrusted`, `outcome: review_required`, `dispatched: false` and
+`approval_granted: false`. `handoff-report` returns recorded status only: the
+document declares `verification: recorded_only`, a checkpoint carries
+`recorded_status` and `recorded_evidence_count`, and the goal, checkpoint titles,
+details, notes, output and paths are all excluded. This is **not** a ChatGPT
+connection: nothing in it authenticates a sender, polls an inbox, contacts a provider
+or sends a message.
+
+**The verified Notepad save** types a UTF-8 string into the reviewed window's own
+document control, saves it to a fresh file in the approved test workspace, and compares
+the saved bytes independently. The global clipboard is never touched. See
+`docs/NOTEPAD_SAVE_LIVE_TEST.md`.
+
+Still outstanding, unchanged: every live provider, the owner's Windows desktop, the
+voice acceptance, the Google grant, the phone pairing, the Windows display scaling and
+the owner's own screen review. The owner actions are listed in
+`docs/ACCEPTANCE_MATRIX.md` and `docs/PC_UPDATE_PREPARATION.md`.

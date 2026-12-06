@@ -185,3 +185,53 @@ def test_the_capability_report_lists_the_allow_listed_commands(app):
     programs = {item['program'] for item in report['command_broker']['commands']}
     assert 'ipconfig' in programs
     assert 'powershell' not in programs
+
+
+
+def test_the_register_names_the_app_and_adapter_version_the_actions_and_the_limits():
+    """COMP-01: a register row states what was really exercised and what it may not do."""
+    for row in capability_matrix():
+        assert 'app_version' in row
+        assert 'adapter_version' in row
+        assert 'tested_actions' in row
+        assert 'last_exercised_at' in row
+        assert 'limits' in row
+        assert isinstance(row['tested_actions'], list)
+        assert row['limits']
+
+
+def test_an_exercised_application_names_the_action_the_adapter_version_and_the_date():
+    """The evidence is specific: which action, which adapter version, on what day."""
+    ledger = ExerciseLedger()
+    ledger.record(
+        app_id='notepad',
+        adapter_id='simulator',
+        adapter_version='1.0.0',
+        kind=EVIDENCE_SIMULATED,
+        action='type_text',
+        detail='a simulated run',
+    )
+    ledger.record(
+        app_id='notepad',
+        adapter_id='simulator',
+        adapter_version='1.0.0',
+        kind=EVIDENCE_SIMULATED,
+        action='observe',
+        detail='a simulated run',
+    )
+    row = _row(capability_matrix(ledger=ledger), 'notepad')
+    assert row['tested_actions'] == ['type_text', 'observe']
+    assert row['adapter_version'] == '1.0.0'
+    assert row['last_exercised_at'] is not None
+    # A simulated exercise proves the plumbing, never the application: the run is
+    # recorded, but the capability status is not upgraded by it.
+    assert row['capability_status'] != 'supported'
+    assert row['evidence']['kind'] == 'not_exercised'
+
+
+def test_an_application_that_was_never_exercised_names_nothing_it_did_not_do():
+    ledger = ExerciseLedger()
+    row = _row(capability_matrix(ledger=ledger), 'chrome')
+    assert row['tested_actions'] == []
+    assert row['adapter_version'] is None
+    assert row['last_exercised_at'] is None

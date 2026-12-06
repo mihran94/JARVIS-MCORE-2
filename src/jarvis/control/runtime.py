@@ -112,6 +112,7 @@ class ControlRuntime:
         self.exercises.record(
             app_id=action.target.app_id,
             adapter_id=adapter.adapter_id,
+            adapter_version=getattr(adapter, 'adapter_version', None),
             kind=kind,
             action=action.kind.value,
             detail=f'{adapter.adapter_id} performed {action.kind.value} against {action.target.app_id}',

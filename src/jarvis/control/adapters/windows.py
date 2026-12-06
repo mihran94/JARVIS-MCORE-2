@@ -206,6 +206,10 @@ class WindowsAdapter:
     #: against it is live evidence.
     evidence_kind = EVIDENCE_LIVE_APPLICATION
 
+    #: The version of this implementation, recorded with every exercise so the
+    #: compatibility register names the code that was really run.
+    adapter_version = '1.0.0'
+
     adapter_id = 'windows'
 
     def __init__(self) -> None:

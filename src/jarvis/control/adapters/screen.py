@@ -28,6 +28,9 @@ class ScreenAdapter:
     #: A capture is taken from the owner's own desktop, so it is live evidence.
     evidence_kind = EVIDENCE_LIVE_APPLICATION
 
+    #: The version of this implementation, recorded with every exercise.
+    adapter_version = '1.0.0'
+
     adapter_id = 'screen'
 
     def __init__(self, *, storage: Path | None = None) -> None:

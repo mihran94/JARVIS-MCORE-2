@@ -43,6 +43,23 @@ _REQUIREMENT_PREFIXES: tuple[str, ...] = (
     'OFF',
     'MOB',
     'EXT',
+    # The blueprint v1.3 upgrade addendum adds these requirement families.
+    'UX',
+    'INT',
+    'MIS',
+    'ADP',
+    'SKILL',
+    'COMP',
+    'SETUP',
+    'QUAL',
+)
+
+#: Requirement rows in the blueprint v1.3 upgrade addendum, e.g.
+#: ``| UX-01 | P0 | ... | ... |``. The addendum carries the priority in the
+#: second column, not the third, so it needs its own reader.
+_ADDENDUM_ROW = re.compile(
+    r'^\|\s*([A-Z][A-Z0-9\-]{2,12})\s*\|\s*(P[0-3])\s*\|([^|]*)\|([^|]*)\|',
+    re.MULTILINE,
 )
 
 #: Task IDs in the roadmap's tables, e.g. ``| F3-07 | ... | ... |``.
@@ -99,8 +116,17 @@ def _read(path: Path) -> str:
         return ''
 
 
-def _requirement_ids(blueprint: Path, roadmap: Path | None) -> list[tuple[str, str, str, str]]:
-    """Return ``(id, title, priority, phase)`` for every requirement and task found."""
+def _requirement_ids(
+    blueprint: Path,
+    roadmap: Path | None,
+    addendum: Path | None = None,
+) -> list[tuple[str, str, str, str]]:
+    """Return ``(id, title, priority, phase)`` for every requirement and task found.
+
+    The blueprint v1.3 upgrade addendum extends the blueprint, so its requirement
+    rows are read as well. A requirement the addendum refines keeps the addendum's
+    priority and text, because that is the more specific requirement.
+    """
     found: dict[str, tuple[str, str, str, str]] = {}
 
     for match in _REQUIREMENT_ROW.finditer(_read(blueprint)):
@@ -110,6 +136,15 @@ def _requirement_ids(blueprint: Path, roadmap: Path | None) -> list[tuple[str, s
         if not any(req_id.startswith(prefix) for prefix in _REQUIREMENT_PREFIXES):
             continue
         found[req_id] = (req_id, title, priority, acceptance)
+
+    if addendum and addendum.is_file():
+        for match in _ADDENDUM_ROW.finditer(_read(addendum)):
+            req_id, priority, behaviour, evidence = (part.strip() for part in match.groups())
+            if not re.fullmatch(r'[A-Z][A-Z0-9\-]{2,12}', req_id):
+                continue
+            if not any(req_id.startswith(prefix) for prefix in _REQUIREMENT_PREFIXES):
+                continue
+            found[req_id] = (req_id, behaviour, priority, evidence)
 
     if roadmap and roadmap.is_file():
         for match in _TASK_ROW.finditer(_read(roadmap)):
@@ -215,22 +250,41 @@ def _classify_with_traceability(
     )
 
 
+def _newest_roadmap(project_root: Path) -> Path:
+    """The newest roadmap in the repository, falling back to the older one."""
+    docs = project_root / 'docs'
+    for name in (
+        'COMPLETE_EXECUTION_ROADMAP_v1_4.md',
+        'COMPLETE_EXECUTION_ROADMAP_v1_3.md',
+    ):
+        candidate = docs / name
+        if candidate.is_file():
+            return candidate
+    return docs / 'COMPLETE_EXECUTION_ROADMAP_v1_3.md'
+
+
 def detect_gaps(
     project_root: Path,
     *,
     blueprint: Path | None = None,
     roadmap: Path | None = None,
+    addendum: Path | None = None,
 ) -> list[Gap]:
-    """Find requirements with no implementation evidence in the source or test tree."""
+    """Find requirements with no implementation evidence in the source or test tree.
+
+    The blueprint is read together with the v1.3 upgrade addendum, and the newest
+    roadmap is read, so a requirement that only the addendum names is still tracked.
+    """
     project_root = Path(project_root)
     blueprint = blueprint or (project_root / 'docs' / 'MASTER_BLUEPRINT.md')
-    roadmap = roadmap or (project_root / 'docs' / 'COMPLETE_EXECUTION_ROADMAP_v1_3.md')
+    addendum = addendum or (project_root / 'docs' / 'BLUEPRINT_v1_3_UPGRADE.md')
+    roadmap = roadmap or _newest_roadmap(project_root)
 
     hits = _scan_tree(project_root)
     traceability = _load_traceability(project_root)
     gaps: list[Gap] = []
 
-    for req_id, title, priority, acceptance in _requirement_ids(blueprint, roadmap):
+    for req_id, title, priority, acceptance in _requirement_ids(blueprint, roadmap, addendum):
         text_evidence = sorted(set(hits.get(req_id, [])))
         claim = traceability.get(req_id)
         if isinstance(claim, dict):
