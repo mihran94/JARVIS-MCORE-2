@@ -209,6 +209,7 @@ def test_a_muted_microphone_never_reads_from_the_device(backend, manager):
     assert stream.reads == 0
     assert gate.delivered_frames == 0
     assert gate.suppressed_frames == 10
+    assert not stream.started
 
 
 def test_the_device_is_read_again_once_the_gate_is_open(backend, manager):
@@ -219,7 +220,15 @@ def test_the_device_is_read_again_once_the_gate_is_open(backend, manager):
     assert stream.reads == 0
     gate.set_muted(False)
     assert gate.read_frame() is not None
-    assert stream.reads == 1
+    assert stream.reads == 0
+    assert not stream.started
+    fresh = backend._module.streams[-1]
+    assert fresh is not stream
+    assert fresh.started and fresh.reads == 1
+    gate.close()
+    gate.set_muted(False)
+    assert not fresh.started
+    assert len(backend._module.streams) == 2
 
 
 # ------------------------------------------------------------------- device loss
@@ -305,3 +314,46 @@ def test_streams_bind_the_selected_nondefault_portaudio_indices():
     finally:
         capture.close()
         playback.close()
+
+
+def test_unmute_discards_the_old_stream_and_its_buffer(backend, manager):
+    gate = manager.open_capture(MIC)
+    old = backend._module.streams[-1]
+    old.read = lambda frames: (b"{\x00", False)
+    assert gate.read_frame().samples == (123,)
+    gate.set_muted(True)
+    assert not old.started
+    gate.set_muted(False)
+    assert gate.read_frame().samples == (1, 32767)
+    assert backend._module.streams[-1] is not old
+    gate.close()
+
+
+def test_failed_reopen_stays_muted(backend, manager):
+    gate = manager.open_capture(MIC)
+    gate.set_muted(True)
+    backend._module.lose(MIC)
+    with pytest.raises(NotFound):
+        gate.set_muted(False)
+    assert gate.muted
+    assert gate.read_frame() is None
+    assert not backend._module.streams[0].started
+    gate.close()
+
+
+def test_close_failure_refuses_unmute_and_can_retry(backend, manager):
+    gate = manager.open_capture(MIC)
+    stream = backend._module.streams[-1]
+    close = stream.close
+    stream.close = lambda: (_ for _ in ()).throw(OSError("device close failed"))
+    with pytest.raises(OSError):
+        gate.set_muted(True)
+    assert gate.muted
+    with pytest.raises(Refused):
+        gate.set_muted(False)
+    assert len(backend._module.streams) == 1
+    stream.close = close
+    gate.set_muted(True)
+    gate.set_muted(False)
+    assert len(backend._module.streams) == 2
+    gate.close()

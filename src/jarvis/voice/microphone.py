@@ -123,6 +123,7 @@ class SoundDeviceBackend:
             raise NotFound(f'Unknown audio device {device_id!r}')
         if device.kind != AudioDeviceKind.INPUT or not device.available:
             raise Refused(f'Audio device {device_id!r} is not an available input')
+        stream = None
         try:
             stream = module.RawInputStream(
                 device=int(device.device_id.rsplit(':', 1)[1]),
@@ -133,6 +134,8 @@ class SoundDeviceBackend:
             )
             stream.start()
         except Exception as exc:
+            if stream is not None:
+                stream.close()
             raise Refused(f'The microphone {device_id!r} could not be opened: {exc}') from exc
         return SoundDeviceCapture(
             device_id,
@@ -254,11 +257,10 @@ class SoundDeviceCapture:
         """Close the capture. Safe to call twice."""
         if self._closed:
             return
-        self._closed = True
         try:
             self._stream.stop()
+        finally:
             self._stream.close()
-        except Exception:
             self._closed = True
 
 
