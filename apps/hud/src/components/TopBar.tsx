@@ -1,5 +1,6 @@
 import type { CoreState } from '../types';
 import { ALL_STATES, UNAVAILABLE_STATES, formatTime } from '../derive';
+import type { Mode } from '../design/placement';
 
 interface TopBarProps {
   connected: boolean;
@@ -7,9 +8,11 @@ interface TopBarProps {
   provider: string | null;
   stopped: boolean;
   now: Date;
+  mode: Mode;
+  onToggleMode: () => void;
 }
 
-export function TopBar({ connected, wsOpen, provider, stopped, now }: TopBarProps) {
+export function TopBar({ connected, wsOpen, provider, stopped, now, mode, onToggleMode }: TopBarProps) {
   const connState = connected ? 'ok' : 'danger';
   const connText = connected
     ? wsOpen
@@ -45,6 +48,14 @@ export function TopBar({ connected, wsOpen, provider, stopped, now }: TopBarProp
         <span className="pill" data-state={stopped ? 'danger' : 'ok'}>
           {stopped ? 'Execution: STOPPED' : 'Execution: enabled'}
         </span>
+        <button
+          type="button"
+          className="btn"
+          data-testid="mode-toggle"
+          onClick={onToggleMode}
+        >
+          {mode === 'workspace' ? 'Compact corner' : 'Mission workspace'}
+        </button>
       </div>
     </header>
   );

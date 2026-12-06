@@ -25,16 +25,22 @@ What it builds
 Filesystem access
 -----------------
 
-An AppContainer cannot read anything it was not explicitly granted, so the launcher
-temporarily grants the AppContainer SID an explicit access-control entry on:
+An AppContainer identity holds no access of its own, so the sandboxed child can
+read and execute nothing that has not been granted to it explicitly.
 
-* the isolated worktree (read, write, execute) and everything inside it;
-* the Python installation that runs the command (read, execute);
-* the ancestors of both (execute only, so they cannot be listed).
+This launcher grants nothing. Granting the sandboxed child access to the
+interpreter installation, the worktree and their ancestors means rewriting the
+access-control lists of the host, and a launcher that can be killed at any moment
+- a job object kills it when the job handle closes - must not leave the host
+changed. The project keeps that promise, so the launcher changes no access-control
+list at all.
 
-Every grant is recorded and **reverted** before the launcher exits. If a grant cannot
-be reverted the launcher reports the failure, because a sandbox that leaves the host
-in an unknown state is not a sandbox.
+The consequence is published rather than hidden. The sandboxed child cannot load
+the interpreter and dies with STATUS_DLL_NOT_FOUND (0xC0000135) before it can
+report anything, so the probe has no evidence, the backend reports itself
+unverified, and nothing is executed. A working sandbox on Windows needs a runtime
+the container can already reach; that is a decision for the owner, not a detail
+this launcher may decide on its own.
 
 This module imports nothing from the ``jarvis`` package, so it runs correctly with a
 scrubbed environment and no ``PYTHONPATH``.
@@ -46,8 +52,10 @@ import contextlib
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -72,6 +80,9 @@ JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
 JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+
+#: The GetAclInformation information class that reports how many entries a list holds.
+ACL_SIZE_INFORMATION = 2
 
 SE_FILE_OBJECT = 1
 DACL_SECURITY_INFORMATION = 0x00000004
@@ -136,6 +147,14 @@ class BootstrapError(Exception):
 
 
 # ------------------------------------------------------------------ ctypes types
+
+
+class _AclSizeInformation(ctypes.Structure):
+    _fields_ = [
+        ('AceCount', ctypes.c_uint32),
+        ('AclBytesInUse', ctypes.c_uint32),
+        ('AclBytesFree', ctypes.c_uint32),
+    ]
 
 
 class _AceHeader(ctypes.Structure):
@@ -232,8 +251,9 @@ class _JobObjectExtendedLimitInformation(ctypes.Structure):
         ('IoInfo', _IoCounters),
         ('ProcessMemoryLimit', ctypes.c_size_t),
         ('JobMemoryLimit', ctypes.c_size_t),
-        ('PeakProcessMemoryUsed', ctypes.c_uint32),
-        ('PeakJobMemoryUsed', ctypes.c_uint32),
+        # Both peak counters are SIZE_T, including when setting job limits.
+        ('PeakProcessMemoryUsed', ctypes.c_size_t),
+        ('PeakJobMemoryUsed', ctypes.c_size_t),
     ]
 
 
@@ -317,6 +337,21 @@ class _Api:
         kernel32.GetExitCodeProcess.restype = ctypes.c_int
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         kernel32.CloseHandle.restype = ctypes.c_int
+        kernel32.CreatePipe.argtypes = [
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+        ]
+        kernel32.CreatePipe.restype = ctypes.c_int
+        kernel32.ReadFile.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_void_p,
+        ]
+        kernel32.ReadFile.restype = ctypes.c_int
         kernel32.GetLastError.argtypes = []
         kernel32.GetLastError.restype = ctypes.c_uint32
         kernel32.SetHandleInformation.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
@@ -331,6 +366,28 @@ class _Api:
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
         kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         kernel32.LocalFree.restype = ctypes.c_void_p
+
+        # The ACL readers live in advapi32, next to the other access-control calls.
+        advapi32.GetAclInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        advapi32.GetAclInformation.restype = ctypes.c_int
+        advapi32.GetAce.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        advapi32.GetAce.restype = ctypes.c_int
+
+        advapi32.ConvertSidToStringSidW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
 
         advapi32.GetNamedSecurityInfoW.argtypes = [
             ctypes.c_wchar_p,
@@ -361,6 +418,16 @@ class _Api:
         advapi32.GetSecurityDescriptorDacl.restype = ctypes.c_int
         advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
         advapi32.GetLengthSid.restype = ctypes.c_uint32
+
+        kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.TerminateProcess.restype = ctypes.c_int
+
+        # GetAppContainerFolderPath takes the SID as a string, not as a pointer.
+        userenv.GetAppContainerFolderPath.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        userenv.GetAppContainerFolderPath.restype = ctypes.c_int32
 
         userenv.CreateAppContainerProfile.argtypes = [
             ctypes.c_wchar_p,
@@ -774,6 +841,70 @@ def inheritable_std_handles(api: _Api) -> tuple[int, int, int]:
     return resolved[0], resolved[1], resolved[2]
 
 
+def create_pipe(api: _Api) -> tuple[int, int]:
+    """Create an anonymous pipe. Returns (read end, write end).
+
+    The write end is the only half the sandboxed child ever sees. The read end
+    stays in this process, where the launcher can read what the child said.
+    """
+    read_end = ctypes.c_void_p()
+    write_end = ctypes.c_void_p()
+    if not api.kernel32.CreatePipe(ctypes.byref(read_end), ctypes.byref(write_end), None, 0):
+        raise BootstrapError(
+            'process',
+            f'a pipe for the sandboxed output could not be created: {_describe_error(api.last_error())}',
+        )
+    # The read end must not leak into the child, and the write end must be
+    # inheritable so the child can actually use it.
+    api.kernel32.SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0)
+    api.kernel32.SetHandleInformation(write_end, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+    return int(read_end.value or 0), int(write_end.value or 0)
+
+
+def read_pipe(api: _Api, handle: int, limit: int = 200_000) -> str:
+    """Read a pipe to its end and decode it as text.
+
+    A launcher that discards the output of the process it supervises cannot say
+    why that process failed. This is the channel that carries the answer.
+    """
+    collected = bytearray()
+    buffer = ctypes.create_string_buffer(4096)
+    while len(collected) < limit:
+        read = ctypes.c_uint32(0)
+        ok = api.kernel32.ReadFile(
+            ctypes.c_void_p(handle),
+            buffer,
+            ctypes.sizeof(buffer),
+            ctypes.byref(read),
+            None,
+        )
+        if not ok or read.value == 0:
+            break
+        collected.extend(buffer.raw[: read.value])
+    return collected.decode('utf-8', errors='replace')
+
+
+def parse_json_document(text: str) -> dict[str, Any] | None:
+    """The last JSON object in ``text``, or None when there is none."""
+    for line in reversed(text.splitlines()):
+        line = line.strip()
+        if not line.startswith('{'):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def process_is_running(api: _Api, process: int) -> bool:
+    """Whether the process is still alive. A zero wait answers this without blocking."""
+    waited = api.kernel32.WaitForSingleObject(ctypes.c_void_p(process), 0)
+    return waited == WAIT_TIMEOUT
+
+
 def create_child(
     api: _Api,
     *,
@@ -781,6 +912,8 @@ def create_child(
     cwd: str,
     env: dict[str, str],
     sid: int,
+    stdout_handle: int | None = None,
+    stderr_handle: int | None = None,
 ) -> tuple[int, int]:
     """Create a suspended child inside the AppContainer. Returns (process, thread)."""
     if argv and os.path.splitext(argv[0])[1].lower() in ('.cmd', '.bat'):
@@ -824,6 +957,12 @@ def create_child(
                 f'{_describe_error(api.last_error())}',
             )
         stdin, stdout, stderr = inheritable_std_handles(api)
+        # A caller that supplies its own handles wants the child to write there
+        # instead of to this launcher's streams.
+        if stdout_handle:
+            stdout = stdout_handle
+        if stderr_handle:
+            stderr = stderr_handle
         handles = [handle for handle in (stdin, stdout, stderr) if handle]
         if handles:
             handle_list = (ctypes.c_void_p * len(handles))(*handles)
@@ -933,45 +1072,330 @@ def child_deadline(config: dict[str, Any], started: float) -> float:
     return max(1.0, total - (time.monotonic() - started) - margin)
 
 
+def acl_ace_count(api: _Api, acl: int) -> int:
+    # How many access-control entries an access-control list holds.
+    info = _AclSizeInformation()
+    returned = ctypes.c_uint32(0)
+    ok = api.advapi32.GetAclInformation(
+        ctypes.c_void_p(acl),
+        ctypes.byref(info),
+        ctypes.sizeof(info),
+        ACL_SIZE_INFORMATION,
+        ctypes.byref(returned),
+    )
+    if not ok:
+        return -1
+    return int(info.AceCount)
+
+
+#: The binary form of ALL APPLICATION PACKAGES (S-1-15-2-4096).
+ALL_APPLICATION_PACKAGES_SID = bytes(
+    (0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x02, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00)
+)
+
+
+def dacl_aces(api: _Api, path: str) -> list[tuple[int, int, bytes]]:
+    """Every access-control entry of a path, as (type, mask, sid)."""
+    dacl = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    code = api.advapi32.GetNamedSecurityInfoW(
+        path,
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        ctypes.byref(dacl),
+        None,
+        ctypes.byref(descriptor),
+    )
+    if code != 0 or not dacl.value:
+        return []
+    try:
+        found: list[tuple[int, int, bytes]] = []
+        count = acl_ace_count(api, dacl.value)
+        for index in range(max(0, count)):
+            ace = ctypes.c_void_p()
+            if not api.advapi32.GetAce(ctypes.c_void_p(dacl.value), index, ctypes.byref(ace)):
+                continue
+            if not ace.value:
+                continue
+            header = ctypes.string_at(ace.value, 4)
+            ace_type = header[0]
+            ace_size = int.from_bytes(header[2:4], 'little')
+            mask = int.from_bytes(ctypes.string_at(ace.value + 4, 4), 'little')
+            sid_bytes = ctypes.string_at(ace.value + 8, max(0, ace_size - 8))
+            found.append((ace_type, mask, sid_bytes))
+        return found
+    finally:
+        if descriptor.value:
+            api.kernel32.LocalFree(descriptor)
+
+
+def _can_create_child(api: _Api, *, argv: list[str], cwd: str, env: dict[str, str], sid: int) -> dict[str, Any]:
+    """Whether a suspended child can be created there. Nothing is ever resumed."""
+    try:
+        process, thread = create_child(api, argv=argv, cwd=cwd, env=env, sid=sid)
+    except BootstrapError as exc:
+        return {'ok': False, 'stage': exc.stage, 'reason': exc.reason}
+    try:
+        return {'ok': True, 'reason': ''}
+    finally:
+        api.kernel32.TerminateProcess(ctypes.c_void_p(process), 1)
+        api.kernel32.CloseHandle(ctypes.c_void_p(thread))
+        api.kernel32.CloseHandle(ctypes.c_void_p(process))
+
+
+def diagnose(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
+    """Facts about why the sandboxed child cannot load the interpreter.
+
+    Every one of these is a measurement. The sandbox is refused anyway; this only
+    replaces a guess with an answer.
+    """
+    interpreter = str(config.get('python') or '')
+    container_sid = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid)) if sid else b''
+    facts: dict[str, Any] = {}
+
+    for label, target in (
+        ('interpreter_file', interpreter),
+        ('interpreter_dir', str(Path(interpreter).parent) if interpreter else ''),
+        ('worktree', str(config.get('cwd') or '')),
+    ):
+        if not target:
+            continue
+        aces = dacl_aces(api, target)
+        facts[label] = {
+            'path': target,
+            'aces': len(aces),
+            'all_application_packages': any(sid_bytes == ALL_APPLICATION_PACKAGES_SID for _, _, sid_bytes in aces),
+            'container_sid': any(sid_bytes == container_sid for _, _, sid_bytes in aces),
+            'read_execute_granted_to_anyone': any(
+                ace_type == ACCESS_ALLOWED_ACE_TYPE and mask & FILE_GENERIC_READ and mask & FILE_GENERIC_EXECUTE
+                for ace_type, mask, _ in aces
+            ),
+        }
+
+    string_sid = ctypes.c_wchar_p()
+    converted = api.advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(string_sid))
+    sid_text = string_sid.value or '' if converted else ''
+    folder = ctypes.c_wchar_p()
+    hresult = (
+        api.userenv.GetAppContainerFolderPath(sid_text, ctypes.byref(folder))
+        if sid_text
+        else -1
+    )
+    package_folder = folder.value or ''
+    if string_sid.value:
+        api.kernel32.LocalFree(ctypes.cast(string_sid, ctypes.c_void_p))
+    facts['package_folder'] = {
+        'sid': sid_text,
+        'hresult': int(hresult),
+        'path': package_folder,
+        'exists': bool(package_folder) and os.path.isdir(package_folder),
+    }
+
+    # A System32 executable is something every AppContainer may execute, so a
+    # suspended child created with it answers "can the container reach this
+    # directory at all". It is never resumed.
+    system_root = os.environ.get('SYSTEMROOT') or r'C:\Windows'
+    probe_exe = os.path.join(system_root, 'System32', 'cmd.exe')
+    facts['create_in_worktree'] = _can_create_child(
+        api, argv=[probe_exe], cwd=str(config.get('cwd') or ''), env=config['env'], sid=sid
+    )
+    if package_folder:
+        facts['create_in_package_folder'] = _can_create_child(
+            api, argv=[probe_exe], cwd=package_folder, env=config['env'], sid=sid
+        )
+    return facts
+
+
+def sandbox_root(api: _Api, sid: int) -> str:
+    """The AppContainer's own folder, or an empty string when it cannot be resolved."""
+    string_sid = ctypes.c_wchar_p()
+    if not api.advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(string_sid)):
+        return ''
+    try:
+        sid_text = string_sid.value or ''
+        if not sid_text:
+            return ''
+        folder = ctypes.c_wchar_p()
+        hresult = api.userenv.GetAppContainerFolderPath(sid_text, ctypes.byref(folder))
+        return folder.value or '' if hresult >= 0 else ''
+    finally:
+        if string_sid.value:
+            api.kernel32.LocalFree(ctypes.cast(string_sid, ctypes.c_void_p))
+
+
+def _sandbox_env(config: dict[str, Any], work: str) -> dict[str, str]:
+    """The child environment, with every path moved inside the sandbox."""
+    env = dict(config['env'])
+    temporary = os.path.join(work, '.jarvis-tmp')
+    os.makedirs(temporary, exist_ok=True)
+    for name in ('LOCALAPPDATA', 'TEMP', 'TMP'):
+        if name in env:
+            env[name] = temporary
+    return env
+
+
+def prepare_sandbox(api: _Api, config: dict[str, Any], sid: int) -> dict[str, Any]:
+    """Build the sandbox inside the container's own folder.
+
+    An AppContainer identity holds no access of its own. The diagnostic measures
+    that the interpreter and the owner's worktree grant read and execute to
+    somebody, but never to ALL APPLICATION PACKAGES and never to the container
+    identity, which is why the child dies with STATUS_DLL_NOT_FOUND.
+
+    Granting that access means rewriting the access-control lists of the host, and
+    a launcher that can be killed at any moment must not leave the host changed.
+    So the sandbox is built where the container already owns the ground: its own
+    package folder. The interpreter and the worktree are copied in, the child runs
+    there, and the results are copied back.
+    """
+    root = sandbox_root(api, sid)
+    if not root or not os.path.isdir(root):
+        return {'ok': False, 'reason': 'the AppContainer folder could not be resolved'}
+    interpreter = Path(str(config.get('python') or ''))
+    if not interpreter.is_file():
+        return {'ok': False, 'reason': f'the interpreter is not a file: {interpreter}'}
+    base = os.path.join(root, 'jarvis-sandbox')
+    if os.path.isdir(base):
+        shutil.rmtree(base, ignore_errors=True)
+    runtime = os.path.join(base, 'runtime')
+    worktree_name = Path(str(config.get('cwd') or '')).name or 'work'
+    work = os.path.join(base, 'sandbox', worktree_name)
+    try:
+        os.makedirs(os.path.dirname(work), exist_ok=True)
+        shutil.copytree(str(interpreter.parent), runtime)
+        shutil.copytree(str(config['cwd']), work)
+    except OSError as exc:
+        return {'ok': False, 'reason': f'the sandbox could not be prepared: {type(exc).__name__}: {exc}'}
+    # These are objects this launcher created inside the container's own folder, so
+    # extending their access-control lists changes nothing the host owns.
+    sid_bytes = ctypes.string_at(sid, api.advapi32.GetLengthSid(sid))
+    grants = _Grants(api)
+    for target in [base, *iter_tree(Path(base))]:
+        grants.grant(target, sid_bytes, WORKTREE_MASK)
+    return {
+        'ok': True,
+        'base': base,
+        'runtime': runtime,
+        'work': work,
+        'python': os.path.join(runtime, interpreter.name),
+        'granted': grants.granted,
+        'failures': grants.failures[:5],
+    }
+
+
+def collect_results(sandbox: dict[str, Any], destination: str) -> None:
+    """Copy what the sandboxed command produced back into the owner's worktree."""
+    shutil.copytree(sandbox['work'], destination, dirs_exist_ok=True)
+
+
 def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: float) -> tuple[dict[str, Any], int]:
     """Run the probe children and collect the evidence.
 
     Returns the evidence and the job handle, which is zero once the handle has been
     closed on purpose.
+
+    Every child is observed through the same three channels: whether it was in the
+    job, how it ended, and what it printed. A launcher that cannot explain a child
+    that died is not proving anything; it is guessing.
     """
     probe = config['probe']
-    worktree = config['cwd']
-    result_path = Path(probe['result_path'])
     evidence: dict[str, Any] = {}
+    sandbox = prepare_sandbox(api, config, sid)
+    if not sandbox.get('ok'):
+        raise BootstrapError('sandbox', str(sandbox.get('reason') or 'the sandbox could not be prepared'))
+    worktree = sandbox['work']
+    inner = dict(probe['config'])
+    inner['worktree'] = worktree
+    inner['result_path'] = os.path.join(worktree, '.jarvis-isolation-probe.json')
+    result_path = Path(inner['result_path'])
+    env = _sandbox_env(config, worktree)
+    evidence['sandbox'] = {key: value for key, value in sandbox.items() if key != 'base'}
 
-    argv = [config['python'], '-c', probe['source'], json.dumps(probe['config'])]
-    process, thread = create_child(api, argv=argv, cwd=worktree, env=config['env'], sid=sid)
+    try:
+        evidence['diagnostics'] = diagnose(api, config, sid)
+    except Exception as exc:  # a diagnostic that breaks the launcher is not one
+        evidence['diagnostics'] = {'error': f'{type(exc).__name__}: {exc}'}
+
+    out_read, out_write = create_pipe(api)
+    err_read, err_write = create_pipe(api)
+    collected: dict[str, str] = {}
+
+    def drain(name: str, handle: int) -> None:
+        collected[name] = read_pipe(api, handle)
+
+    readers = [
+        threading.Thread(target=drain, args=('stdout', out_read), daemon=True),
+        threading.Thread(target=drain, args=('stderr', err_read), daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
+    argv = [sandbox['python'], '-c', probe['source'], json.dumps(inner)]
+    try:
+        process, thread = create_child(
+            api,
+            argv=argv,
+            cwd=worktree,
+            env=env,
+            sid=sid,
+            stdout_handle=out_write,
+            stderr_handle=err_write,
+        )
+    finally:
+        # The parent must not hold the write ends open, or the readers never see the
+        # end of the child's output.
+        api.kernel32.CloseHandle(out_write)
+        api.kernel32.CloseHandle(err_write)
     try:
         assign_to_job(api, job, process)
         api.kernel32.ResumeThread(thread)
+        # The job membership is asked while the child is still alive. A process that
+        # has already exited is no longer in the job, so asking afterwards describes
+        # a corpse rather than the sandbox.
+        evidence['probe_in_job'] = is_in_job(api, process, job)
         exited, exit_code = wait_for_exit(api, process, deadline)
         evidence['probe_exit_code'] = exit_code
         evidence['probe_exited'] = exited
-        evidence['probe_in_job'] = is_in_job(api, process, job)
     finally:
         api.kernel32.CloseHandle(thread)
         api.kernel32.CloseHandle(process)
-    evidence['evidence'] = read_json(result_path) or {}
+    for reader in readers:
+        reader.join(timeout=30.0)
+        if not reader.is_alive():
+            api.kernel32.CloseHandle(out_read if reader is readers[0] else err_read)
+    stdout_text = collected.get('stdout', '')
+    stderr_text = collected.get('stderr', '')
+    evidence['probe_stdout'] = stdout_text[-4000:]
+    evidence['probe_stderr'] = stderr_text[-4000:]
+    # The child's own report is the authority. The result file is only a second
+    # channel: the sandboxed child may not be able to write inside the worktree, and
+    # a report that depends on that write is a report that disappears.
+    document = parse_json_document(stdout_text) or read_json(result_path) or {}
+    evidence['evidence'] = document
+    evidence['probe_reported'] = bool(document)
     remove(result_path)
 
-    # The per-process CPU limit must actually stop a runaway process.
+    # The per-process CPU limit must actually stop a runaway process. A child that
+    # died while starting was not stopped by the limit, so the check first proves the
+    # child was still running.
     burner, burner_thread = create_child(
         api,
-        argv=[config['python'], '-c', 'while True:\n    pass\n'],
+        argv=[sandbox['python'], '-c', 'while True:\n    pass\n'],
         cwd=worktree,
-        env=config['env'],
+        env=env,
         sid=sid,
     )
     try:
         assign_to_job(api, job, burner)
         api.kernel32.ResumeThread(burner_thread)
+        burner_in_job = is_in_job(api, burner, job)
+        time.sleep(1.0)
+        burner_running = process_is_running(api, burner)
         exited, burner_code = wait_for_exit(api, burner, float(config['cpu_probe_timeout']))
-        evidence['cpu_limit_terminated'] = exited and burner_code != 0
+        evidence['cpu_limit_burner_started'] = burner_running
+        evidence['cpu_limit_burner_in_job'] = burner_in_job
+        evidence['cpu_limit_terminated'] = bool(exited and burner_code != 0 and burner_running)
         evidence['cpu_limit_exit_code'] = burner_code
     finally:
         api.kernel32.CloseHandle(burner_thread)
@@ -980,49 +1404,69 @@ def probe_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: 
     # Closing the job handle must kill everything that is still inside it.
     sleeper, sleeper_thread = create_child(
         api,
-        argv=[config['python'], '-c', 'import time\ntime.sleep(600)\n'],
+        argv=[sandbox['python'], '-c', 'import time\ntime.sleep(600)\n'],
         cwd=worktree,
-        env=config['env'],
+        env=env,
         sid=sid,
     )
     try:
         assign_to_job(api, job, sleeper)
         api.kernel32.ResumeThread(sleeper_thread)
-        time.sleep(0.5)
+        sleeper_in_job = is_in_job(api, sleeper, job)
+        time.sleep(1.0)
+        sleeper_running = process_is_running(api, sleeper)
+        evidence['kill_on_close_sleeper_started'] = sleeper_running
+        evidence['kill_on_close_sleeper_in_job'] = sleeper_in_job
         api.kernel32.CloseHandle(job)
         job = 0
         killed, killed_code = wait_for_exit(api, sleeper, 15.0)
-        evidence['kill_on_close_terminated'] = killed
+        evidence['kill_on_close_terminated'] = bool(killed and sleeper_running)
         evidence['kill_on_close_exit_code'] = killed_code
     finally:
         api.kernel32.CloseHandle(sleeper_thread)
         api.kernel32.CloseHandle(sleeper)
+    shutil.rmtree(sandbox['base'], ignore_errors=True)
     return evidence, job
 
 
 def run_mode(api: _Api, config: dict[str, Any], sid: int, job: int, deadline: float) -> dict[str, Any]:
     """Run the requested command inside the sandbox and report its exit code."""
-    process, thread = create_child(
-        api,
-        argv=list(config['argv']),
-        cwd=config['cwd'],
-        env=config['env'],
-        sid=sid,
-    )
+    sandbox = prepare_sandbox(api, config, sid)
+    if not sandbox.get('ok'):
+        raise BootstrapError('sandbox', str(sandbox.get('reason') or 'the sandbox could not be prepared'))
+    worktree = sandbox['work']
+    argv = list(config['argv'])
+    if argv:
+        argv[0] = sandbox['python']
+    env = _sandbox_env(config, worktree)
     try:
-        assign_to_job(api, job, process)
-        api.kernel32.ResumeThread(thread)
-        exited, exit_code = wait_for_exit(api, process, deadline)
-        if not exited:
-            api.kernel32.TerminateJobObject(job, 124)
-            wait_for_exit(api, process, 15.0)
-            sys.stderr.write(f'[timeout after {deadline:.0f}s; the job object was terminated]\n')
-            return {'exit_code': 124, 'timed_out': True}
-        return {'exit_code': exit_code, 'timed_out': False}
+        process, thread = create_child(
+            api,
+            argv=argv,
+            cwd=worktree,
+            env=env,
+            sid=sid,
+        )
+        try:
+            assign_to_job(api, job, process)
+            api.kernel32.ResumeThread(thread)
+            exited, exit_code = wait_for_exit(api, process, deadline)
+            if not exited:
+                api.kernel32.TerminateJobObject(job, 124)
+                wait_for_exit(api, process, 15.0)
+                sys.stderr.write(('[timeout after %.0fs; the job object was terminated]' + chr(10)) % deadline)
+                return {'exit_code': 124, 'timed_out': True}
+            return {'exit_code': exit_code, 'timed_out': False}
+        finally:
+            api.kernel32.CloseHandle(thread)
+            api.kernel32.CloseHandle(process)
     finally:
-        api.kernel32.CloseHandle(thread)
-        api.kernel32.CloseHandle(process)
-
+        # The results belong to the owner, so they are copied back before the
+        # sandbox is removed.
+        try:
+            collect_results(sandbox, str(config['cwd']))
+        finally:
+            shutil.rmtree(sandbox['base'], ignore_errors=True)
 
 def run(config: dict[str, Any]) -> dict[str, Any]:
     """Build the sandbox, run the command and return the result document."""

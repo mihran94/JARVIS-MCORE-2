@@ -77,9 +77,14 @@ class ToolBroker:
         self._grant = grant
 
     # ------------------------------------------------------------------ dispatch
-    def dispatch(self, *, action_id: str, deadline_seconds: float) -> dict[str, Any]:
+    def dispatch(self, *, action_id: str, deadline_seconds: float, _mission_token: str | None = None) -> dict[str, Any]:
         """Execute one action. Policy denials are recorded, not raised."""
         started = now()
+        from ..missions.guards import task_permitted
+
+        task_id = self.repos.get_action(action_id)['task_id']
+        if not task_permitted(self.repos.db, task_id, _mission_token):
+            raise Refused('Mission is not active or this execution does not own its operation')
 
         existing = self.repos.get_result(action_id)
         if existing is not None:
@@ -205,8 +210,13 @@ class ToolBroker:
 
         # Persist the claim in its own committed transaction BEFORE any effect, so a crash
         # can never return a claimed action to the approved pool.
-        with self.repos.db.tx():
-            self.repos.update_action(proposal.action_id, ts=now(), status=ActionStatus.RUNNING.value)
+        with self.repos.db.tx() as claim:
+            if self.repos.is_stopped() or not task_permitted(self.repos.db, proposal.task_id, _mission_token):
+                raise Refused('Mission or emergency stop changed before dispatch')
+            claim.execute('UPDATE actions SET status = ?, updated_at = ? WHERE action_id = ? AND status = ?',
+                          (ActionStatus.RUNNING.value, now(), proposal.action_id, ActionStatus.APPROVED.value))
+            if claim.rowcount != 1:
+                raise Refused('The action was already claimed or cancelled')
             self.audit.append(
                 event='dispatch_started',
                 actor=self.actor,
@@ -224,6 +234,9 @@ class ToolBroker:
             data_root=self.data_root,
             deadline_monotonic=monotonic() + max(1.0, deadline_seconds),
             approved_target=proposal.target,
+            # The tool sends this key with an external request, so a repeat can be
+            # refused at the destination and a lost response can be reconciled.
+            idempotency_key=proposal.idempotency_key,
         )
 
         try:
@@ -314,7 +327,7 @@ class ToolBroker:
                 output=dumps(safe_output),
                 evidence_ids=dumps([record.evidence_id for record in records]),
                 cost=cost,
-                provider_id='mock',
+                provider_id=self.repos.get_task(proposal.task_id)['provider_id'],
                 error_code=error_code,
                 retryable=0,
             )

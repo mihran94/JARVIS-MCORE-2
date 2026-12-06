@@ -32,11 +32,12 @@ def _emit(payload: Any) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='jarvis',
-        description='JARVIS M-CORE 2.0 - Phase 1 safe core. Mock provider only; no network, no AI inference.',
+        description='JARVIS M-CORE 2.0 - Safe core. Mock by default; owner-selected loopback Ollama planning is optional.',
     )
     parser.add_argument('--version', action='version', version=f'jarvis-mcore-2 {__version__}')
     parser.add_argument('--root', type=Path, default=default_root(), help='Private owner-controlled data directory')
-    parser.add_argument('--provider', default='mock', help='Provider adapter (Phase 1: mock only)')
+    parser.add_argument('--provider', default='mock', help='Provider adapter: mock (default) or ollama-local')
+    parser.add_argument('--local-model', default=None, help='Exact already installed Ollama model; no download')
     parser.add_argument(
         '--profile',
         default=None,
@@ -46,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest='command', required=True)
 
     sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
+    sub.add_parser('setup', help='Guided setup: what is ready, what is missing, what to run next')
+
+    p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
+    p.add_argument('action', choices=['status', 'set', 'clear'])
+    p.add_argument('provider', nargs='?', default=None)
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
     sub.add_parser('recover', help='Startup scan; never re-dispatches an interrupted task')
@@ -67,6 +73,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser('deny', help='Deny one action and cancel its task')
     p.add_argument('action_id')
+
+    p = sub.add_parser('mission-advance', help='Advance an unchanged checkpoint plan; stops for exact approvals')
+    p.add_argument('mission_id')
+    p.add_argument('--plan-version', type=int, required=True)
+    p.add_argument('--checkpoint', required=True)
+    for name in ('mission-show', 'mission-recover'):
+        p = sub.add_parser(name)
+        p.add_argument('mission_id')
 
     p = sub.add_parser('audit', help='Recent audit events and chain verification')
     p.add_argument('--limit', type=int, default=50)
@@ -98,8 +112,76 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _credential_command(args: argparse.Namespace) -> int:
+    """Guided local credential entry.
+
+    The value is read with echo disabled and is never accepted on the command line,
+    where it would land in a shell history and in the process list. Nothing here
+    prints a credential: status answers with booleans.
+    """
+    from .core.credential_file import FileCredentialStore
+    from .voice.credentials import CREDENTIAL_ENV_VARS, EnvironmentCredentialStore
+
+    path = args.root / 'credentials.json'
+    file_store = FileCredentialStore(path)
+    env_store = EnvironmentCredentialStore()
+
+    if args.action == 'status':
+        rows = [
+            {
+                'provider_id': provider_id,
+                'environment_variable': name,
+                'in_environment': env_store.has(provider_id),
+                'in_file': file_store.has(provider_id),
+            }
+            for provider_id, name in sorted(CREDENTIAL_ENV_VARS.items())
+        ]
+        _emit({'credential_file': str(path), 'providers': rows, 'note': 'values are never printed'})
+        return EXIT_OK
+
+    if args.provider is None:
+        print('A provider id is required for this action.', file=sys.stderr)
+        return EXIT_REFUSED
+    if args.provider not in CREDENTIAL_ENV_VARS:
+        print(f'Unknown provider: {args.provider!r}. Known: {sorted(CREDENTIAL_ENV_VARS)}', file=sys.stderr)
+        return EXIT_REFUSED
+
+    if args.action == 'set':
+        import getpass
+
+        value = getpass.getpass(f'Credential for {args.provider} (input is hidden): ')
+        if not value.strip():
+            print('Refused: an empty credential is not stored.', file=sys.stderr)
+            return EXIT_REFUSED
+        file_store.set(args.provider, value.strip())
+        _emit(
+            {
+                'provider_id': args.provider,
+                'stored': True,
+                'credential_file': str(path),
+                'note': 'the value was never printed and is not in this output',
+            }
+        )
+        return EXIT_OK
+
+    removed = file_store.clear(args.provider)
+    _emit({'provider_id': args.provider, 'removed': removed})
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.command == 'credential':
+        # Never opens the database: a credential must not depend on a running state.
+        try:
+            return _credential_command(args)
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            return EXIT_REFUSED
 
     if args.command == 'doctor':
         # Deliberately opens no database and creates no directory.
@@ -141,12 +223,29 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_REFUSED
 
     try:
-        with App.open(args.root, provider=args.provider, profile=args.profile) as app:
+        with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
 
+            if args.command == 'mission-advance':
+                result = app.mission_runner.advance(args.mission_id, expected_version=args.plan_version,
+                                                    checkpoint_id=args.checkpoint)
+                _emit(result)
+                return EXIT_REFUSED if result['outcome'] == 'blocked' else EXIT_OK
+            if args.command == 'mission-recover':
+                _emit(app.mission_runner.recover(args.mission_id))
+                return EXIT_OK
+            if args.command == 'mission-show':
+                _emit(app.missions.get(args.mission_id).as_dict() | {'execution': app.mission_runner.info(args.mission_id)})
+                return EXIT_OK
             if args.command == 'status':
                 _emit(orchestrator.status())
                 return EXIT_OK
+            if args.command == 'setup':
+                # The guided setup only reads: it measures the live state and
+                # prints the next command. It never installs or spends anything.
+                report = app.setup.report()
+                _emit(report)
+                return EXIT_OK if report['ready'] else EXIT_REFUSED
             if args.command == 'capabilities':
                 _emit(orchestrator.capabilities())
                 return EXIT_OK

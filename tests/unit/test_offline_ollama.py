@@ -202,3 +202,25 @@ def test_capability_report_of_a_disabled_runtime_says_disabled() -> None:
     assert report['status'] == 'disabled'
     assert report['available'] is False
     assert report['network_requests'] is False
+
+
+@pytest.mark.parametrize('metadata', [
+    {'remote_model': 'upstream-model'}, {'remote_host': 'https://upstream.invalid'}, {'remote_host': None},
+])
+def test_remote_backed_model_is_not_generated_or_pulled(metadata):
+    class RemoteInventory(FakeTransport):
+        def call(self, method, path, payload=None):
+            super().call(method, path, payload)
+            assert (method, path) == ('GET', '/api/tags')
+            return {'models': [{'name': 'approved:1b', **metadata}]}
+
+    transport = RemoteInventory()
+    adapter = OllamaAdapter(
+        enabled=True, transport=transport, approved_models={'approved:1b'}, allow_download=True,
+    )
+    assert adapter.list_models() == []
+    with pytest.raises(Refused):
+        adapter.generate('approved:1b', 'do not send this')
+    with pytest.raises(Refused, match='remote-backed'):
+        adapter.ensure_model('approved:1b')
+    assert all(call[1] == '/api/tags' for call in transport.calls)

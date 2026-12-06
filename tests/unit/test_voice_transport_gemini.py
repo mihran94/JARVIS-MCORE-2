@@ -145,7 +145,7 @@ def test_the_setup_message_follows_the_documented_shape(store, connector, clock,
     transport = build(store, connector, clock, sleeper)
     transport.open(spec())
     sent = json.loads(connector.opened[0].sent[0])
-    assert sent['setup']['model'] == 'models/gemini-2.0-flash-live-001'
+    assert sent['setup']['model'] == 'models/gemini-4-live'
     assert sent['setup']['generationConfig']['responseModalities'] == ['AUDIO']
     assert sent['setup']['inputAudioTranscription'] == {}
     assert sent['setup']['outputAudioTranscription'] == {}
@@ -343,7 +343,7 @@ def test_a_dropped_connection_is_reconnected(store, clock, sleeper):
     # one call for the session, one for the reconnect that worked and two for the
     # bounded reconnect attempts that failed
     assert len(connector.calls) == 4
-    assert json.loads(second.sent[0])['setup']['model'] == 'models/gemini-2.0-flash-live-001'
+    assert json.loads(second.sent[0])['setup']['model'] == 'models/gemini-4-live'
 
 
 def test_a_session_that_only_times_out_ends_when_its_budget_is_spent(store, clock, sleeper):

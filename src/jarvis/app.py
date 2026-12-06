@@ -18,6 +18,7 @@ from .approvals.service import ApprovalService
 from .audit.log import AuditLog
 from .config import PROFILE_MODES, Config
 from .control.runtime import ControlRuntime, build_default_runtime
+from .core.credential_file import FileCredentialStore
 from .core.errors import Refused
 from .core.paths import checked_directory, default_root
 from .creative import build_creative_studio
@@ -28,6 +29,7 @@ from .integrations.transports import build_integration_registry
 from .markets import build_paper_trading
 from .mcp import McpRegistry, McpToolGateway
 from .memory import build_memory_service
+from .missions import MissionTracker
 from .mobile import build_mobile_companion
 from .office import build_office_assistant
 from .offline import build_offline_stack
@@ -37,6 +39,7 @@ from .providers.mock import MockProvider
 from .providers.router import ProviderRouter
 from .scheduler import build_scheduler
 from .selfdev.pipeline import SelfDevPipeline
+from .setup import SetupGuide
 from .storage.db import Database
 from .storage.migrations import apply as apply_migrations
 from .storage.repositories import Repositories
@@ -44,9 +47,10 @@ from .tasks.orchestrator import Orchestrator
 from .tools.broker import ToolBroker
 from .tools.builtin import build_registry
 from .voice import VoiceService
+from .voice.settings import ProviderSettingsService
 from .youtube import build_youtube_studio
 
-SUPPORTED_PROVIDERS = ('mock',)
+SUPPORTED_PROVIDERS = ('mock', 'ollama-local')
 
 #: The repository root, used by the self-development engine to read the blueprint, the
 #: roadmap and the traceability map. Overridable so a packaged install can point at a
@@ -79,6 +83,8 @@ class App:
     #: Phase 2 voice stack. No credential and no transport are injected, so every remote
     #: provider reports ``not_authorised`` and no audio device is claimed.
     voice: VoiceService
+    #: The owner's provider switches, spending caps and credential presence.
+    provider_settings: Any
     #: Phase 5 creative and YouTube studios. Fixture-backed; no live provider, no upload.
     creative: Any
     youtube: Any
@@ -93,6 +99,8 @@ class App:
     #: external integration is disabled until its permissions are configured.
     memory: Any
     scheduler: Any
+    #: Mission tracking: the goal above the task, with its checkpoints.
+    missions: Any
     #: Developer Studio (DEV-01). No provider and no reviewer are authorised, so it can only
     #: prepare and refuse.
     devstudio: Any
@@ -100,6 +108,9 @@ class App:
     #: Built immediately after construction, because it needs the registry.
     mcp_gateway: Any = None
     integrations: Any = None
+    #: The guided setup, computed from the live state of this installation.
+    setup: Any = None
+    mission_runner: Any = None
 
     @classmethod
     def open(
@@ -107,6 +118,7 @@ class App:
         root: Path | str | None = None,
         *,
         provider: str = 'mock',
+        local_model: str | None = None,
         owner_id: str = 'local-owner',
         config: Config | None = None,
         profile: str | None = None,
@@ -124,8 +136,18 @@ class App:
         if provider not in SUPPORTED_PROVIDERS:
             raise Refused(
                 f'Provider {provider!r} is not available in Phase 1. '
-                f'Registered: {", ".join(SUPPORTED_PROVIDERS)}. No live provider is implemented.'
+                f'Registered: {", ".join(SUPPORTED_PROVIDERS)}. Cloud planning is unavailable.'
             )
+
+        if provider == 'ollama-local' and (
+            not isinstance(local_model, str) or not local_model.strip() or len(local_model) > 128
+            or any(ord(char) < 32 for char in local_model)
+        ):
+            raise Refused('ollama-local requires an explicitly selected valid --local-model')
+        if local_model is not None and provider != 'ollama-local':
+            raise Refused('--local-model requires --provider ollama-local')
+        if local_model is not None:
+            local_model = local_model.strip()
 
         data_root = checked_directory(Path(root) if root else default_root(), create=True)
         workspace = checked_directory(data_root / 'workspace', create=True)
@@ -160,7 +182,15 @@ class App:
             actor=owner_id,
             grant=lambda: control.sessions.grant(),
         )
-        router = ProviderRouter({'mock': MockProvider(registry)}, selected=provider)
+        providers = {'mock': MockProvider(registry)}
+        local_runtime = None
+        if provider == 'ollama-local':
+            from .offline.ollama import OllamaAdapter
+            from .providers.ollama import OllamaProvider
+
+            providers['ollama-local'] = OllamaProvider(registry, model=local_model, stopped=repos.is_stopped)
+            local_runtime = OllamaAdapter(enabled=True, approved_models={local_model})
+        router = ProviderRouter(providers, selected=provider)
         # Memory is built before the orchestrator so the planner can consult the owner's
         # active, trusted preferences.
         memory = build_memory_service(db, audit=audit, owner_id=owner_id)
@@ -178,6 +208,20 @@ class App:
             grant=lambda: control.sessions.grant(),
             memory=memory,
         )
+        # The voice stack and the owner's provider settings share one credential
+        # store and one cost guard, so what the HUD shows is what the guard uses.
+        voice_service = VoiceService.create(
+            recorder=audit,
+            credentials=FileCredentialStore(data_root / 'credentials.json'),
+        )
+        provider_settings = ProviderSettingsService(
+            providers=voice_service.providers,
+            credentials=voice_service.credentials,
+            cost_guard=voice_service.cost_guard,
+            # A string, because the voice package may not import pathlib.
+            settings_path=str(data_root / 'providers.json'),
+        )
+
         instance = cls(
             root=data_root,
             workspace=workspace,
@@ -197,7 +241,8 @@ class App:
                 project_root=source_root(),
                 dev_root=data_root / 'selfdev',
             ),
-            voice=VoiceService.create(recorder=audit),
+            voice=voice_service,
+            provider_settings=provider_settings,
             creative=build_creative_studio(workspace=data_root / 'creative'),
             youtube=build_youtube_studio(db=db, workspace=data_root / 'youtube'),
             # 'auto' means "measure and choose conservatively", which is the hardware
@@ -206,7 +251,7 @@ class App:
                 data_root,
                 override=None if cfg.profile_mode == 'auto' else cfg.profile_mode,
             ),
-            offline=build_offline_stack(),
+            offline=build_offline_stack(local_models=local_runtime),
             mobile=build_mobile_companion(db, orchestrator=orchestrator, audit=audit, owner_id=owner_id),
             # An agent request becomes a normal typed action, so the policy gateway, the
             # approval service, the broker and the audit log all still apply. A consequential
@@ -225,6 +270,7 @@ class App:
                 dev_root=data_root / 'devstudio',
             ),
             scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
+            missions=MissionTracker(db, audit=audit, owner_id=owner_id),
             # An empty registry: no MCP server is trusted until the owner enables one.
             mcp_registry=McpRegistry(),
             # Every external integration stays disabled until the owner configures it and
@@ -233,6 +279,12 @@ class App:
         )
         # The gateway needs the registry, so it is built once both exist.
         instance.mcp_gateway = McpToolGateway(instance.mcp_registry, db=db, audit=audit, owner_id=owner_id)
+        # The guided setup reads the live state; it is built last so it sees the
+        # finished application.
+        from .missions.runner import MissionRunner
+
+        instance.mission_runner = MissionRunner(instance.missions, orchestrator)
+        instance.setup = SetupGuide(instance)
         return instance
 
     def close(self) -> None:

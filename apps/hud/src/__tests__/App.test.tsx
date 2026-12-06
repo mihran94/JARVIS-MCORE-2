@@ -1,7 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
+import { MODE_STORAGE_KEY } from '../design/placement';
 import type { StatusResponse, SystemStats } from '../types';
 
 const SYSTEM: SystemStats = {
@@ -69,8 +70,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function stubFetch(overrides: Record<string, unknown> = {}) {
   const routes: Record<string, unknown> = {
-    '/api/session': { owner_id: 'local-owner', csrf_token: 'csrf-token', expires_at: 1 },
+    '/api/session': { owner_id: 'local-owner', csrf_token: 'csrf-token', expires_at: Date.now() / 1000 + 300 },
     '/api/status': STATUS,
+    '/api/missions': { missions: [] },
+    '/api/workflows': { workflows: [] },
     '/api/system': SYSTEM,
     '/api/capabilities': {
       phase: 1,
@@ -102,18 +105,24 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
   return fetchMock;
 }
 
-class FakeSocket {
-  addEventListener(): void {}
+class FakeSocket extends EventTarget {
+  static latest: FakeSocket;
+  constructor() {
+    super();
+    FakeSocket.latest = this;
+  }
   close(): void {}
 }
 
 beforeEach(() => {
+  window.localStorage?.removeItem(MODE_STORAGE_KEY);
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('scrollIntoView', vi.fn());
   Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
+  window.localStorage?.removeItem(MODE_STORAGE_KEY);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -171,7 +180,8 @@ describe('App', () => {
     render(<App />);
     await screen.findByText('IDLE');
     expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Interrupt: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop speaking: not configured' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel task' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Stage files: not configured' })).toBeDisabled();
     expect(screen.getByText(/No external data source is connected in Phase 1/)).toBeInTheDocument();
   });
@@ -195,5 +205,123 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
     expect(screen.getByText('Backend: offline')).toBeInTheDocument();
+  });
+});
+
+  it.each(['workspace', 'compact'])('releases the %s camera on socket loss and stays off on reconnect', async (mode) => {
+    const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [],
+    });
+    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    stubFetch();
+
+    const view = render(<App />);
+    try {
+      await waitFor(() => expect(screen.getByTestId('session-owner')).toHaveTextContent('local-owner'));
+      if (mode === 'compact') fireEvent.click(screen.getByRole('button', { name: 'Compact corner' }));
+      const start = () => screen.getByRole('button', { name: 'Start camera' });
+      expect(start()).toBeDisabled();
+      act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+      await waitFor(() => expect(start()).toBeEnabled());
+      fireEvent.click(start());
+      await screen.findByText(/Starting camera/);
+      const video = screen.getByLabelText<HTMLVideoElement>('Local camera video');
+      fireEvent.playing(video);
+
+      vi.useFakeTimers();
+      act(() => FakeSocket.latest.dispatchEvent(new Event('close')));
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(video.srcObject).toBeNull();
+      expect(start()).toBeDisabled();
+      act(() => vi.advanceTimersByTime(3000));
+      act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+      expect(start()).toBeEnabled();
+      expect(video.srcObject).toBeNull();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+      if (original) Object.defineProperty(navigator, 'mediaDevices', original);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
+
+  it('switches between the mission workspace and the compact corner', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    await screen.findByText('No missions yet.');
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+    expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
+    expect(document.querySelector('footer.bottombar')).toBeNull();
+    fireEvent.click(screen.getByTestId('compact-expand'));
+    await screen.findByText('No missions yet.');
+    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
+  });
+
+describe('disconnect, reconnect and long content', () => {
+  it('shows no invented telemetry while the backend is unreachable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
+    // A missing fact is reported as missing, never as a number.
+    expect(screen.getByText('No system data yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/of 8 logical/)).not.toBeInTheDocument();
+  });
+
+  it('recovers when the backend comes back', async () => {
+    const working = stubFetch();
+    let down = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (down) throw new Error('network down');
+        // The route stub answers on the path alone.
+        return working(input);
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
+    expect(screen.getByText('Backend: offline')).toBeInTheDocument();
+
+    down = false;
+    // The safety-net poll is the path that recovers without a reload.
+    await waitFor(() => expect(screen.getByText('IDLE')).toBeInTheDocument(), { timeout: 9000 });
+    expect(screen.getByText(/Backend: online/)).toBeInTheDocument();
+    expect(screen.getByText(/23\.2 % of 8 logical/)).toBeInTheDocument();
+  }, 15000);
+
+  it('renders a long multilingual goal and a large queue without losing anything', async () => {
+    const long =
+      'உங்கள் கணினியின் நிலையை முழுமையாகப் பதிவு செய்து, எழுத்துரு அளவை குறிப்பிட்டு, ' +
+      'சுத்தமான பதிவு கோப்பை உருவாக்கி, sha256 எனும் கைரேகையை கணிக்கவும் ' +
+      "veuillez vérifier l'état complet de l'ordinateur et produire un rapport vérifiable";
+    const tasks = Array.from({ length: 30 }, (_, index) => ({
+      task_id: `tsk-${index}`,
+      status: 'QUEUED' as const,
+      goal: `${long} #${index}`,
+      locale: 'en',
+      source: 'text',
+      created_at: 1,
+      updated_at: 2,
+      error_code: null,
+    }));
+    stubFetch({ '/api/status': { ...STATUS, tasks } });
+    render(<App />);
+    // Thirty queued tasks mean the core is thinking, not idle.
+    await screen.findByText('THINKING');
+    const queue = document.querySelector('.list.tasks');
+    expect(queue?.querySelectorAll('li').length).toBe(30);
+    expect(screen.getByText(`${long} #0`)).toBeInTheDocument();
+    expect(screen.getByText(`${long} #29`)).toBeInTheDocument();
   });
 });

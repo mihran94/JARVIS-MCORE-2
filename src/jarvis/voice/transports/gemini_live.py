@@ -96,7 +96,7 @@ GEMINI_LIVE_ENDPOINT = (
 
 #: The model the Live API documents. The integrator overrides it with the model
 #: their account can actually reach.
-GEMINI_LIVE_MODEL = 'models/gemini-2.0-flash-live-001'
+GEMINI_LIVE_MODEL = 'models/gemini-4-live'
 
 #: The input sample rate the Live API documents for microphone audio.
 GEMINI_LIVE_INPUT_RATE = 16000

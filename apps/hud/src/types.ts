@@ -257,6 +257,32 @@ export interface AuditResponse {
   events: AuditEvent[];
 }
 
+// -------------------------------------------------------------------- providers
+export interface ProviderSettings {
+  provider_id: string;
+  title: string;
+  /** 'present' or 'missing'. The value itself is never sent to the HUD. */
+  credential: string;
+  owner_enabled: boolean;
+  transport_available: boolean;
+  live_audio: boolean;
+  languages: string[];
+  spending_cap: number;
+  spent: number;
+  /** True when a request on this path can be billed. */
+  can_incur_charges: boolean;
+  /** Why the provider cannot be used, in the owner's words. Empty when it can. */
+  blocked_reason: string;
+  is_primary: boolean;
+}
+
+export interface ProviderSettingsRequest {
+  owner_enabled?: boolean;
+  spending_cap?: number;
+  credential?: string;
+  clear_credential?: boolean;
+}
+
 // --------------------------------------------------------------------- control
 export interface ControlSession {
   session_id: string;
@@ -379,4 +405,36 @@ export interface SelfDevBundle {
 export interface ApiError {
   error_code: string;
   message: string;
+}
+
+export interface Mission {
+  notes?: string | null;
+  execution?: {
+    provider_id: string; model_id: string | null; spent_seconds: number; max_seconds: number;
+    interrupted: boolean; running: boolean;
+  } | null;
+  mission_id: string;
+  goal: string;
+  status: string;
+  plan_version: number;
+  ready_to_complete: boolean;
+  progress: { total: number; settled: number; verified: number; percent: number };
+  checkpoints: Array<{
+    checkpoint_id: string; title: string; status: string; task_id?: string | null;
+    detail: string | null; evidence_count: number;
+  }>;
+}
+
+export interface Workflow {
+  workflow_id: string;
+  name: string;
+  steps: string[];
+  status: string;
+  version: number;
+  content_version: number;
+  version_count: number;
+  disabled: boolean;
+  is_reusable: boolean;
+  awaiting_decision: boolean;
+  changes: { added: string[]; removed: string[] };
 }

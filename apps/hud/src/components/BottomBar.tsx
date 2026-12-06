@@ -2,26 +2,55 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Capabilities, StatusResponse } from '../types';
 import { formatBytes } from '../derive';
+import { ProviderSettings } from './ProviderSettings';
 
 interface BottomBarProps {
   stopped: boolean;
   busy: boolean;
+  stopPending?: boolean;
+  canCancelTask: boolean;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onResume: () => void;
+  onCancelTask: () => void;
   onOpenSettings: () => void;
 }
 
 export function BottomBar({
   stopped,
   busy,
+  stopPending = false,
+  canCancelTask,
   onSubmit,
   onStop,
   onResume,
+  onCancelTask,
   onOpenSettings,
 }: BottomBarProps) {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return;
+    const style = document.documentElement.style;
+    const previous = style.getPropertyValue('--bottombar-offset');
+    const measure = () => {
+      const height = footer.getBoundingClientRect().height;
+      if (height > 0) style.setProperty('--bottombar-offset', `${height}px`);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(footer);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      if (previous) style.setProperty('--bottombar-offset', previous);
+      else style.removeProperty('--bottombar-offset');
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -34,7 +63,7 @@ export function BottomBar({
   }, []);
 
   return (
-    <footer className="bottombar">
+    <footer className="bottombar" ref={footerRef}>
       <button
         type="button"
         className="btn"
@@ -49,9 +78,20 @@ export function BottomBar({
         className="btn"
         disabled
         aria-disabled="true"
-        title="Voice barge-in is not configured in Phase 1"
+        title="Stopping speech needs a live voice provider; nothing is being spoken"
       >
-        Interrupt: not configured
+        Stop speaking: not configured
+      </button>
+
+      <button
+        type="button"
+        className="btn"
+        data-testid="cancel-task"
+        disabled={busy || !canCancelTask}
+        title={canCancelTask ? 'Cancel the selected task' : 'Select a task to cancel it'}
+        onClick={onCancelTask}
+      >
+        Cancel task
       </button>
 
       {stopped ? (
@@ -59,8 +99,8 @@ export function BottomBar({
           Resume execution
         </button>
       ) : (
-        <button type="button" className="btn danger" disabled={busy} onClick={onStop}>
-          Emergency stop
+        <button type="button" className="btn danger" disabled={stopPending} aria-busy={stopPending} onClick={onStop}>
+          {stopPending ? 'Stopping…' : 'Emergency stop'}
         </button>
       )}
 
@@ -97,7 +137,7 @@ export function BottomBar({
         className="btn"
         disabled
         aria-disabled="true"
-        title="File staging is not configured in Phase 1"
+        title="File staging is not configured yet; a dropped file is never read or uploaded"
       >
         Stage files: not configured
       </button>
@@ -126,15 +166,30 @@ interface SettingsDialogProps {
   capabilities: Capabilities | null;
   status: StatusResponse | null;
   onClose: () => void;
+  onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
 }
 
-export function SettingsDialog({ open, capabilities, status, onClose }: SettingsDialogProps) {
+export function SettingsDialog({
+  open,
+  capabilities,
+  status,
+  onClose,
+  onNotice,
+}: SettingsDialogProps) {
   if (!open) return null;
   const limits = capabilities?.limits;
 
   return (
     <dialog open className="settings-dialog">
       <h2>Settings</h2>
+      <h3>Providers, credentials and spending</h3>
+      <p className="muted">
+        A credential is stored on this machine and is never shown again. The check is local,
+        so it never calls the provider. A provider stays blocked until the credential is
+        there, the owner has enabled it and the spending cap allows it.
+      </p>
+      <ProviderSettings onNotice={onNotice} />
+
       <dl className="metrics compact">
         <div>
           <dt>Phase</dt>

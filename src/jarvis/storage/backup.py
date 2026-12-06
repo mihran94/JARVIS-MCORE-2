@@ -193,6 +193,14 @@ def verify_backup(backup_path: Path) -> dict[str, Any]:
     manifest = read_manifest(path)
     actual_sha = _sha256(path)
     problems: list[str] = []
+    # The checksum and the size are checked first and are never skipped. A tampered
+    # backup that also happens to be unreadable must still be reported as tampered:
+    # the checksum is the primary integrity fact and it does not depend on the file
+    # being a readable database.
+    if actual_sha != manifest.sha256:
+        problems.append('checksum does not match the manifest')
+    if path.stat().st_size != manifest.size_bytes:
+        problems.append('size does not match the manifest')
     try:
         facts = _inspect(path)
     except sqlite3.Error as exc:
@@ -200,15 +208,11 @@ def verify_backup(backup_path: Path) -> dict[str, Any]:
         # crash: the caller must still get a refusal it can show the owner.
         return {
             'ok': False,
-            'problems': [f'the backup is not a readable SQLite database: {exc}'],
+            'problems': [*problems, f'the backup is not a readable SQLite database: {exc}'],
             'sha256': actual_sha,
             'manifest': manifest.as_dict(),
             'inspected': {},
         }
-    if actual_sha != manifest.sha256:
-        problems.append('checksum does not match the manifest')
-    if path.stat().st_size != manifest.size_bytes:
-        problems.append('size does not match the manifest')
     if facts['integrity'] != 'ok':
         problems.append(f'integrity check reported {facts["integrity"]}')
     if facts['schema_version'] != manifest.schema_version:

@@ -1,7 +1,9 @@
 # JARVIS M-CORE 2.0 | local-first personal AI and agent operating platform
 
-A new standalone project. The existing JARVIS-AI project is not used, read for reuse, or
-modified.
+A standalone M-CORE project with its own HUD and private runtime data. At the owner's
+request, selected planning and automation patterns from JARVIS-AI are adapted through
+the existing M-CORE broker. See `docs/LEGACY_CAPABILITY_PORT.md` for exact provenance
+and scope. The original repository and its runtime data are unchanged.
 
 **Core (Phases 0–1):** durable task queue, owner-controlled policy, single-use approvals,
 audit with tamper detection, cancellation and emergency stop, real system statistics, safe
@@ -22,15 +24,39 @@ See `docs/ADR/ADR-0006-universal-computer-control-engine.md`.
 
 **DEV-SELF-01 Autonomous Self-Development:** JARVIS can find a missing capability, ask an
 authorised AI provider for code, apply it in an isolated Git worktree and prepare a
-reviewable change bundle. Generated-code tests are blocked until a verified OS isolation
-backend exists. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
+reviewable change bundle. Generated-code tests require a verified OS isolation backend and refuse without it. It never activates, merges or deploys anything. See `docs/ADR/ADR-0007-autonomous-self-development-engine.md`.
 
-**Not in this release:** no live AI provider of any kind, no live microphone or speaker
+**Live acceptance outstanding:** no owner-observed live AI provider session, no live microphone or speaker
 hardware, no Windows UI Automation acceptance, no authorised Google, weather, news, YouTube,
-creative or broker integration, and no model download. Every transport in the tree is
-unreachable without an injected credential **and** an explicit authorisation flag. The
+creative or broker integration, and no model download. Cloud transports require an injected credential **and** explicit authorisation.
+The optional local planner needs explicit `--provider ollama-local --local-model <installed-model>`
+selection, uses loopback only and never downloads or starts anything. The
 `mock` provider label means exactly that — a deterministic rule-based planner, no inference.
 The single system report uses real local measurements.
+
+### Optional local intelligence
+
+Before real inference at zero API spend, verify cloud features are disabled on
+the running Ollama daemon. The [Ollama FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+describes the setting and the startup-log confirmation. An inventory entry or a
+loopback address alone does not establish local execution. Select the exact already
+installed local model name:
+
+```bat
+run_jarvis.cmd --provider ollama-local --local-model "<exact-installed-model>" serve
+```
+
+This authorises local planning on `127.0.0.1:11434`; it does not authorise tool effects.
+The model proposes one registered tool call, with at most two bounded generation requests.
+The HUD shows the actual selected provider. Existing exact approvals, scoped control
+sessions, emergency stop, fresh-target checks and verification still govern execution.
+Remote-backed or ambiguous model inventory entries block the task before any prompt
+is sent, as do missing models. Missing/ambiguous targets and malformed replies also
+block the task. Owner-reviewed checkpoint missions can sequence these proposals with
+durable approval waits and verified prior-result context; see `docs/MISSION_EXECUTION.md`.
+This is not general chat or an open-ended dynamic ReAct loop. Model quality, real owner
+audio and actual desktop automation still need live acceptance. Do not enable paid
+providers for this acceptance.
 
 No installer, no EXE, no automatic installation.
 
@@ -48,6 +74,10 @@ serves the built `apps/hud/dist/` output and never serves source.
 
 Run `run_jarvis.cmd doctor` to see exactly what is present and what is missing, with the
 install command for each. It writes nothing. `run_jarvis.cmd` itself installs nothing.
+
+Run `run_jarvis.cmd setup` for the guided setup: it measures this installation now
+and prints each step with its state, the reason and the exact command that moves it
+forward. It reads only - it installs nothing, downloads nothing and spends nothing.
 
 ## Build the HUD
 

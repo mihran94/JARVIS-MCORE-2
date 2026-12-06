@@ -33,8 +33,11 @@ function ActionCard({
   onDeny: (actionId: string) => void;
 }) {
   const canDecide = action.status === 'proposed' && taskStatus === 'WAITING_APPROVAL';
+  // An approval request that has expired must not be offered: the backend would
+  // refuse it, and an owner who clicks a dead button learns nothing.
+  const expired = action.expires_at * 1000 <= Date.now();
   return (
-    <div className="action-card">
+    <div className="action-card" data-expired={String(expired)}>
       <h3>
         {action.seq}. {action.tool_id} v{action.tool_version}
       </h3>
@@ -56,6 +59,12 @@ function ActionCard({
             <KeyValue label="Error code" value={action.result.error_code} />
           ) : null}
         </div>
+      ) : null}
+
+      {expired ? (
+        <p className="not-configured">
+          This approval request expired at {formatTime(action.expires_at)}. Plan the task again to get a fresh one.
+        </p>
       ) : null}
 
       {action.evidence.length > 0 ? (
@@ -161,7 +170,12 @@ export function TaskDetail({ task, busy, onApprove, onDeny, onRun, onCancel }: T
                   <button
                     type="button"
                     className="btn small primary"
-                    disabled={busy}
+                    disabled={busy || action.expires_at * 1000 <= Date.now()}
+                    title={
+                      action.expires_at * 1000 <= Date.now()
+                        ? 'This approval request has expired'
+                        : 'Approve this exact action'
+                    }
                     onClick={() => onApprove(action.action_id, action.action_hash)}
                   >
                     Approve {action.tool_id}

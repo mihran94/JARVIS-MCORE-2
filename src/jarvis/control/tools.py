@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -105,6 +105,14 @@ class CommandRunArgs(BaseModel):
     timeout_seconds: float = Field(default=10.0, ge=1.0, le=60.0)
 
 
+class AppOpenArgs(BaseModel):
+    """No executable path, command line, arguments, or URL can enter this tool."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    app_id: Literal['notepad']
+
+
 class BrowserDownloadArgs(BaseControlArgs):
     """The typed request for one verified download.
 
@@ -192,7 +200,13 @@ class ObserveTool(_ControlTool):
                 'focused_control': observation.focused_control,
                 'note': observation.note,
             },
-            evidence=[],
+            evidence=[EvidenceRecord(
+                evidence_id=new_id('evd'), action_id=ctx.action_id,
+                kind='control_observation', source='control/observe',
+                observed_at=observation.observed_at, ref=observation.observation_id,
+                checksum=None, verifier=f'{self.spec.tool_id}/{self.spec.version}',
+                result='pass', detail='A scoped adapter observation was recorded; no input was sent.',
+            )],
             cost=0.0,
         )
 
@@ -493,6 +507,65 @@ class _ControlServiceTool(Tool):
         self.runtime = runtime
 
 
+class AppOpenTool(_ControlServiceTool):
+    spec = ToolSpec(
+        tool_id='control.app_open',
+        version='1',
+        title='Open Windows Notepad and verify its new window',
+        risk=RiskLevel.R2,
+        effects=('open_reviewed_windows_app',),
+        args_model=AppOpenArgs,
+    )
+
+    def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
+        assert isinstance(args, AppOpenArgs)
+        sessions = self.runtime.sessions
+        session = sessions.current()
+        if session is None or session.state != 'active':
+            raise Refused('No active control session', code='no_active_control_session')
+        if not session.covers_app(args.app_id) or not session.covers_category('window'):
+            raise Refused('Session needs Notepad and Window scope', code='app_open_outside_scope')
+
+        def check_active() -> None:
+            current = sessions.current()
+            if (
+                current is None or current.state != 'active' or current.session_id != session.session_id
+                or sessions.lease.holder != session.session_id
+            ):
+                raise Refused('The original control session is not active', code='app_open_session_changed')
+            ctx.check_deadline()
+
+        def check_dispatch() -> None:
+            check_active()
+            budget = sessions.check_budget()
+            if not budget.granted:
+                raise Refused(budget.reason, code=budget.reason)
+            sessions.consume_budget('app_open')
+
+        check_active()
+        adapter = self.runtime.adapters().get('windows')
+        launch = getattr(adapter, 'launch_notepad', None)
+        if launch is None:
+            raise Refused('Windows app launch is unavailable', code='windows_launch_unavailable')
+        target = launch(check_dispatch, check_active)
+        evidence = EvidenceRecord(
+            evidence_id=new_id('evd'),
+            action_id=ctx.action_id,
+            kind='window_open',
+            source='control/windows/observed_process',
+            observed_at=now(),
+            ref=target.target_id,
+            checksum=None,
+            verifier='control.app_open/1',
+            result='pass',
+            detail='Observed one new Notepad window belonging to the process launched for this action.',
+        )
+        return ToolOutcome(
+            output={'ok': True, 'app_id': target.app_id, 'pid': target.pid, 'hwnd': target.hwnd},
+            evidence=[evidence],
+        )
+
+
 class CommandRunTool(_ControlServiceTool):
     """Run one allow-listed machine-inspection command.
 
@@ -697,6 +770,7 @@ CONTROL_TOOL_CLASSES: tuple[type[_ControlTool], ...] = (
 #: The tools that are not desktop actions, and therefore not built on the shared
 #: control-tool execution path.
 CONTROL_SERVICE_TOOL_CLASSES: tuple[type[_ControlServiceTool], ...] = (
+    AppOpenTool,
     CommandRunTool,
     BrowserDownloadTool,
 )
@@ -734,6 +808,8 @@ def scope_target_for(tool_id: str, typed_args: dict[str, Any]) -> str:
       staged path. The policy layer then checks that path against the permitted
       root, exactly as it does for every other file effect.
     """
+    if tool_id == 'control.app_open':
+        return scope_token(AppOpenArgs.model_validate(typed_args).app_id)
     if tool_id == 'control.command_run':
         return scope_token(MACHINE_SCOPE_APP_ID)
     if tool_id == 'control.browser_download':

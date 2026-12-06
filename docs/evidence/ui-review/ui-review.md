@@ -1,0 +1,159 @@
+# HUD UI review sheet
+
+**Build commit:** `fc30bacc91de064f7c6361f40e48cc2ad06855a9`
+**Rendered against:** http://127.0.0.1:47703/
+**Source of the data:** the real JARVIS backend, started by this script
+
+**Checks:** 70 passed, 0 failed, 70 total.
+
+## Uncommitted changes at build time
+
+The tree was not clean when this review was captured:
+
+- ` M apps/hud/src/App.tsx`
+- ` M apps/hud/src/api.ts`
+- ` M apps/hud/src/components/BottomBar.tsx`
+- ` M apps/hud/src/components/CapabilitiesPanel.tsx`
+- ` M apps/hud/src/styles.css`
+- ` M apps/hud/src/types.ts`
+- ` M docs/ACCEPTANCE_MATRIX.md`
+- ` M docs/KNOWN_ISSUES.md`
+- ` M docs/LIVE_PROVIDER_SETUP.md`
+- ` M docs/TEST_EVIDENCE.md`
+- ` M docs/WINDOWS_ACCEPTANCE_STEPS.md`
+- ` M scripts/hud_interaction_review.py`
+- ` M src/jarvis/__main__.py`
+- ` M src/jarvis/api/schemas.py`
+- ` M src/jarvis/api/server.py`
+- ` M src/jarvis/app.py`
+- ` M src/jarvis/core/credential_file.py`
+- ` M src/jarvis/integrations/registry.py`
+- ` M src/jarvis/memory/schema.py`
+- ` M src/jarvis/memory/workflows.py`
+- ` M src/jarvis/providers/router.py`
+- ` M src/jarvis/tools/base.py`
+- ` M src/jarvis/tools/broker.py`
+- ` M src/jarvis/voice/service.py`
+- `?? apps/hud/src/__tests__/ProviderSettings.test.tsx`
+- `?? apps/hud/src/components/ProviderSettings.tsx`
+- `?? docs/evidence/uncertain-effect.md`
+- `?? scripts/local_ai_probe.py`
+- `?? scripts/uncertain_effect_report.py`
+- `?? scripts/windows_dependency_probe.py`
+- `?? src/jarvis/adapters/`
+- `?? src/jarvis/core/json_file.py`
+- `?? src/jarvis/missions/`
+- `?? src/jarvis/setup/`
+- `?? src/jarvis/verification/fixtures.py`
+- `?? src/jarvis/verification/reconciler.py`
+- `?? src/jarvis/voice/settings.py`
+- `?? tests/integration/test_api_extensions.py`
+- `?? tests/integration/test_missions.py`
+- `?? tests/integration/test_provider_settings.py`
+- `?? tests/integration/test_uncertain_effect.py`
+- `?? tests/integration/test_workflow_lifecycle.py`
+- `?? tests/unit/test_adapter_contract.py`
+- `?? tests/unit/test_setup_guide.py`
+
+## Measured results
+
+| Viewport | Mode | Check | Result | Detail |
+| --- | --- | --- | --- | --- |
+| 1280x720 | workspace | no unintended horizontal overflow | PASS | scrollWidth 1280 against clientWidth 1280 |
+| 1280x720 | workspace | the emergency stop is rendered | PASS | found |
+| 1280x720 | workspace | the emergency stop is inside the viewport | PASS | inside |
+| 1280x720 | workspace | the command input is reachable | PASS | visible |
+| 1280x720 | workspace | no control is clipped | PASS | nothing clipped |
+| 1280x720 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1280x720 | workspace | the page raised no script error | PASS | no error |
+| 1280x720 | compact | no unintended horizontal overflow | PASS | scrollWidth 1280 against clientWidth 1280 |
+| 1280x720 | compact | the emergency stop is rendered | PASS | found |
+| 1280x720 | compact | the emergency stop is inside the viewport | PASS | inside |
+| 1280x720 | compact | the command input is reachable | PASS | visible |
+| 1280x720 | compact | no control is clipped | PASS | nothing clipped |
+| 1280x720 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1280x720 | compact | the page raised no script error | PASS | no error |
+| 1366x768 | workspace | no unintended horizontal overflow | PASS | scrollWidth 1366 against clientWidth 1366 |
+| 1366x768 | workspace | the emergency stop is rendered | PASS | found |
+| 1366x768 | workspace | the emergency stop is inside the viewport | PASS | inside |
+| 1366x768 | workspace | the command input is reachable | PASS | visible |
+| 1366x768 | workspace | no control is clipped | PASS | nothing clipped |
+| 1366x768 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1366x768 | workspace | the page raised no script error | PASS | no error |
+| 1366x768 | compact | no unintended horizontal overflow | PASS | scrollWidth 1366 against clientWidth 1366 |
+| 1366x768 | compact | the emergency stop is rendered | PASS | found |
+| 1366x768 | compact | the emergency stop is inside the viewport | PASS | inside |
+| 1366x768 | compact | the command input is reachable | PASS | visible |
+| 1366x768 | compact | no control is clipped | PASS | nothing clipped |
+| 1366x768 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1366x768 | compact | the page raised no script error | PASS | no error |
+| 1920x1080 | workspace | no unintended horizontal overflow | PASS | scrollWidth 1920 against clientWidth 1920 |
+| 1920x1080 | workspace | the emergency stop is rendered | PASS | found |
+| 1920x1080 | workspace | the emergency stop is inside the viewport | PASS | inside |
+| 1920x1080 | workspace | the command input is reachable | PASS | visible |
+| 1920x1080 | workspace | no control is clipped | PASS | nothing clipped |
+| 1920x1080 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1920x1080 | workspace | the page raised no script error | PASS | no error |
+| 1920x1080 | compact | no unintended horizontal overflow | PASS | scrollWidth 1920 against clientWidth 1920 |
+| 1920x1080 | compact | the emergency stop is rendered | PASS | found |
+| 1920x1080 | compact | the emergency stop is inside the viewport | PASS | inside |
+| 1920x1080 | compact | the command input is reachable | PASS | visible |
+| 1920x1080 | compact | no control is clipped | PASS | nothing clipped |
+| 1920x1080 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1920x1080 | compact | the page raised no script error | PASS | no error |
+| 2560x1440 | workspace | no unintended horizontal overflow | PASS | scrollWidth 2560 against clientWidth 2560 |
+| 2560x1440 | workspace | the emergency stop is rendered | PASS | found |
+| 2560x1440 | workspace | the emergency stop is inside the viewport | PASS | inside |
+| 2560x1440 | workspace | the command input is reachable | PASS | visible |
+| 2560x1440 | workspace | no control is clipped | PASS | nothing clipped |
+| 2560x1440 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 2560x1440 | workspace | the page raised no script error | PASS | no error |
+| 2560x1440 | compact | no unintended horizontal overflow | PASS | scrollWidth 2560 against clientWidth 2560 |
+| 2560x1440 | compact | the emergency stop is rendered | PASS | found |
+| 2560x1440 | compact | the emergency stop is inside the viewport | PASS | inside |
+| 2560x1440 | compact | the command input is reachable | PASS | visible |
+| 2560x1440 | compact | no control is clipped | PASS | nothing clipped |
+| 2560x1440 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 2560x1440 | compact | the page raised no script error | PASS | no error |
+| 390x844 | workspace | no unintended horizontal overflow | PASS | scrollWidth 390 against clientWidth 390 |
+| 390x844 | workspace | the emergency stop is rendered | PASS | found |
+| 390x844 | workspace | the emergency stop is inside the viewport | PASS | inside |
+| 390x844 | workspace | the command input is reachable | PASS | visible |
+| 390x844 | workspace | no control is clipped | PASS | nothing clipped |
+| 390x844 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 390x844 | workspace | the page raised no script error | PASS | no error |
+| 390x844 | compact | no unintended horizontal overflow | PASS | scrollWidth 390 against clientWidth 390 |
+| 390x844 | compact | the emergency stop is rendered | PASS | found |
+| 390x844 | compact | the emergency stop is inside the viewport | PASS | inside |
+| 390x844 | compact | the command input is reachable | PASS | visible |
+| 390x844 | compact | no control is clipped | PASS | nothing clipped |
+| 390x844 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 390x844 | compact | the page raised no script error | PASS | no error |
+
+## Rendered screens
+
+![Every rendered screen](contact-sheet.svg)
+
+| Screen | File |
+| --- | --- |
+| workspace at 1280x720 | `workspace-1280x720.png` |
+| compact at 1280x720 | `compact-1280x720.png` |
+| workspace at 1366x768 | `workspace-1366x768.png` |
+| compact at 1366x768 | `compact-1366x768.png` |
+| workspace at 1920x1080 | `workspace-1920x1080.png` |
+| compact at 1920x1080 | `compact-1920x1080.png` |
+| workspace at 2560x1440 | `workspace-2560x1440.png` |
+| compact at 2560x1440 | `compact-2560x1440.png` |
+| workspace at 390x844 | `workspace-390x844.png` |
+| compact at 390x844 | `compact-390x844.png` |
+## Accessibility notes
+
+- Every control carries a text label; the destructive control says "Emergency stop", not only red.
+- The compact assistant states that no audio is captured, because no microphone is configured.
+- The command input keeps a visible focus ring and is reachable by keyboard.
+- Status is never carried by colour alone: every state also carries a word.
+
+## Windows scaling
+
+NOT RUN. The viewports above are browser emulations. Windows display scaling at 100%,
+125%, 150% and 200% needs the owner's own screen and is recorded as not run.

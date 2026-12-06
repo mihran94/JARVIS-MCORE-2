@@ -2,18 +2,37 @@
    Every value shown comes from a backend response. Nothing is simulated or animated on
    a timer, and a capability that does not exist is labelled "not configured". */
 
+@import './design/tokens.css';
+
 :root {
-  --bg: #05080d;
-  --panel: #0c131c;
-  --panel-2: #101a26;
-  --line: #1d2b3a;
-  --text: #e6f0fa;
-  --muted: #8ba0b6;
-  --accent: #37c8ff;
-  --ok: #3ddc97;
-  --warn: #ffb020;
-  --danger: #ff4d5e;
-  --radius: 10px;
+  /* The design system is the source of truth for every colour below. */
+  --bg: var(--mc-bg-base);
+  --panel: var(--mc-bg-surface);
+  --panel-2: var(--mc-bg-surface-raised);
+  --line: var(--mc-border-subtle);
+  --line-strong: var(--mc-border-strong);
+  --text: var(--mc-text-primary);
+  --text-secondary: var(--mc-text-secondary);
+  --muted: var(--mc-text-secondary);
+  --accent: var(--mc-accent-primary);
+  --accent-2: var(--mc-accent-secondary);
+  --ok: var(--mc-state-ok);
+  --warn: var(--mc-state-warn);
+  --danger: var(--mc-state-danger);
+  --info: var(--mc-state-info);
+  --radius: 12px;
+  --radius-sm: var(--mc-radius-sm);
+  --radius-md: var(--mc-radius-md);
+  --space-1: var(--mc-space-4);
+  --space-2: var(--mc-space-8);
+  --space-3: var(--mc-space-12);
+  --space-4: var(--mc-space-16);
+  --space-6: var(--mc-space-24);
+  --space-8: var(--mc-space-32);
+  --motion-fast: var(--mc-motion-fast);
+  --motion-base: var(--mc-motion-base);
+  --motion-slow: var(--mc-motion-slow);
+  --focus-ring: 0 0 0 var(--mc-focus-ring-width) var(--mc-accent-primary);
   /* The command bar is sticky at the viewport bottom. Panels that pin their own action
      row offset it by this height so the two never overlap. */
   --bottombar-h: 3.75rem;
@@ -737,6 +756,49 @@ h3 {
   min-height: 0;
 }
 
+.mission-workflows {
+  grid-column: 1 / -1;
+}
+
+.mission-workflows .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--mc-space-8);
+}
+
+.mission-workflows form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  max-width: 42rem;
+}
+
+.mission-workflows input,
+.mission-workflows textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  padding: var(--mc-space-8);
+  color: inherit;
+  background: var(--mc-bg-surface-sunken);
+  border: 1px solid currentColor;
+  border-radius: var(--mc-radius-sm);
+}
+
+.mission-workflows input:focus-visible,
+.mission-workflows textarea:focus-visible {
+  outline: var(--mc-focus-ring-width) solid var(--mc-accent-primary);
+  outline-offset: var(--mc-focus-ring-offset);
+}
+
+.mission-workflows li,
+.mission-workflows p,
+.mission-workflows strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 /* The page's command bar is sticky, so it floats over the bottom of the viewport.
    The panel reserves room for that footer, so the panel's last content is not
    permanently hidden behind it. The action row is sticky inside the panel's own
@@ -781,7 +843,7 @@ h3 {
 
 .panel-pinned .panel-actions {
   /* Above the sticky command bar, never behind it. */
-  bottom: var(--bottombar-h);
+  bottom: var(--bottombar-offset, var(--bottombar-h));
   z-index: 3;
 }
 
@@ -869,4 +931,287 @@ h3 {
     --line: #3a5068;
     --muted: #b7c8d8;
   }
+}
+
+/* ------------------------------------------- the compact corner assistant */
+/* One panel, one corner, and the same task state as the workspace. It never covers
+   the whole viewport: the owner can always reach the mission workspace. */
+.compact-corner {
+  position: fixed;
+  z-index: 50;
+  width: min(24rem, calc(100vw - 2 * var(--compact-edge)));
+  max-height: calc(100vh - 2 * var(--compact-edge));
+  max-height: calc(100dvh - 2 * var(--compact-edge));
+  --compact-edge: clamp(0.375rem, 2vmin, 1rem);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  background: var(--mc-bg-surface-raised);
+  border: 1px solid var(--mc-border-strong);
+  border-radius: var(--mc-radius-lg);
+  box-shadow: var(--mc-elevation-overlay);
+  color: var(--mc-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.compact-header,
+.compact-dock {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.compact-header {
+  background: linear-gradient(110deg, var(--mc-bg-surface-raised), var(--panel-2));
+  border-bottom: 1px solid var(--mc-border-strong);
+}
+
+.compact-dock {
+  border-top: 1px solid var(--mc-border-strong);
+}
+
+.compact-content {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+}
+
+@media (max-height: 250px) {
+  .compact-corner { grid-template-rows: auto auto auto; overflow: auto; }
+}
+
+.compact-corner[data-corner='bottom-right'] {
+  right: var(--compact-edge);
+  bottom: var(--compact-edge);
+}
+
+.compact-corner[data-corner='bottom-left'] {
+  left: var(--compact-edge);
+  bottom: var(--compact-edge);
+}
+
+.compact-corner[data-corner='top-right'] {
+  right: var(--compact-edge);
+  top: var(--compact-edge);
+}
+
+.compact-corner[data-corner='top-left'] {
+  left: var(--compact-edge);
+  top: var(--compact-edge);
+}
+
+.compact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.compact-name {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.compact-privacy {
+  margin: 0;
+  color: var(--mc-text-muted);
+  font-size: 12px;
+}
+
+.compact-task {
+  margin: 0;
+  font-size: 14px;
+}
+
+.compact-detail {
+  margin: 0;
+  color: var(--mc-text-secondary);
+  font-size: 12px;
+}
+
+.compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.compact-command,
+.compact-command input {
+  min-width: 0;
+}
+
+.compact-essentials > * {
+  flex: 1 1 8rem;
+  text-align: center;
+}
+
+.local-camera {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--mc-border-strong);
+  border-radius: var(--mc-radius-sm);
+  background: var(--panel-2);
+}
+
+.camera-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.camera-head p,
+.camera-privacy {
+  margin: 0;
+  color: var(--mc-text-secondary);
+  font-size: 0.79rem;
+}
+
+.local-camera video {
+  display: block;
+  width: 100%;
+  max-height: 12rem;
+  object-fit: contain;
+  background: #070b11;
+  border-radius: var(--mc-radius-sm);
+}
+
+.local-camera video[hidden] { display: none; }
+
+.compact-corners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.compact-corners .chip[aria-pressed='true'] {
+  background: var(--mc-accent-primary);
+  color: #001018;
+  border-color: var(--mc-accent-primary);
+}
+
+/* ------------------------------------------------- interaction state rules */
+/* Every interactive control states all of its states. Red is never the only
+   signal: the destructive button also carries the word "Emergency stop". */
+.btn.primary,
+.btn.danger {
+  min-height: 40px;
+}
+
+.command input {
+  min-height: 40px;
+}
+
+.btn:focus-visible,
+.chip:focus-visible,
+.command input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.btn[aria-pressed='true'],
+.chip[aria-pressed='true'] {
+  border-color: var(--mc-accent-primary);
+}
+
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compact-corner {
+    transition: none !important;
+  }
+}
+
+/* A scroll affordance that can be seen. A panel that scrolls must show that it
+   scrolls, so the content that continues below the fold is never mistaken for a
+   clipped label. */
+.panel,
+.list,
+.settings-dialog,
+.compact-corner {
+  scrollbar-color: var(--mc-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.panel::-webkit-scrollbar,
+.list::-webkit-scrollbar,
+.settings-dialog::-webkit-scrollbar,
+.compact-corner::-webkit-scrollbar {
+  width: 10px;
+}
+
+.panel::-webkit-scrollbar-thumb,
+.list::-webkit-scrollbar-thumb,
+.settings-dialog::-webkit-scrollbar-thumb,
+.compact-corner::-webkit-scrollbar-thumb {
+  background: var(--mc-border-strong);
+  border-radius: var(--mc-radius-sm);
+}
+
+.panel::-webkit-scrollbar-track,
+.list::-webkit-scrollbar-track,
+.compact-corner::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------------------------- providers, credentials, spending */
+.provider-settings {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.provider-row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  padding: 0.6rem 0.7rem;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.cap-input {
+  min-height: 32px;
+  padding: 0.2rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  width: 9rem;
+}
+
+.cap-input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+
+.mission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.mission-workflows progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--mc-accent-primary);
 }

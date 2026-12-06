@@ -15,7 +15,10 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import os
+import subprocess
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from ...control.exercises import EVIDENCE_LIVE_APPLICATION
@@ -27,6 +30,7 @@ from ...control.models import (
     Geometry,
     Observation,
 )
+from ...core.errors import Refused, UncertainEffect
 from ...core.ids import new_id
 from .base import UnsupportedTarget
 
@@ -74,6 +78,18 @@ def _imports_ok(*module_names: str) -> bool:
         except Exception:
             return False
     return True
+
+
+def _window_identity(hwnd: int) -> tuple[int, str, str]:
+    """Measure identity from the OS, never from planner-supplied target fields."""
+    import psutil
+    import win32gui
+    import win32process
+
+    if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+        raise UnsupportedTarget('the window is unavailable')
+    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+    return int(pid), psutil.Process(pid).name(), win32gui.GetWindowText(hwnd)
 
 
 class WindowsAdapter:
@@ -186,8 +202,73 @@ class WindowsAdapter:
         win32gui.EnumWindows(callback, None)
         return targets
 
+    def launch_notepad(self, check_dispatch: Callable[[], None], check_active: Callable[[], None]) -> ControlTarget:
+        """Launch exactly the system Notepad, then observe its new process window."""
+        if os.name != 'nt' or not _imports_ok('win32gui', 'win32process', 'psutil'):
+            raise Refused('Windows window verification is unavailable', code='windows_launch_unavailable')
+        if not _foreground_hwnd():
+            raise Refused('No interactive Windows foreground', code='interactive_desktop_unavailable')
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.windll.kernel32.GetSystemDirectoryW(buffer, len(buffer))
+        if not 0 < size < len(buffer):
+            raise Refused('Windows system directory unavailable', code='notepad_unavailable')
+        executable = Path(buffer.value) / 'notepad.exe'
+        if not executable.is_file():
+            raise Refused('System Notepad is unavailable', code='notepad_unavailable')
+
+        existing = {target.hwnd for target in self.list_targets()}
+        check_dispatch()
+        try:
+            process = subprocess.Popen(
+                [str(executable)], cwd=executable.parent, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False,
+            )
+        except OSError as exc:
+            raise Refused('Windows refused to launch system Notepad', code='notepad_launch_refused') from exc
+        until = time.monotonic() + 4
+        try:
+            while time.monotonic() < until:
+                check_active()
+                candidates = [
+                    target for target in self.list_targets()
+                    if target.hwnd and target.hwnd not in existing and target.pid == process.pid
+                    and target.app_id == 'notepad' and (target.process_name or '').casefold() == 'notepad.exe'
+                ]
+                if len(candidates) == 1 and process.poll() is None:
+                    self._assert_window_identity(candidates[0])
+                    check_active()
+                    return candidates[0]
+                if len(candidates) > 1 or process.poll() is not None:
+                    break
+                time.sleep(0.10)
+        except Exception as exc:
+            raise UncertainEffect('Notepad launch was dispatched but verification stopped; do not retry') from exc
+        raise UncertainEffect('Notepad launch was dispatched but no unique new window was verified; inspect before retry')
+
+    def _assert_window_identity(self, target: ControlTarget) -> None:
+        # Adapted from legacy automation/input.py's actual-process focus check.
+        # Recheck at observation AND immediately before input: HWNDs can be reused.
+        if target.kind != 'window' or not target.hwnd or not target.pid:
+            raise UnsupportedTarget('a measured window handle and process id are required')
+        try:
+            pid, process_name, title = _window_identity(target.hwnd)
+        except Exception as exc:
+            raise UnsupportedTarget('the live window identity could not be verified') from exc
+        if pid != target.pid or not process_name:
+            raise UnsupportedTarget('the window process changed or is unavailable')
+        app_id = canonical_app_id(process_name)
+        if app_id != target.app_id:
+            raise UnsupportedTarget('the actual process is outside the named application')
+        if target.process_name and target.process_name.casefold() != process_name.casefold():
+            raise UnsupportedTarget('the process name changed')
+        if target.window_title is not None and target.window_title != title:
+            raise UnsupportedTarget('the reviewed window title changed')
+        if classify(app_id, title, process_name, title)[0] == 'blocked':
+            raise UnsupportedTarget('the current window is a restricted surface')
+
     # --------------------------------------------------------------- observation
     def observe(self, target: ControlTarget) -> Observation:
+        self._assert_window_identity(target)
         import win32gui
 
         if target.hwnd and not win32gui.IsWindow(target.hwnd):
@@ -222,6 +303,11 @@ class WindowsAdapter:
 
     # -------------------------------------------------------------------- input
     def perform(self, action: ControlAction, observation: Observation) -> ActionOutcome:
+        try:
+            self._assert_window_identity(action.target)
+        except UnsupportedTarget:
+            return ActionOutcome(ok=False, error_code='target_identity_mismatch',
+                                 detail='the live process/window identity no longer matches the approved target')
         from pywinauto import mouse
 
         target = action.target

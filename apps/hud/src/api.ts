@@ -7,12 +7,16 @@
 
 import type {
   ApiError,
+  Mission,
+  Workflow,
   AuditResponse,
   Capabilities,
   ControlApp,
   ControlSession,
   ControlStatus,
   ControlTarget,
+  ProviderSettings,
+  ProviderSettingsRequest,
   SessionInfo,
   SelfDevBundle,
   SelfDevGaps,
@@ -87,6 +91,50 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  missions: () => request<{ missions: Mission[] }>('/api/missions'),
+  createMission: (goal: string, checkpoints: string[]) =>
+    request<Mission>('/api/missions', {
+      method: 'POST', body: JSON.stringify({ goal, checkpoints }),
+    }),
+  advanceMission: (mission: Mission, checkpointId: string) =>
+    request(`/api/missions/${encodeURIComponent(mission.mission_id)}/advance`, {
+      method: 'POST', body: JSON.stringify({ expected_plan_version: mission.plan_version, checkpoint_id: checkpointId }),
+    }),
+  recoverMission: (id: string) => request(`/api/missions/${encodeURIComponent(id)}/recover`, { method: 'POST' }),
+  resumeMission: (id: string) => request<Mission>(`/api/missions/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
+  cancelMission: (id: string) => request<Mission>(`/api/missions/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST', body: JSON.stringify({ reason: 'Owner cancelled from the HUD' }),
+  }),
+  completeMission: (id: string) =>
+    request<Mission>(`/api/missions/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
+  workflows: () => request<{ workflows: Workflow[] }>('/api/workflows'),
+  proposeWorkflow: (name: string, steps: string[]) =>
+    request<Workflow>('/api/workflows', {
+      method: 'POST', body: JSON.stringify({ name, steps, source: 'owner' }),
+    }),
+  approveWorkflow: (workflow: Workflow, ownerId: string) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(workflow.workflow_id)}/approve`, {
+      method: 'POST', body: JSON.stringify({ owner_id: ownerId, expected_version: workflow.version }),
+    }),
+  rejectWorkflow: (workflow: Workflow, ownerId: string) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(workflow.workflow_id)}/reject`, {
+      method: 'POST', body: JSON.stringify({ owner_id: ownerId, expected_version: workflow.version }),
+    }),
+  publishWorkflowVersion: (id: string, version: number, name: string, steps: string[]) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(id)}/versions`, {
+      method: 'POST', body: JSON.stringify({ name, steps, expected_version: version }),
+    }),
+  deleteWorkflow: (workflow: Workflow, ownerId: string) =>
+    request<{ deleted: string }>(`/api/workflows/${encodeURIComponent(workflow.workflow_id)}`, {
+      method: 'DELETE', body: JSON.stringify({ owner_id: ownerId, expected_version: workflow.version }),
+    }),
+  setWorkflowEnabled: (id: string, enabled: boolean) =>
+    request<Workflow>(`/api/workflows/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`, {
+      method: 'POST',
+    }),
+  workflowVersions: (id: string) => request<{
+    versions: Array<{ content_version: number; name: string; steps: string[] }>;
+  }>(`/api/workflows/${encodeURIComponent(id)}/versions`),
   session: () => request<SessionInfo>('/api/session'),
   status: () => request<StatusResponse>('/api/status'),
   system: () => request<SystemStats>('/api/system'),
@@ -109,6 +157,15 @@ export const api = {
     request<TaskView>(`/api/actions/${encodeURIComponent(actionId)}/deny`, { method: 'POST' }),
   emergencyStop: () => request<StatusResponse>('/api/emergency-stop', { method: 'POST' }),
   emergencyResume: () => request<StatusResponse>('/api/emergency-resume', { method: 'POST' }),
+
+  // ---------------------------------------------------------------- providers
+  providers: () =>
+    request<{ providers: ProviderSettings[]; live_requests_possible: boolean }>('/api/providers'),
+  updateProvider: (providerId: string, body: ProviderSettingsRequest) =>
+    request<{ provider: ProviderSettings }>(`/api/providers/${encodeURIComponent(providerId)}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // ------------------------------------------------------------------ control
   controlStatus: () => request<ControlStatus>('/api/control/status'),

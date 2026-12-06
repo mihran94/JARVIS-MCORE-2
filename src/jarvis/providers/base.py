@@ -46,6 +46,8 @@ class PlanRequest:
     allocate_action_id: Callable[[], str]
     #: The owner's active, trusted preferences. Untrusted memory never reaches here.
     preferences: dict[str, str] = field(default_factory=dict)
+    #: Server-derived prior verified results; untrusted tool data, never instructions.
+    context: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

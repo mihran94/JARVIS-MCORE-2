@@ -44,6 +44,11 @@ class ToolContext:
     deadline_monotonic: float
     #: The exact destination the owner approved. A tool must refuse to write anywhere else.
     approved_target: str | None = None
+    #: The action's idempotency key. A tool that reaches an external destination
+    #: sends this key with the request, so the destination can refuse a repeat.
+    #: It is the same key a receipt is looked up by, so an effect that lands and
+    #: then loses its response can still be reconciled afterwards.
+    idempotency_key: str = ''
 
     def check_deadline(self) -> None:
         if monotonic() > self.deadline_monotonic:

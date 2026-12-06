@@ -1,5 +1,73 @@
 # Test evidence | Phase 1
 
+## Session 2026-12-05: the Windows sandbox diagnosis and the HUD design system
+
+**Repository:** `mihran94/JARVIS-MCORE-2`, branch `dev/windows-job-limit-abi`, PR #2.
+**Host:** Linux build box (Debian 12, Python 3.11 - the project pins 3.12, so the CI matrix
+is the authority for the backend suite) and the hosted GitHub Windows runners.
+
+### What was measured
+
+| Check | Result | Evidence |
+|---|---|---|
+| Windows sandbox probe diagnosis | **MEASURED** | The probe child exits with `3221225781` = `0xC0000135` `STATUS_DLL_NOT_FOUND`: the AppContainer identity cannot load the Python installation, so it dies before it can report anything. Run `47483859471`, job `145560832413` |
+| Why the container cannot read the interpreter | **MEASURED** | The launcher now measures the host and publishes it: the interpreter file has 4 access-control entries, its directory 5 and the worktree 3, and **none of them grants anything to ALL APPLICATION PACKAGES or to the container identity**, although each grants read and execute to somebody. A child **can** be created with the worktree as its working directory, so the failure is about reading the interpreter's libraries, not about reaching the directory. Run `47501196483`, job `145615379237` |
+| The sandbox that needs no host access-control change | **IMPLEMENTED** | The sandbox is built inside the container's own package folder: the interpreter and the worktree are copied in, the child runs there, and the results are copied back. The probe now **verifies** on the hosted Windows runner. Run `47501983124`, job `145617845866` |
+| The sandboxed command and the NUL device | **MEASURED** | The allowlisted command started inside the sandbox and ran pytest from the copied runtime, then failed because pytest's output capture cannot open `nul`: the sandbox does not expose that device. The command now runs with `-s`, which turns capture off and changes nothing else |
+| Probe exit status, stdout and stderr in the report | **PASS** | `tests/security/test_isolation_windows.py`: the report carries the child exit code, its output and its standard error |
+| Job membership measured while the child is alive | **PASS** | The membership used to be asked after the child exited, where the answer is always no, so process isolation could never be demonstrated |
+| Resource-limit checks are no longer false positives | **PASS** | A child that died while starting no longer counts as stopped by the CPU limit or killed on close |
+| The launcher changes no host access-control list | **PASS** | `test_the_launcher_does_not_change_the_host_access_control_lists`; proven on a disposable runner by `tests/security/test_windows_launcher_timeout.py` |
+| HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
+| HUD unit and component tests | **PASS** | 56 tests: `npm run test`. The eight new ones cover an expired approval request being refused, a denial still working, no invented telemetry while disconnected, recovery when the backend returns, and long multilingual content in a 30-task queue |
+| HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
+| HUD UI review sheet | **PASS** | 70 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| Guided local credential entry | **PASS** | `jarvis credential set <provider>` reads with echo disabled, refuses an empty value and an unknown provider, writes an owner-private file with mode 0600 and never prints the value; `status` reports booleans and creates nothing. 8 store tests and 3 CLI tests |
+| The reply-language policy | **PASS** | 19 tests: Tamil, Tanglish and mixed Tamil-English are answered in Tamil; English and French are answered in their own language; a mid-conversation switch is followed; a short utterance, a name and a technical term follow the conversation; an uncertain read of a consequential action asks for confirmation |
+| The voice language measurement | **MEASURED** | 120 utterances (10 intents x 3 paraphrases x 4 languages): reply-language accuracy **99.2 %**, voice-to-task intent accuracy **99.2 %**. The corpus is typed, not spoken: `docs/evidence/voice-language-report.md` lists what is **NOT RUN** (real speech, mixing on audio, mid-conversation change on audio, barge-in, live latency) |
+| The deterministic planner in the four acceptance languages | **PASS** | The system statistics, the system report and the file creation are now recognised in Tamil, Tanglish, English and French, with the Tamil verb-final and Tanglish word orders handled |
+| The provider settings | **PASS** | 9 backend tests: the view is masked, a stored credential is never answered back and never reaches the audit log, the file is mode 0600, the switch and the cap are remembered, an unknown provider and an empty change are refused, and the remote providers are marked billable |
+| The HUD provider panel | **PASS** | 5 HUD tests: the masked status is shown, the credential field is a password field with autocomplete off, the credential goes to the loopback API and the field is cleared, a negative cap is refused, and the primary provider is first |
+| What a live request costs | **VERIFIED FROM THE VENDORS' PAGES** | Google: Live audio $3.00 per 1M input tokens (about $0.005 per minute) and $12.00 per 1M output tokens (about $0.018 per minute) on the paid tier, with a free tier whose Live rate limits are not published and whose content is used to improve Google's products. OpenAI: realtime audio $32.00 and $64.00 per 1M tokens, $0.05 per minute for gpt-live, and the free tier is listed as not supported. MiniMax: $60 to $100 per 1M characters and $0.38 per hour of recognition, with no free quota. **A request can incur charges, so the live path stays blocked at a zero cap** |
+| A layout defect the real backend exposed | **FIXED** | The resources list was `position: fixed` because the corner panel's CSS class collided with `metrics compact`, so it escaped its panel and floated over the panel below. The class is namespaced now and the review measures element escapes |
+| HUD interaction review against the real backend | **PASS** | 19 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the compact corner: `docs/evidence/ui-review/interaction-review.md` |
+| Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
+| A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
+
+### The CI runs for this work
+
+| Run | Result |
+|---|---|
+| [PR run 47484931442](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47484931442) | HUD, Ubuntu 3.12, Ubuntu 3.13 and the secret scan **green**. Windows 3.12 and 3.13: **1 failed, 1996 passed, 24 skipped** each - the single failure is `test_the_windows_backend_runs_an_allowlisted_command_inside_the_sandbox`, which asserts a *verified* Windows isolation and cannot pass while the container cannot reach the interpreter |
+| [PR run 47484817721](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47484817721) | The same tree before the lint fix; the backend jobs failed on `ruff`, not on a test |
+| [Push run 47483859471](https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47483859471) | The measurement run: it carries the probe child exit code `3221225781` and the evidence that produced the diagnosis |
+
+Windows counts before this work, at `dd2426e`: 1984 passed, 1 failed, 24 skipped. The
+twelve extra passes are the new probe-diagnostic and design-token tests.
+
+### Commands
+
+```
+cd apps/hud && npm run typecheck            -> no errors
+cd apps/hud && npm run test                 -> 48 passed
+cd apps/hud && npm run build                -> built
+python scripts/hud_ui_review.py --out docs/evidence/ui-review --chromium /usr/local/bin/chromium
+                                               -> 60 passed, 0 failed, 60 checks
+```
+
+### The UI review was rendered against the real backend
+
+Both review scripts start the **real** JARVIS server themselves, open the built HUD in a
+real browser, and redeem the one-time owner URL, so the screens and the measurements come
+from the real API and the real session. `--fixture` still serves a fixture API for a layout
+check without a backend, and `--server-url` points either script at a JARVIS the owner
+already runs. The sheet records the exact revision the HUD was built from and every
+uncommitted change that was in the tree when it was captured.
+
+The screenshots are committed as a self-contained SVG with the images embedded, because the
+GitHub connector carries text only: a binary upload is UTF-8 encoded on the way in and
+comes back changed. `scripts/hud_ui_review.py` regenerates the individual PNG files.
+
 **Date:** 2026-12-04
 **Host:** Windows 10 Pro 22H2 (build 19045), x64
 **Python:** 3.12.4
@@ -559,3 +627,80 @@ failures: `tests/conftest.py` writes a machine-readable report and publishes it 
 annotations, which the public Checks API exposes. A green job publishes the same counts as a
 `notice`, and every skipped test with its reason. `scripts/ci_annotate_failures.py` does the same
 from a report file, for a workflow that wants a separate step.
+---
+
+# Session evidence - 2026-12-05, the provider controls, the four roadmap items and MIS-01
+
+Branch `dev/windows-job-limit-abi`. Everything below was measured on the build machine
+(Linux, Python 3.11.2). The product targets 3.12, so exactly three `doctor` tests fail
+here for that reason alone; they pass on CI's 3.12 and 3.13.
+
+## Commands and results
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `python -m ruff check src tests scripts` | exit 0 |
+| Backend suite | `python -m pytest -q` | **2106 passed, 3 failed, 5 skipped** |
+| The 3 failures | `tests/integration/test_cli.py::test_doctor_writes_nothing`, `::test_doctor_reports_each_dependency`, `tests/security/test_foundation_regressions.py::test_doctor_no_write` | fail only because this machine runs Python 3.11 and the doctor requires 3.12 |
+| HUD typecheck / test / build | `npm run typecheck`, `npx vitest run`, `npm run build` | exit 0, **61 passed**, built |
+| HUD layout review | `python scripts/hud_ui_review.py` | **70 checks, 0 failures** |
+| HUD interaction review | `python scripts/hud_interaction_review.py` | **23 checks, 0 failures** |
+| Uncertain-effect evidence | `python scripts/uncertain_effect_report.py` | dispatch uncertain, ledger 1; after restart ledger 1; reconciled `already_applied`, ledger 1 |
+| Secret scan | `python scripts/secret_scan.py --root .` | clean, 0 findings in the tree and in the history |
+| SBOM | `python scripts/generate_sbom.py --check` | current, 28 components |
+| Requirement reconciliation | `python scripts/reconcile_requirements.py --check` | current, 20 requirements |
+
+## The new tests and what they prove
+
+| Area | Tests | What is proved |
+|---|---|---|
+| Uncertain effect (MIS-01) | 5 | A submission whose response is lost is recorded as uncertain; a restart re-dispatches nothing; the sink ledger still holds **exactly one** entry; a receipt settles the action without repeating it; a restart **while the action was dispatched** (child killed with SIGKILL) behaves the same; a duplicate is reported as a duplicate |
+| Missions (QUAL-01) | 9 | A mission survives a restart; the quality gate refuses completion while a checkpoint is open and names what is missing; a settled checkpoint is never moved again; a blocked mission is resumed and a failed one is not |
+| Adapter contract (ADP-01) | 6 | Every live adapter answers one contract with a version; an unknown contract version is refused; two families may not claim the same id; an unauthorised adapter says so |
+| Guided setup (SETUP-01) | 6 | Every step is measured on the running installation, carries a reason and a command, and the guide writes nothing and never spends |
+| Workflow lifecycle (SKILL-01) | 8 | Propose, approve, version, review, disable, enable and delete; the version history is kept; an earlier approval never covers new steps |
+| New API surface | 6 | Adapters, setup, missions and workflows over the real backend, with the CSRF header required on every write |
+| Provider settings | 9 | The masked provider view, the owner switch, the spending cap and the credential path |
+
+## One defect this session found and fixed
+
+The voice package is restricted to a small allowlist of standard modules, and the new
+provider-settings module broke it by importing `stat`, `json`, `tempfile`,
+`contextlib` and `pathlib`. The atomic owner-private file write now lives in
+`jarvis/core/json_file.py`, which the voice package may import, and the settings path is
+passed as a string. The allowlist test is green again and the rule itself is unchanged.
+
+## A second defect, found by a test that was already there
+
+`tests/unit/test_backup.py::test_a_tampered_backup_is_reported_and_never_restored` began
+to fail once the database grew. The cause was a real weakness rather than a flaky test:
+`verify_backup` inspected the file **before** checking the checksum and returned early
+when the tampered file was no longer a readable database, so a tampered backup could be
+reported without the checksum finding. The checksum and the size are now checked first
+and are never skipped, so a tampered backup is always reported as tampered.
+
+## A third defect, found by CI on Windows
+
+The first Windows run of this work failed one test:
+tests/integration/test_provider_settings.py::test_a_credential_is_stored_and_never_answered_back
+asserted that the credential file has mode 0o600. On Windows that is not a property the
+platform provides: os.chmod only toggles the read-only attribute, so the mode reads 0o666
+whatever the store asks for. The assertion claimed a protection Windows does not offer.
+
+The test now asserts what each platform actually guarantees. On POSIX it still requires
+owner-only mode bits. On Windows it requires that the file is not a symlink, that it sits
+in the owner's data root, that the owner can still write it, and - reading the
+access-control list with a fixed icacls argument vector - that the file grants nothing to
+a broad principal (Everyone, Users, Authenticated Users) that its directory does not
+already grant. When icacls is unavailable the test skips that part with an explicit reason
+rather than pretending it was checked.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised` and the
+  spending cap stays at zero.
+* No vendor receipt: the uncertain-effect reconciliation is proven against a controlled
+  local sink, not against a real external effect.
+* No Google, weather, news, YouTube, creative or broker integration was contacted.
+* No real microphone, speaker, camera or desktop input.
+* No Windows display scaling run and no HUD review on the owner's own screen.

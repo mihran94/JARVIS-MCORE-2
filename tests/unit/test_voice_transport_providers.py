@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from jarvis.core.errors import Refused, ToolFailed
+from jarvis.core.errors import BudgetExceeded, Refused, ToolFailed
 from jarvis.voice.adapters import build_default_providers
 from jarvis.voice.base import make_session_spec
 from jarvis.voice.capability import capability_report
@@ -472,7 +472,8 @@ def test_the_service_opens_a_session_through_a_wired_transport(sleeper):
     connector = FakeConnector([FakeConnection(incoming)])
     transport = live_transports(store, authorise=True, connector=connector, sleep=sleeper)['gemini_live']
     service = VoiceService.create(credentials=store, transports={'gemini_live': transport})
-    session = service.open_session(provider_id='gemini_live')
+    service.cost_guard.set_policy(service.cost_guard.policy('gemini_live').model_copy(update={'max_cost': 0.05}))
+    session = service.open_session(provider_id='gemini_live', estimated_cost=0.01)
     chunks = list(session.receive())
     assert [chunk.text for chunk in chunks] == ['hi']
     report = service.capability_report()
@@ -482,3 +483,17 @@ def test_the_service_opens_a_session_through_a_wired_transport(sleeper):
 def test_the_report_never_carries_a_credential():
     report = capability_report(credentials=store_for(*PROVIDER_IDS))
     assert SECRET not in json.dumps(report)
+
+
+@pytest.mark.parametrize('estimate', [{}, {'estimated_cost': 0.0}, {'estimated_cost': float('nan')},
+                                      {'estimated_cost': float('inf')}, {'estimated_cost': 0.01}])
+def test_zero_budget_refuses_wired_voice_before_connecting(estimate, sleeper):
+    from jarvis.voice.service import VoiceService
+
+    store = store_for('gemini_live')
+    connector = FakeConnector([])
+    transport = live_transports(store, authorise=True, connector=connector, sleep=sleeper)['gemini_live']
+    service = VoiceService.create(credentials=store, transports={'gemini_live': transport})
+    with pytest.raises((Refused, BudgetExceeded)):
+        service.open_session(provider_id='gemini_live', **estimate)
+    assert not connector.calls

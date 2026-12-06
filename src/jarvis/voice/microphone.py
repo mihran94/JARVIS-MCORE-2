@@ -121,8 +121,11 @@ class SoundDeviceBackend:
         device = self._find(device_id)
         if device is None:
             raise NotFound(f'Unknown audio device {device_id!r}')
+        if device.kind != AudioDeviceKind.INPUT or not device.available:
+            raise Refused(f'Audio device {device_id!r} is not an available input')
         try:
             stream = module.RawInputStream(
+                device=int(device.device_id.rsplit(':', 1)[1]),
                 samplerate=device.sample_rate,
                 blocksize=self.block_size,
                 channels=device.channels,
@@ -147,8 +150,11 @@ class SoundDeviceBackend:
         device = self._find(device_id)
         if device is None:
             raise NotFound(f'Unknown audio device {device_id!r}')
+        if device.kind != AudioDeviceKind.OUTPUT or not device.available:
+            raise Refused(f'Audio device {device_id!r} is not an available output')
         try:
             stream = module.RawOutputStream(
+                device=int(device.device_id.rsplit(':', 1)[1]),
                 samplerate=device.sample_rate,
                 blocksize=self.block_size,
                 channels=device.channels,
@@ -167,14 +173,15 @@ class SoundDeviceBackend:
             self._reason = f'the backend could not enumerate the devices: {exc}'
             return ()
         devices: list[AudioDevice] = []
-        for raw in raw_devices or ():
+        for position, raw in enumerate(raw_devices or ()):
             if not isinstance(raw, dict):
                 continue
             inputs = int(raw.get('max_input_channels') or 0)
             outputs = int(raw.get('max_output_channels') or 0)
             if inputs == 0 and outputs == 0:
                 continue
-            index = int(raw.get('index', len(devices)))
+            # A skipped PortAudio entry still occupies its original position.
+            index = int(raw.get('index', position))
             kind = AudioDeviceKind.INPUT if inputs > 0 else AudioDeviceKind.OUTPUT
             channels = max(1, min(8, inputs if kind is AudioDeviceKind.INPUT else outputs))
             rate = int(raw.get('default_samplerate') or self.sample_rate)

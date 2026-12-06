@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, HudError, setCsrfToken } from './api';
 import type {
@@ -18,11 +18,34 @@ import { BottomBar, SettingsDialog } from './components/BottomBar';
 import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
+import { LocalCamera } from './components/LocalCamera';
+import { CompactCorner } from './components/CompactCorner';
+import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
+import {
+  readStoredCorner,
+  readStoredMode,
+  writeStoredCorner,
+  writeStoredMode,
+  type Corner,
+  type Mode,
+} from './design/placement';
 
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
 
 const POLL_INTERVAL_MS = 5000;
 const WS_RETRY_MS = 3000;
+
+/** The task statuses that mean the mission is still live. */
+const LIVE_STATUSES = ['RECEIVED', 'PLANNED', 'WAITING_APPROVAL', 'QUEUED', 'RUNNING', 'VERIFYING'];
+
+/** Storage can be refused by the browser; the HUD still works without it. */
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -37,8 +60,12 @@ export default function App() {
   const [wsOpen, setWsOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
+  const stopInFlight = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [mode, setMode] = useState<Mode>(() => readStoredMode(safeStorage()));
+  const [corner, setCorner] = useState<Corner>(() => readStoredCorner(safeStorage()));
 
   const sessionRef = useRef<SessionInfo | null>(null);
 
@@ -81,7 +108,7 @@ export default function App() {
       setConnected(true);
       setLoaded(true);
     } catch (error) {
-      if (error instanceof HudError && error.code === 'network') setConnected(false);
+      setConnected(false);
       setLoaded(true);
       reportError(error);
     }
@@ -219,19 +246,27 @@ export default function App() {
     [guarded],
   );
 
-  const onStop = useCallback(
-    () =>
-      void guarded(async () => {
-        const report = await api.emergencyStop();
-        setNotice({
-          kind: 'error',
-          text: `Emergency stop engaged. ${(report.cancelled_tasks ?? []).length} task(s) cancelled; ${
-            (report.in_flight_tasks ?? []).length
-          } in flight and not undone.`,
-        });
-      }),
-    [guarded],
-  );
+  const onStop = useCallback(async () => {
+    if (stopInFlight.current) return;
+    stopInFlight.current = true;
+    setStopPending(true);
+    try {
+      const report = await api.emergencyStop();
+      setStatus((current) => current && { ...current, stopped: true });
+      setNotice({
+        kind: 'error',
+        text: `Emergency stop engaged. ${(report.cancelled_tasks ?? []).length} task(s) cancelled; ${
+          (report.in_flight_tasks ?? []).length
+        } in flight and not undone.`,
+      });
+      await refreshAll();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      stopInFlight.current = false;
+      setStopPending(false);
+    }
+  }, [refreshAll, reportError]);
 
   const onResume = useCallback(
     () =>
@@ -284,6 +319,42 @@ export default function App() {
   );
 
   const core = deriveCoreState(status, connected, loaded);
+  const cameraEnabled = connected && wsOpen && session !== null
+    && session.expires_at * 1000 > now.getTime() && status?.stopped === false && !stopPending;
+
+  const toggleMode = useCallback(() => {
+    setMode((current) => {
+      const next: Mode = current === 'workspace' ? 'compact' : 'workspace';
+      writeStoredMode(safeStorage(), next);
+      return next;
+    });
+  }, []);
+
+  const changeCorner = useCallback((next: Corner) => {
+    setCorner(next);
+    writeStoredCorner(safeStorage(), next);
+  }, []);
+
+  const onCancelSelected = useCallback(() => {
+    if (!selectedTask) return;
+    onCancel(selectedTask.task.task_id);
+  }, [onCancel, selectedTask]);
+
+  const canCancelTask = Boolean(
+    selectedTask && !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(selectedTask.task.status),
+  );
+
+  /** The task the compact assistant reports: the selected one, else the live one. */
+  const activeTask = useMemo(() => {
+    if (!status) return null;
+    if (selectedTask) {
+      const match = status.tasks.find((task) => task.task_id === selectedTask.task.task_id);
+      if (match) return match;
+    }
+    return (
+      status.tasks.find((task) => LIVE_STATUSES.includes(task.status)) ?? status.tasks[0] ?? null
+    );
+  }, [status, selectedTask]);
 
   const notify = useCallback((kind: 'ok' | 'warn' | 'error', text: string) => {
     setNotice({ kind, text });
@@ -291,16 +362,36 @@ export default function App() {
 
   return (
     <>
-      <a className="skip-link" href="#command-input">
+      <a className="skip-link" href={mode === 'compact' ? '#compact-command-input' : '#command-input'}>
         Skip to command input
       </a>
 
+      {mode === 'compact' ? (
+        <CompactCorner
+          corner={corner}
+          onCornerChange={changeCorner}
+          onExpand={toggleMode}
+          state={core.state}
+          detail={core.detail}
+          stopped={status?.stopped ?? false}
+          busy={busy}
+          stopPending={stopPending}
+          cameraEnabled={cameraEnabled}
+          task={activeTask}
+          notice={notice}
+          onSubmit={onSubmit}
+          onEmergencyStop={onStop}
+        />
+      ) : (
+        <>
       <TopBar
         connected={connected}
         wsOpen={wsOpen}
         provider={status?.provider ?? null}
         stopped={status?.stopped ?? false}
         now={now}
+        mode={mode}
+        onToggleMode={toggleMode}
       />
 
       <main className="grid">
@@ -314,6 +405,7 @@ export default function App() {
         <section className="panel center" aria-label="Core state">
           <CorePanel state={core.state} detail={core.detail} />
           <Notice notice={notice} />
+          <LocalCamera enabled={cameraEnabled} />
           <TaskDetail
             task={selectedTask}
             busy={busy}
@@ -337,22 +429,29 @@ export default function App() {
         <ControlPanel onNotice={notify} />
         <SelfDevPanel onNotice={notify} />
         <CapabilitiesPanel onNotice={notify} />
+        <MissionWorkflowsPanel ownerId={session?.owner_id ?? null} connected={connected} />
       </div>
 
       <BottomBar
         stopped={status?.stopped ?? false}
         busy={busy}
+        canCancelTask={canCancelTask}
+        stopPending={stopPending}
         onSubmit={onSubmit}
         onStop={onStop}
         onResume={onResume}
+        onCancelTask={onCancelSelected}
         onOpenSettings={() => setSettingsOpen(true)}
       />
+        </>
+      )}
 
       <SettingsDialog
         open={settingsOpen}
         capabilities={capabilities}
         status={status}
         onClose={() => setSettingsOpen(false)}
+        onNotice={notify}
       />
 
       <span className="visually-hidden" data-testid="session-owner">

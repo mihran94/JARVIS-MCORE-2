@@ -281,3 +281,32 @@ hook breaking every request when a freshly resolved SDK changed its `get_logger`
    OAuth grant or feed was used, so no live acceptance exists for any of them.
 7. **No `LICENSE` file.** The repository is unlicensed until the owner chooses one.
 8. **No soak or performance evidence** on a real profile.
+
+
+## Selective legacy planning adaptation, 2026-12-05
+
+Owner-selected local Ollama planning now connects natural goals to registered typed
+M-CORE tools. The legacy catalogue/decision design was adapted with stricter parsing,
+explicit installed-model selection, bounded requests and no automatic cloud fallback.
+The existing approval/broker/verification path owns every effect. Loopback fixture
+and simulated desktop tests prove the integration; actual model, audio and desktop
+acceptance remain NOT RUN. See `docs/LEGACY_CAPABILITY_PORT.md` for source provenance,
+commands, exact scope and outstanding capabilities. Work remains on PR #2.
+
+The Windows input guard also remeasures process/app/title identity before observing
+controls and before sending input, adapting the legacy actual-process focus check.
+Scoped observation records verification evidence. These additions are mock-native
+and simulator-tested; actual Windows UI input remains unverified.
+
+
+## Supervised mission advancement, 2026-12-05
+
+The existing mission tracker now has a bounded executor over the existing task engine.
+It reserves one task per checkpoint before planning, pauses for exact approval,
+freezes the plan/provider/model, passes bounded verified observations as untrusted
+data, and stops on failure, cancellation, uncertainty or exhausted budgets. Durable
+operation claims and atomic action claims prevent concurrent/repeated dispatch.
+Recovery performs no execution; verified work survives an abrupt process exit without
+replay. HUD and CMD expose advance, recovery, resume/cancel and proof-gated completion.
+See `docs/MISSION_EXECUTION.md` for limits and acceptance evidence. General dynamic
+ReAct planning and actual Ollama/audio/desktop acceptance are still outstanding.

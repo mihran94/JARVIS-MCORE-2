@@ -42,6 +42,10 @@ class IntegrationRegistry:
         """Every registered integration name."""
         return sorted(self._integrations)
 
+    def integrations(self) -> dict[str, Any]:
+        """Every registered integration, keyed by its name."""
+        return dict(self._integrations)
+
     def capabilities(self) -> list[IntegrationCapability]:
         """The current status of every integration."""
         report: list[IntegrationCapability] = []

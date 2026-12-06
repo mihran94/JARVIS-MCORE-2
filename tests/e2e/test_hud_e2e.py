@@ -15,11 +15,12 @@ cannot start rather than quietly reporting success.
 from __future__ import annotations
 
 import os
+import queue
 import re
-import select
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -75,30 +76,52 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         text=True,
         bufsize=1,
     )
+    output: queue.Queue[str] = queue.Queue()
+    assert process.stdout is not None
+
+    def read_output() -> None:
+        for line in process.stdout:
+            output.put(line)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
     bootstrap_url = ''
     deadline = time.monotonic() + 60
-    assert process.stdout is not None
     while time.monotonic() < deadline and not bootstrap_url:
-        ready, _, _ = select.select([process.stdout], [], [], 1.0)
-        if not ready:
-            continue
-        line = process.stdout.readline()
-        if not line:
+        try:
+            line = output.get(timeout=max(0.01, deadline - time.monotonic()))
+        except queue.Empty:
             break
         match = BOOTSTRAP_RE.search(line)
         if match:
             bootstrap_url = match.group(1)
     if not bootstrap_url:
         process.kill()
+        process.wait(timeout=15)
+        reader.join(timeout=5)
         pytest.fail('the server never printed a bootstrap URL')
     instance = Server(process, port, bootstrap_url)
     try:
+        ready = False
+        while time.monotonic() < deadline and process.poll() is None:
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=0.25):
+                    ready = True
+                    break
+            except OSError:
+                time.sleep(0.05)
+        if not ready:
+            details = []
+            while not output.empty():
+                details.append(BOOTSTRAP_RE.sub('[one-time URL]', output.get_nowait()))
+            pytest.fail('Backend did not accept connections: ' + ''.join(details)[-2000:])
         yield instance
     finally:
         instance.stop()
+        reader.join(timeout=5)
 
 
-def _launch(driver):
+def _launch(driver, *, args=None):
     """Prefer Playwright's own browser; fall back to a system Chromium.
 
     A missing browser must fail loudly, not skip: a skip is not a pass.
@@ -106,23 +129,28 @@ def _launch(driver):
     candidates = [os.environ.get('JARVIS_E2E_CHROMIUM')]
     candidates += ['/usr/local/bin/chromium', '/usr/bin/chromium', '/usr/bin/chromium-browser']
     try:
-        return driver.chromium.launch()
+        return driver.chromium.launch(args=args)
     except Exception as first:  # noqa: BLE001 - fall through to the system browser
         for candidate in candidates:
             if candidate and Path(candidate).exists():
-                return driver.chromium.launch(executable_path=candidate)
+                return driver.chromium.launch(executable_path=candidate, args=args)
         raise AssertionError(f'no usable Chromium: {first}') from first
 
 
 @pytest.fixture(scope='module')
-def browser():
+def browser_driver():
     playwright = pytest.importorskip('playwright.sync_api')
     with playwright.sync_playwright() as driver:
-        instance = _launch(driver)
-        try:
-            yield instance
-        finally:
-            instance.close()
+        yield driver
+
+
+@pytest.fixture(scope='module')
+def browser(browser_driver):
+    instance = _launch(browser_driver)
+    try:
+        yield instance
+    finally:
+        instance.close()
 
 
 @pytest.fixture(scope='module')
@@ -233,3 +261,149 @@ def test_emergency_stop_from_the_ui_blocks_new_work(page) -> None:
     page.wait_for_timeout(1000)
     text = page.inner_text('body').lower()
     assert 'stop' in text
+
+
+def test_mission_creation_and_workflow_review_use_the_real_backend(page) -> None:
+    panel = page.get_by_role('region', name='Missions and workflows')
+    panel.get_by_label('Mission goal').fill('Review the system report')
+    panel.get_by_label('Checkpoints, one per line').fill('Verify report content')
+    panel.get_by_role('button', name='Create mission', exact=True).click()
+    panel.get_by_text('Review the system report', exact=True).wait_for()
+    assert panel.get_by_role('button', name='Complete mission').is_disabled()
+    review_dir = os.environ.get('JARVIS_REVIEW_DIR')
+    if review_dir:
+        Path(review_dir).mkdir(parents=True, exist_ok=True)
+        panel.scroll_into_view_if_needed()
+        panel.screenshot(path=str(Path(review_dir) / 'missions-panel.png'))
+
+    panel.get_by_role('button', name='Workflow review', exact=True).click()
+    panel.get_by_label('Workflow name').fill('Local report review')
+    panel.get_by_label('Steps, one per line').fill('Collect statistics\nVerify report')
+    panel.get_by_role('button', name='Propose workflow', exact=True).click()
+    panel.get_by_text('Local report review', exact=True).wait_for()
+    with page.expect_response(lambda response: response.url.endswith('/approve')) as approved:
+        panel.get_by_role('button', name='Approve reviewed version').click()
+    assert approved.value.status == 200
+    panel.get_by_text('approved', exact=True).wait_for()
+    if review_dir:
+        panel.screenshot(path=str(Path(review_dir) / 'workflows-panel.png'))
+    panel.get_by_role('button', name='Edit proposal').click()
+    panel.get_by_label('Steps, one per line').fill('Collect statistics\nVerify checksum')
+    with page.expect_response(lambda response: response.url.endswith('/versions') and response.request.method == 'POST') as published:
+        panel.get_by_role('button', name='Publish revised proposal').click()
+    assert published.value.status == 200
+    panel.get_by_text('candidate', exact=True).wait_for()
+    panel.get_by_role('button', name='Version history').click()
+    panel.get_by_text('Version 1 · Local report review', exact=True).wait_for()
+    panel.get_by_text('Version 2 · Local report review', exact=True).wait_for()
+    panel.get_by_role('button', name='Delete workflow', exact=True).click()
+    panel.get_by_role('button', name='Keep workflow').click()
+    assert panel.get_by_text('Local report review', exact=True).is_visible()
+    panel.get_by_role('button', name='Delete workflow', exact=True).click()
+    with page.expect_response(lambda response: response.request.method == 'DELETE') as deleted:
+        panel.get_by_role('button', name='Confirm delete').click()
+    assert deleted.value.status == 200
+    panel.get_by_text('No workflows proposed yet.', exact=True).wait_for()
+
+
+def test_supervised_multistep_mission_uses_the_real_backend(page) -> None:
+    resume = page.get_by_role('button', name='Resume execution', exact=True)
+    if page.request.get(page.url.rstrip('/') + '/api/status').json()['stopped']:
+        resume.wait_for()
+        resume.click()
+        resume.wait_for(state='hidden')
+    panel = page.get_by_role('region', name='Missions and workflows')
+    panel.get_by_label('Mission goal').fill('Bounded checkpoint execution')
+    panel.get_by_label('Checkpoints, one per line').fill('check my pc status\ncheck system statistics')
+    panel.get_by_role('button', name='Create mission', exact=True).click()
+    row = panel.get_by_role('listitem').filter(has=page.get_by_text('Bounded checkpoint execution', exact=True))
+    row.get_by_role('button', name='Start mission execution').wait_for()
+    review_dir = os.environ.get('JARVIS_REVIEW_DIR')
+    if review_dir:
+        row.screenshot(path=str(Path(review_dir) / 'mission-start.png'))
+    with page.expect_response(lambda response: response.url.endswith('/advance')) as advanced:
+        row.get_by_role('button', name='Start mission execution').click()
+    assert advanced.value.status == 200, advanced.value.text()
+    assert advanced.value.json()['outcome'] == 'completed'
+    row.get_by_text('completed', exact=True).wait_for()
+    assert row.get_by_text('2 verified / 2 checkpoints', exact=False).is_visible()
+    assert row.get_by_text('Linked task:', exact=False).count() == 2
+    for width, height in ((390, 844), (1280, 720), (1920, 1080)):
+        page.set_viewport_size({'width': width, 'height': height})
+        assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
+        assert page.get_by_role('contentinfo').get_by_role('button', name='Emergency stop', exact=True).is_visible()
+    page.set_viewport_size({'width': 1280, 'height': 720})
+    if review_dir:
+        row.screenshot(path=str(Path(review_dir) / 'mission-completed.png'))
+
+
+def test_compact_dock_stays_visible_on_short_viewport(page) -> None:
+    page.set_viewport_size({'width': 360, 'height': 320})
+    page.get_by_role('button', name='Compact corner').click()
+    panel = page.get_by_test_id('compact-corner')
+    details = page.get_by_test_id('compact-content')
+    assert details.evaluate('(node) => node.scrollHeight > node.clientHeight')
+    assert panel.evaluate('(node) => node.scrollWidth <= node.clientWidth')
+    for control in (page.get_by_test_id('compact-emergency-stop'), page.get_by_role('textbox', name='Command or goal')):
+        before = control.bounding_box()
+        assert before is not None and before['y'] >= 0 and before['y'] + before['height'] <= 320
+        details.evaluate('(node) => { node.scrollTop = node.scrollHeight; }')
+        assert control.bounding_box() == before
+
+
+def test_local_camera_preview_uses_only_fake_video_and_releases_it(
+    browser_driver, server: Server, session_state: dict,
+) -> None:
+    fake_camera = _launch(browser_driver, args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
+    try:
+        origin = f'http://127.0.0.1:{server.port}'
+        context = fake_camera.new_context(storage_state=session_state)
+        context.grant_permissions(['camera'], origin=origin)
+        page = context.new_page()
+        page.goto(origin)
+        start = page.get_by_role('button', name='Start camera')
+        start.wait_for()
+        camera = page.get_by_label('Local camera video')
+        assert camera.evaluate('(video) => video.srcObject === null')
+        start.click()
+        status = page.get_by_role('region', name='Local camera preview').get_by_role('status')
+        page.wait_for_function(
+            """() => {
+              const state = document.querySelector('[aria-label="Local camera preview"] [role="status"]');
+              return state && !/Starting|Waiting/.test(state.textContent || '');
+            }""",
+            timeout=10_000,
+        )
+        assert status.inner_text() == 'Camera on'
+        assert camera.evaluate(
+            '(v) => v.srcObject.getVideoTracks().length === 1 && v.srcObject.getAudioTracks().length === 0'
+        )
+        footer = page.get_by_role('contentinfo')
+        track = camera.evaluate_handle('(v) => v.srcObject.getVideoTracks()[0]')
+        with page.expect_response(lambda response: response.url.endswith('/api/emergency-stop')) as stopped:
+            footer.get_by_role('button', name='Emergency stop', exact=True).click()
+        assert stopped.value.status == 200
+        assert page.request.get(origin + '/api/status').json()['stopped'] is True
+        page.get_by_text('Camera off', exact=True).wait_for()
+        assert camera.evaluate('(video) => video.srcObject === null')
+        assert track.evaluate('(track) => track.readyState') == 'ended'
+        assert start.is_disabled()
+
+        with page.expect_response(lambda response: response.url.endswith('/api/emergency-resume')) as resumed:
+            footer.get_by_role('button', name='Resume execution', exact=True).click()
+        assert resumed.value.status == 200
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Start camera' && !b.disabled)"
+        )
+        assert page.request.get(origin + '/api/status').json()['stopped'] is False
+        assert status.inner_text() == 'Camera off'
+        assert camera.evaluate('(video) => video.srcObject === null')
+        start.click()
+        page.get_by_text('Camera on', exact=True).wait_for()
+        restarted_track = camera.evaluate_handle('(v) => v.srcObject.getVideoTracks()[0]')
+        page.get_by_role('button', name='Compact corner').click()
+        assert restarted_track.evaluate('(track) => track.readyState') == 'ended'
+        assert camera.evaluate('(video) => video.srcObject === null')
+        assert page.get_by_text('Camera off', exact=True).is_visible()
+    finally:
+        fake_camera.close()

@@ -18,34 +18,20 @@ never treated as an instruction.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Protocol
 
 from ..core.errors import Refused
+from ..core.loopback_http import LOOPBACK_HOSTS as LOOPBACK_HOSTS
+from ..core.loopback_http import assert_loopback_host as assert_loopback_host
+from ..core.loopback_http import loopback_json
+from ..core.ollama_inventory import cloud_model_name, model_inventory
 from ..core.redaction import redact
-
-#: The only hosts this adapter may ever talk to.
-LOOPBACK_HOSTS = frozenset({'127.0.0.1', '::1', 'localhost'})
 
 DEFAULT_PORT = 11434
 DEFAULT_TIMEOUT = 5.0
 MAX_PROMPT_CHARS = 8000
 MAX_RESPONSE_CHARS = 8000
-
-
-def assert_loopback_host(host: str) -> str:
-    """Return the host when it is a loopback address, otherwise refuse.
-
-    Raises Refused for any other host, so a remote model runtime can never be
-    configured.
-    """
-    candidate = str(host).strip().lower()
-    if candidate not in LOOPBACK_HOSTS:
-        raise Refused(
-            'the local model runtime may only be reached on a loopback address; '
-            f'got {host!r}'
-        )
-    return candidate
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 class OllamaTransport(Protocol):
@@ -68,25 +54,10 @@ class LoopbackHttpTransport:
 
     def call(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """Perform one loopback request. Raises on any transport failure."""
-        import urllib.error
-        import urllib.request
-
-        url = f'http://{self.host}:{self.port}{path}'
-        data = None
-        headers = {'Accept': 'application/json'}
-        if payload is not None:
-            data = json.dumps(payload).encode('utf-8')
-            headers['Content-Type'] = 'application/json'
-        request = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310 - loopback only
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - loopback only
-            body = response.read().decode('utf-8', 'replace')
-        try:
-            parsed = json.loads(body)
-        except ValueError:
-            return {'raw': body}
-        if isinstance(parsed, dict):
-            return parsed
-        return {'value': parsed}
+        return loopback_json(
+            method, path, payload, host=self.host, port=self.port, timeout=self.timeout,
+            max_response_bytes=MAX_RESPONSE_BYTES,
+        )
 
 
 class OllamaAdapter:
@@ -129,7 +100,7 @@ class OllamaAdapter:
                 'models': [],
             }
         try:
-            payload = self._transport.call('GET', '/api/tags')
+            inventory = model_inventory(self._transport.call('GET', '/api/tags'))
         except Exception as exc:  # noqa: BLE001 - any failure means the runtime is absent
             return {
                 'status': 'unavailable',
@@ -139,29 +110,31 @@ class OllamaAdapter:
                 'port': self.port,
                 'models': [],
             }
-        models = [str(item.get('name', '')) for item in payload.get('models', []) if isinstance(item, dict)]
         return {
             'status': 'available',
             'available': True,
             'detail': 'the local model runtime answered on the loopback interface',
             'host': self.host,
             'port': self.port,
-            'models': [name for name in models if name],
+            'models': [name for name, row in inventory.items() if row is not None],
         }
 
     def list_models(self) -> list[str]:
-        """The models the local runtime currently holds.
+        """The models eligible for local inference based on the inventory.
 
         Raises Refused when the runtime is disabled or absent.
         """
         if not self.enabled:
             raise Refused('the optional local model runtime is not enabled')
+        return [name for name, row in self._inventory().items() if row is not None]
+
+    def _inventory(self) -> dict[str, dict[str, Any] | None]:
+        if not self.enabled:
+            raise Refused('the optional local model runtime is not enabled')
         try:
-            payload = self._transport.call('GET', '/api/tags')
+            return model_inventory(self._transport.call('GET', '/api/tags'))
         except Exception as exc:  # noqa: BLE001
-            raise Refused(f'the local model runtime did not answer: {type(exc).__name__}') from exc
-        models = [str(item.get('name', '')) for item in payload.get('models', []) if isinstance(item, dict)]
-        return [name for name in models if name]
+            raise Refused(f'the local model inventory could not be verified: {type(exc).__name__}') from exc
 
     # -------------------------------------------------------------------- models
     def ensure_model(self, model: str) -> dict[str, Any]:
@@ -178,7 +151,12 @@ class OllamaAdapter:
             raise Refused('a model name is required')
         if name not in self.approved_models:
             raise Refused(f'model {name!r} is not on the owner approved list; nothing was downloaded')
-        if name in self.list_models():
+        if cloud_model_name(name):
+            raise Refused('cloud model tags cannot be used by the local adapter')
+        inventory = self._inventory()
+        if name in inventory:
+            if inventory[name] is None:
+                raise Refused('the selected model is remote-backed or ambiguous')
             return {'model': name, 'status': 'present', 'downloaded': False}
         if not self.allow_download:
             raise Refused(
@@ -238,6 +216,7 @@ class OllamaAdapter:
             'notes': [
                 'The adapter is disabled unless the owner enables it.',
                 'Only a loopback address may be used.',
+                'Verify that cloud features are disabled on the running daemon before local inference.',
                 'An unapproved model is never downloaded.',
             ],
         }
