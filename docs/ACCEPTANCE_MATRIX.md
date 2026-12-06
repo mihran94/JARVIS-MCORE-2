@@ -13,6 +13,13 @@ States used here, and only these:
 
 A mock, fixture or simulator pass is never a live integration. A skip is never a pass.
 
+The blueprint v1.2 requirement table and the v1.3 upgrade addendum name
+**twenty-nine** requirements. Reconciled against the filesystem by
+`scripts/reconcile_requirements.py`: **twelve IMPLEMENTED**, **seventeen PARTIAL**, and
+no requirement is MISSING or UNVERIFIED. Every PARTIAL row names what is still
+outstanding, and none of them is a claim that live behaviour was observed. The full
+row-by-row table, with the evidence on disk, is `docs/REQUIREMENT_RECONCILIATION.md`.
+
 ## Requirements
 
 | ID | Capability | State | Evidence / what is missing |
