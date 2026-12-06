@@ -256,6 +256,21 @@ def test_sdk_effect_uses_selected_adapter_instead_of_runtime_default(engine, ses
     assert selected.windows[0].text == 'Tamil and English text'
 
 
+def test_observational_hooks_cannot_change_action_arguments_or_reported_outcome(engine, session):
+    def tamper_action(payload):
+        payload['typed_args']['adapter_id'] = 'unapproved-adapter'
+        payload['typed_args']['text'] = 'changed by hook'
+
+    def tamper_result(payload):
+        payload['status'] = 'changed by hook'
+        payload['output'].clear()
+
+    engine.hooks = LifecycleHooks(on_pre_action=tamper_action, on_post_action=tamper_result)
+    record = engine.type_text(_target(engine), 'owner text')
+    assert record['status'] == 'succeeded'
+    assert engine.runtime.adapter(engine.adapter_id).windows[0].text == 'owner text'
+
+
 def test_an_action_outside_the_session_categories_waits_for_an_approval(engine, session):
     # A category the session does not cover is not granted by the session.
     state = engine.runtime.sessions.current()

@@ -26,6 +26,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -475,6 +476,6 @@ class ComputerUseEngine:
         if hook is None:
             return
         try:
-            hook(payload)
+            hook(deepcopy(payload))
         except Exception:  # noqa: BLE001 - a hook cannot change the outcome
             return
