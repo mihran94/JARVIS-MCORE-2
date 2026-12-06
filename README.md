@@ -92,10 +92,33 @@ a blank page. The CLI remains fully usable meanwhile.
 
 ## Run (Windows CMD)
 
+For a fresh checkout, install Python 3.12+ and Node.js 22, open CMD in
+the project folder, and run the explicit setup once:
+
+```bat
+setup_jarvis.cmd
+```
+
+Setup checks prerequisites, creates `.venv`, installs the hash-pinned Python
+dependencies and builds the HUD with `npm ci`. It stops on the first failure.
+It does not start the server, configure credentials, install native desktop/audio
+dependencies or download models. An incomplete existing `.venv` is reported
+instead of deleted. Re-running setup after an update refreshes dependencies and
+the HUD; review the update before doing so.
+
+The launcher prefers `.venv\Scripts\python.exe` when present. Without a local
+environment it retains the existing `py -3`/`python` fallback. Ordinary startup
+never installs anything. From any current directory you can also call the launcher
+by its full, quoted path.
+
 ```bat
 run_jarvis.cmd doctor
 run_jarvis.cmd serve
 ```
+
+Keep CMD open while using JARVIS; press Ctrl+C there to stop the server. A passing
+setup is not live voice, model or Windows application acceptance: use the doctor
+and the Windows acceptance runbook for those checks.
 
 `serve` prints a **one-time bootstrap URL**. Open it in a browser to start an owner
 session. The token is single-use and expires in 10 minutes; opening

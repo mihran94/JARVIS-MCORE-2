@@ -1,10 +1,10 @@
 # Windows PC update preparation
 
-**Date:** 2026-12-04
+**Date:** 2026-12-06
 **Status:** prepared, **not applied**. Nothing on the owner's PC has been changed by this work.
 
 This document is the checklist for the owner-authorised synchronisation of the
-`dev/master-development` branch onto the owner's Windows PC. It assumes the owner has decided to
+`main` branch, after the reviewed development PR has merged, onto the owner's Windows PC. It assumes the owner has decided to
 apply the update; it does not authorise it.
 
 ## 1. Before touching anything
@@ -15,8 +15,8 @@ apply the update; it does not authorise it.
    directory only):
 
    ```cmd
-   python -m jarvis --root "%LOCALAPPDATA%\JarvisMCore2" backup --label pre-update
-   python -m jarvis --root "%LOCALAPPDATA%\JarvisMCore2" verify-backup "%LOCALAPPDATA%\JarvisMCore2\backups\<the file it printed>"
+   run_jarvis.cmd --root "%LOCALAPPDATA%\JarvisMCore2" backup --label pre-update
+   run_jarvis.cmd --root "%LOCALAPPDATA%\JarvisMCore2" verify-backup "%LOCALAPPDATA%\JarvisMCore2\backups\<the file it printed>"
    ```
 
    Keep that file. It is the rollback point for runtime data.
@@ -29,13 +29,13 @@ The owner's working copy is a Git checkout. Do **not** copy files over it by han
 cd "%USERPROFILE%\Documents\MiniMax\JARVIS M-CORE 2.0\jarvis-mcore-2"
 git status
 git fetch origin
-git checkout dev/master-development
-git pull --ff-only origin dev/master-development
+git switch main
+git pull --ff-only origin main
 ```
 
 * If `git status` shows local edits, **stop**. Do not discard them. Report them.
 * `--ff-only` refuses to create a merge, so a divergent local history cannot be silently rewritten.
-* `main` is never touched by this procedure.
+* This updates the local `main` checkout from the reviewed remote commit. It never pushes to GitHub.
 
 ## 3. Dependency and compatibility report
 
@@ -49,10 +49,12 @@ git pull --ff-only origin dev/master-development
 | Native runtime | Visual C++ 2015–2022 redistributable **with the MFC component** | only needed for live desktop control; see `docs/CTRL01_MFC140U_DIAGNOSIS.md` |
 | Optional | `ffmpeg` on PATH | creative studio editing; absent means an honest refusal, not a failure |
 
-Run the non-destructive preflight first:
+After reviewing the source update, run `setup_jarvis.cmd` to create/refresh `.venv`, install the hash-pinned dependencies and rebuild the HUD. Setup requires Python 3.12+ and Node.js 22, stops on failure, and does not install native desktop/audio dependencies or configure providers. Ordinary launch uses this environment and installs nothing.
+
+Then run the non-destructive preflight:
 
 ```cmd
-python scripts\doctor.py
+run_jarvis.cmd doctor
 ```
 
 It writes nothing. A failing check is a reason to stop, not to install something silently.
@@ -67,7 +69,7 @@ It writes nothing. A failing check is a reason to stop, not to install something
 
   ```cmd
   xcopy /E /I "%LOCALAPPDATA%\JarvisMCore2" "%TEMP%\jarvis-migration-probe"
-  python -m jarvis --root "%TEMP%\jarvis-migration-probe" status
+  run_jarvis.cmd --root "%TEMP%\jarvis-migration-probe" status
   ```
 
 ## 5. Launch from CMD
@@ -83,11 +85,11 @@ start an owner session. The token expires in ten minutes and must never be share
 Useful commands:
 
 ```cmd
-python -m jarvis status
-python -m jarvis capabilities
-python -m jarvis stop
-python -m jarvis resume
-python -m jarvis audit --limit 100
+run_jarvis.cmd status
+run_jarvis.cmd capabilities
+run_jarvis.cmd stop
+run_jarvis.cmd resume
+run_jarvis.cmd audit --limit 100
 ```
 
 ## 6. Rollback procedure
@@ -102,7 +104,7 @@ git checkout <the previous commit>
 Runtime-data rollback:
 
 ```cmd
-python -m jarvis --root "%LOCALAPPDATA%\JarvisMCore2" restore "%LOCALAPPDATA%\JarvisMCore2\backups\<pre-update backup>" --force
+run_jarvis.cmd --root "%LOCALAPPDATA%\JarvisMCore2" restore "%LOCALAPPDATA%\JarvisMCore2\backups\<pre-update backup>" --force
 ```
 
 The restore refuses an unverified backup, so a corrupted file cannot be installed. It also
@@ -115,7 +117,7 @@ If the new dependency set must be undone, reinstall from the previous lockfile w
 
 | # | Check | Pass condition |
 |---|---|---|
-| 1 | Doctor | `python scripts\doctor.py` reports `ok: true` |
+| 1 | Doctor | `run_jarvis.cmd doctor` reports `ok: true` |
 | 2 | HUD loads | the bootstrap URL opens the HUD and the system panel shows real values |
 | 3 | Mock task | "check my PC and create a system report in the approved workspace" plans, is approved, runs, verifies and reports the exact path and checksum |
 | 4 | Denial | a second file action is denied and no file is created |
@@ -123,7 +125,7 @@ If the new dependency set must be undone, reinstall from the previous lockfile w
 | 6 | Restart | a queued task survives a restart; an in-flight task becomes `NEEDS_RECONCILIATION` and is never re-dispatched |
 | 7 | Emergency stop | stop blocks new dispatch immediately and the HUD shows it |
 | 8 | Backup | `backup` then `verify-backup` reports `ok: true` |
-| 9 | Audit | `python -m jarvis audit` reports an intact chain |
+| 9 | Audit | `run_jarvis.cmd audit` reports an intact chain |
 | 10 | Control panel | the Computer control action row is visible at 1280x720 without scrolling |
 
 ## 8. Live provider authentication checklist

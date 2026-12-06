@@ -80,6 +80,32 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
     }
   };
 
+  const pauseSession = async () => {
+    setBusy(true);
+    try {
+      await api.pauseControlSession();
+      onNotice('warn', 'Control session paused. Held input was released; resume it to continue.');
+      await refresh();
+    } catch (error) {
+      onNotice('error', error instanceof Error ? error.message : 'Could not pause the control session');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resumeSession = async () => {
+    setBusy(true);
+    try {
+      await api.resumeControlSession();
+      onNotice('ok', 'Control session resumed.');
+      await refresh();
+    } catch (error) {
+      onNotice('error', error instanceof Error ? error.message : 'Could not resume the control session');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const loadTargets = async () => {
     try {
       const result = await api.controlTargets(status?.default_adapter);
@@ -237,6 +263,12 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
         </button>
         <button type="button" className="btn small" disabled={busy} onClick={stopSession}>
           Stop session
+        </button>
+        <button type="button" className="btn small" disabled={busy} onClick={pauseSession}>
+          Pause session
+        </button>
+        <button type="button" className="btn small" disabled={busy} onClick={resumeSession}>
+          Resume session
         </button>
         <button type="button" className="btn small" disabled={busy} onClick={loadTargets}>
           List targets

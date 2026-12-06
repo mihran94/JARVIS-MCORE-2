@@ -1,0 +1,87 @@
+# The Windows Computer Use Engine
+
+**Date:** 2026-12-06. **Branch:** dev/blueprint-completion-2026-12-06.
+
+This is the audit of the existing automation modules and the record of what this
+change adds. Nothing here is a second automation system: the engine is a vocabulary
+over the control engine that was already in the tree.
+
+## The audit
+
+| Capability | Before this change | Now |
+|---|---|---|
+| Typed desktop actions | control.click, control.double_click, control.scroll, control.drag, control.type_text, control.hotkey, control.key_press, control.key_release, control.clipboard_copy, control.clipboard_paste, control.window | unchanged |
+| Scoped permission model | one session, one exclusive desktop lease, app and category scope, time limit, action budget | unchanged |
+| Target verification | live PID, process name, window handle, reviewed title, DPI, focus, observation freshness, re-observation before input | unchanged, and the focus is now re-checked before every step of a save |
+| Owner takeover | mouse movement and focus change abort the action and release held input | unchanged |
+| Emergency Stop | stops dispatch, cancels eligible work, releases held keys and buttons, reports in-flight work | unchanged |
+| Evidence | every action records an evidence row; the exercise ledger separates a simulated run from a live one | unchanged, and the ledger now keeps the tested actions and the adapter version |
+| Downloads | staged to an exact fresh destination, content type, size and checksum verified | unchanged |
+| Browser | Playwright adapter with an isolated context and an origin allow-list, one submission per approval | unchanged |
+| Machine inspection | an allow-listed command broker with fixed programs, arguments and limits | unchanged |
+| Application register | one row per known application with the evidence behind its status | unchanged, and the row now publishes the app version, the adapter version, the tested actions, the date and the limits |
+| Accessibility tree | none | added |
+| Element targeting | none | added |
+| Window restore, virtual desktop, point mapping | none | added |
+| Native SendInput structures | pywinauto only | added, as a tested native layer |
+| Target window capture | a screen region capture with optional OCR | added, and it says plainly what it cannot do |
+| A reusable automation vocabulary | the broker tools only | added, as the Computer Use SDK |
+| Application workflows | none | added, as declarations |
+| Native skill documentation | none | added |
+
+## The SDK
+
+seventeen operations over the existing engine: list_windows, get_active_window,
+inspect_window, capture_window, get_ui_tree, find_element, click, double_click,
+type_text, press_keys, scroll, drag, launch_app, focus_window, wait_for_element,
+verify_result, stop_execution.
+
+The rules it keeps:
+
+* an observation that touches one window needs an active scoped session, so an
+  unscoped caller cannot read another window's controls or capture the screen;
+  the SDK checks app, origin, window category, expiry, lease and remaining budget
+  before reading, resolves the supplied identity against the adapter's current
+  window inventory, and rechecks scope against a fresh observation. A session
+  for Notepad cannot read a different application's document or screen. Reads
+  may inspect a background window without moving focus or consuming input budget;
+* SDK target actions explicitly carry the selected adapter into the typed broker;
+  they do not fall back to the runtime's default simulator. App launch keeps its
+  separate exact-approved native launch path;
+* an action is a typed action. Inside a scoped session the owner grant may cover a
+  routine action of a covered category, and anything else waits for an exact
+  approval and the result says awaiting_approval;
+* an action is never retried by the SDK, and a failing lifecycle hook cannot change
+  an outcome.
+
+## What is deliberately not implemented
+
+* **Windows.Graphics.Capture.** The documented way to capture an occluded window is
+  not implemented: it needs a WinRT and Direct3D capture frame pool, this build has
+  no such dependency, and a path that could not be run or verified here would be a
+  false claim. The capture that exists uses PrintWindow, and it says in its own
+  output that a fully covered window may come back black.
+* **Screenshot-based visual grounding.** The screen adapter can capture a region and
+  run OCR on it. There is no model that turns a picture into a target, so no claim is
+  made that a click was grounded in what was seen.
+* **Real application adapters.** The fourteen application adapters are declarations
+  of reusable workflows, not scripts, and every one of them is not tested until it is
+  really run against the application on the owner desktop.
+* **A second input path.** pywinauto already drives the Windows input queue. The
+  native SendInput layer builds the documented structures and is proved on every
+  platform, but it does not replace the path that is already exercised.
+
+## The tests
+
+* tests/integration/test_computer_use_sdk.py - the seventeen operations, the
+  session rule, the approval rule, the hooks and the stop.
+* tests/unit/test_control_applications.py - every workflow names a tool that exists,
+  the consequential ones need an approval, and nothing claims support.
+* tests/unit/test_sendinput.py - the native structures and the refusal for a point
+  outside the virtual desktop.
+* tests/security/test_windows_computer_use.py - the tree, the element search, the
+  restore, the virtual desktop and the point mapping, against controlled facts.
+
+Every one of them runs against a simulator or against controlled Windows facts. None
+of them is a live Windows test, and the live tests are the owner checklist in
+docs/WINDOWS_ACCEPTANCE_STEPS.md and docs/NOTEPAD_SAVE_LIVE_TEST.md.
