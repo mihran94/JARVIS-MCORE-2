@@ -147,6 +147,90 @@ def test_a_verification_without_an_expectation_is_refused(engine, session):
     assert exc.value.code == 'verification_query_empty'
 
 
+@pytest.mark.parametrize('operation', [
+    'inspect_window', 'capture_window', 'get_ui_tree', 'find_element',
+    'wait_for_element', 'verify_result',
+])
+def test_observation_refuses_other_apps_before_reading(engine, session, monkeypatch, operation):
+    adapter = engine.runtime.adapter('simulator')
+    adapter.add_window(app_id='private-app', title='private', process_name='private.exe')
+    target = engine.list_windows()[-1]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('A private window was read outside the approved session scope')
+
+    monkeypatch.setattr(adapter, 'observe', forbidden)
+    with pytest.raises(Refused) as exc:
+        getattr(engine, operation)(target)
+    assert exc.value.code == 'app_not_in_session_scope'
+
+
+def test_observation_refuses_forged_app_identity_before_reading(engine, session, monkeypatch):
+    adapter = engine.runtime.adapter('simulator')
+    adapter.add_window(app_id='private-app', title='private', process_name='private.exe')
+    target = engine.list_windows()[-1] | {'app_id': 'notepad'}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('A forged target was read')
+
+    monkeypatch.setattr(adapter, 'observe', forbidden)
+    with pytest.raises(Refused) as exc:
+        engine.get_ui_tree(target)
+    assert exc.value.code == 'target_identity_mismatch'
+
+
+def test_observation_requires_window_category(engine):
+    engine.runtime.sessions.start(allowed_apps=('notepad',), allowed_categories=('text',))
+    with pytest.raises(Refused) as exc:
+        engine.inspect_window(_target(engine))
+    assert exc.value.code == 'category_not_in_session_scope'
+
+
+def test_observation_refuses_expired_session(engine, session, monkeypatch):
+    monkeypatch.setattr('jarvis.control.session.time.time', lambda: session.expires_at + 1)
+    with pytest.raises(Refused) as exc:
+        engine.inspect_window(_target(engine))
+    assert exc.value.code == 'no_active_control_session'
+
+
+def test_observation_refuses_released_lease(engine, session):
+    engine.runtime.sessions.lease.release(session.session_id)
+    with pytest.raises(Refused) as exc:
+        engine.capture_window(_target(engine))
+    assert exc.value.code == 'desktop_lease_not_held'
+
+
+def test_observation_rechecks_consent_after_measuring_window(engine, session, monkeypatch):
+    adapter = engine.runtime.adapter('simulator')
+    original = adapter.observe
+
+    def revoke(target):
+        measured = original(target)
+        engine.runtime.sessions.pause()
+        return measured
+
+    monkeypatch.setattr(adapter, 'observe', revoke)
+    monkeypatch.setattr(adapter, 'get_ui_tree', lambda *a, **k: pytest.fail('Read after consent revoked'))
+    with pytest.raises(Refused) as exc:
+        engine.get_ui_tree(_target(engine))
+    assert exc.value.code == 'session_paused'
+
+
+def test_background_observation_does_not_consume_action_budget(engine, session):
+    adapter = engine.runtime.adapter('simulator')
+    adapter.windows[0].foreground = False
+    target = _target(engine)
+    assert engine.get_ui_tree(target)['control_type'] == 'Window'
+    assert engine.runtime.sessions.current().actions_used == 0
+
+
+def test_observation_refuses_exhausted_budget(engine, session):
+    engine.runtime.sessions._session = session.model_copy(update={'actions_used': session.max_actions})
+    with pytest.raises(Refused) as exc:
+        engine.inspect_window(_target(engine))
+    assert exc.value.code == 'session_action_budget_exhausted'
+
+
 def test_a_scoped_action_runs_through_the_broker_and_is_recorded(engine, session):
     target = _target(engine)
     record = engine.click(target, 10, 20)

@@ -40,6 +40,11 @@ The rules it keeps:
 
 * an observation that touches one window needs an active scoped session, so an
   unscoped caller cannot read another window's controls or capture the screen;
+  the SDK checks app, origin, window category, expiry, lease and remaining budget
+  before reading, resolves the supplied identity against the adapter's current
+  window inventory, and rechecks scope against a fresh observation. A session
+  for Notepad cannot read a different application's document or screen. Reads
+  may inspect a background window without moving focus or consuming input budget;
 * an action is a typed action. Inside a scoped session the owner grant may cover a
   routine action of a covered category, and anything else waits for an exact
   approval and the result says awaiting_approval;

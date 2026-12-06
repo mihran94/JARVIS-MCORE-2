@@ -23,13 +23,14 @@ The SDK never executes an action behind the owner's back, and it never retries o
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from ..core.errors import Refused
-from .models import ControlTarget
+from .models import ControlAction, ControlActionKind, ControlTarget, Observation
 
 #: Every operation the SDK exposes, in the order the blueprint lists them.
 SDK_OPERATIONS: tuple[str, ...] = (
@@ -148,9 +149,7 @@ class ComputerUseEngine:
 
     def inspect_window(self, target: ControlTarget | dict[str, Any]) -> dict[str, Any]:
         """A fresh observation of one window."""
-        self._require_session()
-        adapter = self.runtime.adapter(self.adapter_id)
-        observation = adapter.observe(self._as_target(target))
+        observation = self._observe_target(target)
         record = {
             'observation_id': observation.observation_id,
             'target': observation.target.model_dump(mode='json'),
@@ -163,7 +162,7 @@ class ComputerUseEngine:
 
     def capture_window(self, target: ControlTarget | dict[str, Any]) -> dict[str, Any]:
         """Capture one target window. The image stays on this machine."""
-        self._require_session()
+        self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
         capture = getattr(adapter, 'capture_window', None)
         if capture is None:
@@ -182,7 +181,7 @@ class ComputerUseEngine:
         max_nodes: int = 400,
     ) -> dict[str, Any]:
         """The accessibility tree of one window."""
-        self._require_session()
+        self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
         tree = getattr(adapter, 'get_ui_tree', None)
         if tree is None:
@@ -202,7 +201,7 @@ class ComputerUseEngine:
         automation_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Find one element in a window, before any coordinate is used."""
-        self._require_session()
+        self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
         find = getattr(adapter, 'find_element', None)
         if find is None:
@@ -255,14 +254,13 @@ class ComputerUseEngine:
         Nothing is reported as verified without a read: the document text and the
         window title are read from the window itself.
         """
-        self._require_session()
+        observation = self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
-        window = self._as_target(target)
+        window = observation.target
         actual_text: str | None = None
         reader = getattr(adapter, 'read_document_text', None)
         if reader is not None and window.hwnd:
             actual_text = reader(int(window.hwnd))
-        observation = adapter.observe(window)
         actual_title = observation.target.window_title
         checks: list[tuple[str, bool, Any, Any]] = []
         if expected_text is not None:
@@ -408,6 +406,39 @@ class ComputerUseEngine:
                 'This operation needs an active control session',
                 code='no_active_control_session',
             )
+
+    def _observe_target(self, target: ControlTarget | dict[str, Any]) -> Observation:
+        """Check consent before reading, then bind the read to a measured identity.
+
+        Observation does not require foreground focus: a scoped background window
+        may be inspected. It still requires the ordinary app/origin/category,
+        expiry, lease and budget guards. Reading never consumes an input action.
+        """
+        self._require_session()
+        window = self._as_target(target)
+        action = ControlAction(kind=ControlActionKind.OBSERVE, target=window)
+        self._check_observation_scope(action)
+        adapter = self.runtime.adapter(self.adapter_id)
+        # Resolve caller claims against current adapter facts before observe() can
+        # read focused-control text. A supplied hwnd alone is not authority.
+        live = next((item for item in adapter.list_targets()
+                     if item.identity() == window.identity()), None)
+        if live is None or live.process_name != window.process_name or live.window_title != window.window_title:
+            raise Refused('The reviewed window identity changed', code='target_identity_mismatch')
+        self._check_observation_scope(ControlAction(kind=ControlActionKind.OBSERVE, target=live))
+        observation = adapter.observe(live)
+        self._check_observation_scope(ControlAction(kind=ControlActionKind.OBSERVE, target=observation.target))
+        if observation.target.identity() != window.identity():
+            raise Refused('The observed window identity changed', code='target_identity_mismatch')
+        age = time.time() - observation.observed_at
+        if not math.isfinite(age) or age < 0 or age > self.runtime.sessions.max_observation_age:
+            raise Refused('The window observation is stale', code='stale_observation')
+        return observation
+
+    def _check_observation_scope(self, action: ControlAction) -> None:
+        decision = self.runtime.sessions.check_action(action, require_observation=False)
+        if not decision.granted:
+            raise Refused('The window is outside the approved observation scope', code=decision.reason)
 
     def _session_state(self) -> str:
         session = self.runtime.sessions.current()
