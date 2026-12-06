@@ -778,3 +778,24 @@ unimplemented gap.
   Windows browser.
 * The owner-mediated handoff was exercised only through the local CLI with synthetic
   briefs. There is no Dot, no shared report and no recipient.
+
+## CI on the delivered commit
+
+The pull-request run for the delivered head is
+`47648402719` (`https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47648402719`).
+
+| Job | Result |
+|---|---|
+| secret scan | success |
+| backend (ubuntu-latest, py3.12) | **2299 passed, 19 skipped, 0 failed** in 137.87s |
+| backend (ubuntu-latest, py3.13) | **2299 passed, 19 skipped, 0 failed** in 119.80s |
+| backend (windows-latest, py3.12) | **2293 passed, 25 skipped, 0 failed** in 602.56s |
+| backend (windows-latest, py3.13) | **2293 passed, 25 skipped, 0 failed** in 594.83s |
+| hud (typecheck, test, build) | success |
+
+Windows CI caught one real defect in this work, and it was fixed rather than
+explained away: a compatibility assertion depended on the platform, because the
+system Notepad is a known application on Windows and is not known on Linux, so the
+evidence behind its row is spelled differently. The assertion now states the rule
+that does not depend on the platform - a simulated exercise never upgrades a
+capability status and the evidence is never a live exercise.
