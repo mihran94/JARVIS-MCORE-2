@@ -97,3 +97,17 @@ three hold, the work that follows is:
 
 The capability report says live_tested only after a real vendor handshake, and the
 audit log and the HUD must never contain the credential.
+
+### Windows audio device selection
+
+The optional SoundDevice backend passes the explicitly selected PortAudio index to
+both capture and playback. It refuses selections of the wrong direction or marked
+unavailable instead of opening the Windows default. PortAudio indices are inventory
+positions, not stable hardware IDs; do not assume an old index identifies the same
+headset after unplugging/reordering. Verify the input and output selection again before
+restarting physical capture. Fixture tests do not prove headset or microphone behavior.
+
+Design reference: the owner-supplied ADA v2 archive (MIT; Nazir Louis), specifically
+the explicit device arguments in its audio loop. M-CORE's implementation and tests
+are independent; no ADA code, tool access, credential handling, or default-device
+fallback was imported. The supplied Mark LVII archive was not imported.

@@ -282,3 +282,26 @@ def test_a_backend_without_playback_refuses_to_play():
     manager = AudioDeviceManager(backend)
     with pytest.raises(Refused):
         manager.open_playback('mic_1')
+
+
+def test_streams_bind_the_selected_nondefault_portaudio_indices():
+    module = FakeSoundDevice([
+        {'name': 'Unused', 'max_input_channels': 0, 'max_output_channels': 0},
+        {'name': 'USB microphone', 'max_input_channels': 1},
+        {'name': 'USB speaker', 'max_output_channels': 2},
+    ])
+    backend = SoundDeviceBackend(module=module)
+    devices = {d.name: d for d in backend.list_devices()}
+    with pytest.raises(Refused):
+        backend.open_capture(devices['USB speaker'].device_id)
+    with pytest.raises(Refused):
+        backend.open_playback(devices['USB microphone'].device_id)
+    assert not module.streams
+
+    capture = backend.open_capture(devices['USB microphone'].device_id)
+    playback = backend.open_playback(devices['USB speaker'].device_id)
+    try:
+        assert [stream.kwargs['device'] for stream in module.streams] == [1, 2]
+    finally:
+        capture.close()
+        playback.close()
