@@ -449,3 +449,17 @@ def test_the_flow_never_touches_the_global_clipboard(app, simulator):
     assert result['actions'][0]['status'] == 'succeeded'
     assert simulator.clipboard == ''
     assert simulator.clipboard_copies == []
+
+
+def test_a_write_that_does_not_read_back_exactly_is_uncertain_not_a_failure(app, simulator):
+    """A text that is written but does not read back is an uncertain effect."""
+    simulator.corrupt_readback = True
+    result = submit(app, simulator)
+    approve(app, result)
+    result = app.orchestrator.run(result['task']['task_id'])
+    assert result['actions'][0]['status'] == 'uncertain'
+    assert result['actions'][0]['result']['error_code'] == 'uncertain_effect'
+    # Nothing was saved, and the action is never replayed.
+    assert not destination_for(app).exists()
+    with pytest.raises(InvalidState):
+        app.orchestrator.run(result['task']['task_id'])

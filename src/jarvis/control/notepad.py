@@ -414,6 +414,10 @@ class NotepadSaveFlow:
             action, adapter_id=self.adapter_id, perform=perform
         )
         if not outcome.ok:
+            if outcome.error_code == 'uncertain_effect':
+                # The text may have been written and does not read back exactly.
+                # That is uncertain, not a clean failure, and it is never replayed.
+                raise UncertainEffect(outcome.detail)
             raise Refused(
                 f'{outcome.error_code or "type_failed"}: {outcome.detail}',
                 code=outcome.error_code or 'type_failed',

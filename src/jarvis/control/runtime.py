@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..core.errors import Refused
+from ..core.errors import Refused, UncertainEffect
 from ..core.ids import new_id
 from .adapters.base import DesktopAdapter
 from .adapters.simulator import SimulatorAdapter
@@ -174,6 +174,13 @@ class ControlService:
         try:
             outcome = (
                 adapter.perform(action, observation) if perform is None else perform(action, observation)
+            )
+        except UncertainEffect as exc:
+            # An effect that may already have happened is uncertain, never a
+            # clean failure. It is never replayed.
+            adapter.release_all()
+            return ActionOutcome(
+                ok=False, error_code='uncertain_effect', detail=str(exc), released=True
             )
         except Refused as exc:
             # A refusal keeps its own code, so the reason stays machine-readable.

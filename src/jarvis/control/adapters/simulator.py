@@ -68,6 +68,8 @@ class SimulatorAdapter:
     #: When set, a file with these bytes appears at the destination after the
     #: file name would have been entered, and before the save is committed.
     appear_after_filename_entry: bytes | None = None
+    #: When set, the control does not read back what was written into it.
+    corrupt_readback: bool = False
 
     # ------------------------------------------------------------------ setup
     def add_window(
@@ -314,6 +316,9 @@ class SimulatorAdapter:
             )
         window.text = text
         self.typed_text.append(text)
+        if self.corrupt_readback:
+            # The control does not hold exactly what was asked for.
+            window.text = text + '!'
         if window.text != text:
             raise UncertainEffect('the text that was written does not read back exactly')
         return {
