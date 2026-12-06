@@ -161,9 +161,9 @@ def test_a_cap_that_is_raised_is_reported(api_client):
         '/api/providers/gemini_live', json={'spending_cap': 1.5}, headers=headers
     ).json()['provider']
     assert row['spending_cap'] == 1.5
-    # The transport is still not wired, so nothing can be sent whatever the cap says.
-    assert row['transport_available'] is False
-    assert 'transport' in row['blocked_reason']
+    # The configured transport is available after owner consent and a positive cap.
+    assert row['transport_available'] is True
+    assert row['blocked_reason'] == ''
 
 
 def test_an_unknown_provider_is_refused(api_client):
