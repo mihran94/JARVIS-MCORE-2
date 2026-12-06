@@ -34,6 +34,7 @@ from .downloads import (
     stage_destination,
 )
 from .models import ControlAction, ControlActionKind, ControlTarget, scope_token
+from .notepad import MAX_TEXT_CHARACTERS, NotepadSaveFlow
 from .runtime import ControlRuntime, ControlService
 
 
@@ -111,6 +112,23 @@ class AppOpenArgs(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     app_id: Literal['notepad']
+
+
+class NotepadSaveArgs(BaseModel):
+    """The typed request for one verified Notepad save.
+
+    The text is the exact string to type into the verified Notepad window, and the
+    destination is the absolute path of the fresh file to create inside the approved
+    test workspace. No path is built from the text, and no file name is taken from a
+    model: both are explicit, typed arguments.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    target: ControlTarget
+    text: str = Field(min_length=1, max_length=MAX_TEXT_CHARACTERS)
+    destination: str = Field(min_length=1, max_length=512)
+    adapter_id: str | None = None
 
 
 class BrowserDownloadArgs(BaseControlArgs):
@@ -561,7 +579,15 @@ class AppOpenTool(_ControlServiceTool):
             detail='Observed one new Notepad window belonging to the process launched for this action.',
         )
         return ToolOutcome(
-            output={'ok': True, 'app_id': target.app_id, 'pid': target.pid, 'hwnd': target.hwnd},
+            output={
+                'ok': True,
+                'app_id': target.app_id,
+                'pid': target.pid,
+                'hwnd': target.hwnd,
+                # The verified window is returned whole, so a later action can be
+                # scoped to exactly the window this launch produced.
+                'target': target.model_dump(mode='json'),
+            },
             evidence=[evidence],
         )
 
@@ -745,6 +771,63 @@ class BrowserDownloadTool(_ControlServiceTool):
         )
 
 
+class NotepadSaveTool(_ControlServiceTool):
+    """Type a UTF-8 string into a verified Notepad window, save it fresh, verify it.
+
+    This is R2: it drives the owner's own desktop and it writes a file, so it always
+    needs an exact, single-use approval and a control session can never satisfy that
+    approval. The session still decides which application may be driven.
+
+    The flow behind the tool refuses rather than guesses: a stopped session, an
+    unavailable input runtime, a window that is not the foreground window, a name that
+    is already taken and a save that cannot be verified all end the run with a reason.
+    Nothing is installed and no keystroke is sent blind.
+    """
+
+    spec = ToolSpec(
+        tool_id='control.notepad_save',
+        version='1',
+        title='Type text into a verified Notepad window, save it fresh, and verify the bytes',
+        risk=RiskLevel.R2,
+        effects=('type_into_notepad', 'save_notepad_document'),
+        args_model=NotepadSaveArgs,
+        writes_file=True,
+    )
+
+    def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
+        assert isinstance(args, NotepadSaveArgs)
+        destination = Path(normalised_destination(args.destination))
+        # The resolved path must be exactly the path the owner approved.
+        if ctx.approved_target is not None and str(destination) != ctx.approved_target:
+            raise Refused(
+                'Resolved path differs from the owner-approved path',
+                code='path_differs_from_approval',
+            )
+        flow = NotepadSaveFlow(
+            self.runtime,
+            workspace=ctx.workspace,
+            text=args.text,
+            destination=destination,
+            target=args.target,
+            adapter_id=args.adapter_id or 'windows',
+        )
+        outcome = flow.run(action_id=ctx.action_id)
+        return ToolOutcome(
+            output={
+                'ok': outcome.ok,
+                'path': outcome.path,
+                'adapter_id': outcome.adapter_id,
+                'evidence_kind': outcome.evidence_kind,
+                'typed_characters': outcome.typed_characters,
+                'comparison': outcome.comparison.as_dict(),
+                'save': outcome.save_detail,
+            },
+            evidence=[outcome.evidence],
+            cost=0.0,
+            uncertain=not outcome.ok,
+        )
+
+
 CONTROL_TOOL_CLASSES: tuple[type[_ControlTool], ...] = (
     ObserveTool,
     ClickTool,
@@ -773,6 +856,7 @@ CONTROL_SERVICE_TOOL_CLASSES: tuple[type[_ControlServiceTool], ...] = (
     AppOpenTool,
     CommandRunTool,
     BrowserDownloadTool,
+    NotepadSaveTool,
 )
 
 
@@ -807,6 +891,8 @@ def scope_target_for(tool_id: str, typed_args: dict[str, Any]) -> str:
     * ``control.browser_download`` has a file as its effect, so the target is the
       staged path. The policy layer then checks that path against the permitted
       root, exactly as it does for every other file effect.
+    * ``control.notepad_save`` also has a file as its effect, so its target is the
+      fresh file the save will create, and the same permitted-root check applies.
     """
     if tool_id == 'control.app_open':
         return scope_token(AppOpenArgs.model_validate(typed_args).app_id)
@@ -818,6 +904,14 @@ def scope_target_for(tool_id: str, typed_args: dict[str, Any]) -> str:
             raise Refused(
                 'control.browser_download needs an absolute destination path',
                 code='invalid_download_destination',
+            )
+        return str(normalised_destination(destination))
+    if tool_id == 'control.notepad_save':
+        destination = typed_args.get('destination')
+        if not isinstance(destination, str) or not destination.strip():
+            raise Refused(
+                'control.notepad_save needs an absolute destination path',
+                code='invalid_destination',
             )
         return str(normalised_destination(destination))
     target_data = typed_args.get('target') or {}

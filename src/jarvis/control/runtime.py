@@ -80,9 +80,12 @@ class ControlRuntime:
         *,
         adapter_id: str | None = None,
         observation: Observation | None = None,
+        perform: Any = None,
     ) -> ActionOutcome:
         """Run one guarded action through the control service."""
-        return ControlService(self).execute(action, adapter_id=adapter_id, observation=observation)
+        return ControlService(self).execute(
+            action, adapter_id=adapter_id, observation=observation, perform=perform
+        )
 
     def emergency_stop(self, *, actor: str = 'owner') -> dict[str, Any]:
         """Stop every adapter, end the session and release the lease."""
@@ -131,7 +134,17 @@ class ControlService:
         *,
         adapter_id: str | None = None,
         observation: Observation | None = None,
+        perform: Any = None,
     ) -> ActionOutcome:
+        """Run one guarded action.
+
+        The perform argument replaces the adapter own perform step while
+        keeping every guard: the session scope, the fresh observation, the window
+        identity, the foreground check and the action budget are all applied
+        exactly as they are for an ordinary action. It exists for an action that
+        needs an input method the adapter does not implement for every target,
+        such as writing text into one bound control instead of typing at the caret.
+        """
         adapter = self.runtime.adapter(adapter_id)
 
         # First pass: session scope only, before a fresh observation is taken.
@@ -159,7 +172,15 @@ class ControlService:
             )
 
         try:
-            outcome = adapter.perform(action, observation)
+            outcome = (
+                adapter.perform(action, observation) if perform is None else perform(action, observation)
+            )
+        except Refused as exc:
+            # A refusal keeps its own code, so the reason stays machine-readable.
+            adapter.release_all()
+            return ActionOutcome(
+                ok=False, error_code=exc.code, detail=str(exc), released=True
+            )
         except Exception as exc:
             adapter.release_all()
             return ActionOutcome(

@@ -60,6 +60,7 @@ CONTROL_R2_TOOL_IDS: frozenset[str] = frozenset(
         'control.app_open',
         'control.command_run',
         'control.browser_download',
+        'control.notepad_save',
     }
 )
 
