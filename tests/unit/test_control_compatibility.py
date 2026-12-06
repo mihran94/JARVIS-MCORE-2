@@ -224,9 +224,11 @@ def test_an_exercised_application_names_the_action_the_adapter_version_and_the_d
     assert row['adapter_version'] == '1.0.0'
     assert row['last_exercised_at'] is not None
     # A simulated exercise proves the plumbing, never the application: the run is
-    # recorded, but the capability status is not upgraded by it.
-    assert row['capability_status'] != 'supported'
-    assert row['evidence']['kind'] == 'not_exercised'
+    # recorded, but the capability status is not upgraded by it. The evidence names
+    # the kind of exercise, or says the application was never exercised at all;
+    # which one depends on whether this platform knows the application.
+    assert row['capability_status'] == 'not_tested'
+    assert row['evidence']['kind'] != 'live_exercise'
 
 
 def test_an_application_that_was_never_exercised_names_nothing_it_did_not_do():
