@@ -34,6 +34,8 @@ from .schemas import (
     MissionCheckpointRequest,
     MissionReasonRequest,
     MissionRequest,
+    MobileBindAuthorisationRequest,
+    MobileBindRevokeRequest,
     ProviderSettingsRequest,
     SelfDevRunRequest,
     SubmitTaskRequest,
@@ -724,6 +726,39 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/phase6/mobile')
     def phase6_mobile() -> dict[str, Any]:
         return app.mobile.capability_report()
+
+    @api.get('/api/mobile/bind')
+    def mobile_bind_status() -> dict[str, Any]:
+        """The bind policy, the current authorisation and every recorded one."""
+        return api.state.mobile_router.bind_status()
+
+    @api.post('/api/mobile/bind/authorise')
+    def mobile_bind_authorise(body: MobileBindAuthorisationRequest) -> dict[str, Any]:
+        """Record an owner authorisation for one non-loopback bind address.
+
+        This is a desktop route on purpose. It needs the owner session and the CSRF
+        token, so neither a phone nor a browser can widen the reach of the API: the
+        companion API itself has no route for it, and the record is audited.
+        """
+        try:
+            return api.state.mobile_router.authorise_bind(
+                body.host,
+                reason=body.reason,
+                owner_id=app.orchestrator.owner_id,
+                ttl=body.ttl_seconds,
+            )
+        except (Refused, ValidationFailed) as exc:
+            return _error(getattr(exc, 'code', 'bind_refused'), str(exc), 403)
+
+    @api.post('/api/mobile/bind/revoke')
+    def mobile_bind_revoke(body: MobileBindRevokeRequest) -> dict[str, Any]:
+        """Revoke a recorded bind authorisation."""
+        try:
+            return api.state.mobile_router.revoke_bind_authorisation(
+                body.host, owner_id=app.orchestrator.owner_id
+            )
+        except NotFound as exc:
+            return _error('bind_authorisation_not_found', str(exc), 404)
 
     @api.get('/api/phase6/agents')
     def phase6_agents() -> dict[str, Any]:

@@ -149,3 +149,25 @@ class WorkflowOwnerRequest(BaseModel):
     owner_id: str = Field(default='local-owner', min_length=1, max_length=64)
     reason: str | None = Field(default=None, max_length=2000)
     expected_version: int | None = Field(default=None, ge=1)
+
+
+class MobileBindAuthorisationRequest(BaseModel):
+    """One owner authorisation for a non-loopback bind address.
+
+    The address and the reason are both required: an authorisation that says
+    nothing about why it exists is not one the owner can review later.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    host: str = Field(min_length=1, max_length=255)
+    reason: str = Field(min_length=1, max_length=500)
+    ttl_seconds: float = Field(default=3600.0, gt=0, le=86400)
+
+
+class MobileBindRevokeRequest(BaseModel):
+    """The address whose authorisation is revoked."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    host: str = Field(min_length=1, max_length=255)
