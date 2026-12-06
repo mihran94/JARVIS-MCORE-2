@@ -374,6 +374,11 @@ class ComputerUseEngine:
                 'The Computer Use SDK needs the orchestrator to run an action',
                 code='sdk_no_orchestrator',
             )
+        # Observations and effects must use the same explicitly selected adapter.
+        # App launch has its own reviewed native launcher and no adapter argument.
+        typed_args = dict(typed_args)
+        if tool_id != 'control.app_open':
+            typed_args['adapter_id'] = self.adapter_id
         self._hook('on_pre_action', {'tool_id': tool_id, 'typed_args': typed_args})
         task = self.orchestrator.submit_typed_action(
             tool_id=tool_id, typed_args=typed_args, source='computer_use'

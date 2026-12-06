@@ -241,6 +241,21 @@ def test_a_scoped_action_runs_through_the_broker_and_is_recorded(engine, session
     assert task['actions'][0]['evidence']
 
 
+def test_sdk_effect_uses_selected_adapter_instead_of_runtime_default(engine, session, monkeypatch):
+    from jarvis.control.adapters.simulator import SimulatorAdapter
+
+    selected = SimulatorAdapter()
+    selected.adapter_id = 'selected-desktop'
+    selected.add_window(app_id='notepad', title='Selected Notepad', process_name='notepad.exe')
+    engine.runtime.register(selected)
+    engine.adapter_id = selected.adapter_id
+    default = engine.runtime.adapter(engine.runtime.default_adapter_id)
+    monkeypatch.setattr(default, 'perform', lambda *a, **k: pytest.fail('Wrong adapter received input'))
+    record = engine.type_text(_target(engine), 'Tamil and English text')
+    assert record['status'] == 'succeeded'
+    assert selected.windows[0].text == 'Tamil and English text'
+
+
 def test_an_action_outside_the_session_categories_waits_for_an_approval(engine, session):
     # A category the session does not cover is not granted by the session.
     state = engine.runtime.sessions.current()

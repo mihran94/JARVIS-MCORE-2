@@ -45,6 +45,9 @@ The rules it keeps:
   window inventory, and rechecks scope against a fresh observation. A session
   for Notepad cannot read a different application's document or screen. Reads
   may inspect a background window without moving focus or consuming input budget;
+* SDK target actions explicitly carry the selected adapter into the typed broker;
+  they do not fall back to the runtime's default simulator. App launch keeps its
+  separate exact-approved native launch path;
 * an action is a typed action. Inside a scoped session the owner grant may cover a
   routine action of a covered category, and anything else waits for an exact
   approval and the result says awaiting_approval;
