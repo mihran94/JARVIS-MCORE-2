@@ -96,7 +96,10 @@ def test_the_gate_stops_reading_the_moment_it_is_muted(backend):
 
     gate.set_muted(False)
     assert gate.read_frame() is not None
-    assert capture.read_count == 2
+    assert capture.closed
+    assert capture.read_count == 1
+    assert gate.capture is not capture
+    assert gate.capture.read_count == 1
 
 
 def test_a_gate_without_a_mute_always_delivers(backend):

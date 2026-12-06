@@ -1,7 +1,7 @@
 """Audio device enumeration, selection, recovery and the capture gate.
 
-The gate is the important part: while the microphone is muted the gate does not read a
-single frame from the device, so nothing can be captured, buffered or emitted. The
+Manager-owned capture gates close their device on mute and reopen a fresh stream on
+unmute. Reads and state transitions are serialized so mute waits for an in-flight read. The
 device list comes from an injected backend, never from the operating system, so a test
 never touches the desktop.
 
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
+from threading import RLock
 from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict
@@ -147,12 +148,16 @@ class FixtureAudioBackend:
 class CaptureGate:
     """Wraps a capture with a mute switch.
 
-    While muted, :meth:`read_frame` returns `None` without touching the device: no
-    frame is read, nothing is buffered and nothing is emitted.
+    Manager-owned gates close the device on mute and open a fresh capture on unmute.
+    Direct fixture gates without a reopen callback only suppress reads.
     """
 
-    def __init__(self, capture: AudioCapture):
+    def __init__(self, capture: AudioCapture, *, reopen: Callable[[], AudioCapture] | None = None):
         self._capture = capture
+        self._reopen = reopen
+        self._closed = False
+        self._mute_failed = False
+        self._lock = RLock()
         self._muted = False
         self._delivered = 0
         self._suppressed = 0
@@ -184,21 +189,43 @@ class CaptureGate:
 
     def set_muted(self, muted: bool) -> None:
         """Mute or unmute the capture."""
-        self._muted = bool(muted)
+        with self._lock:
+            if self._closed:
+                return
+            if self._mute_failed and not muted:
+                raise Refused('Microphone close failed; close this capture before reopening')
+            if self._muted == bool(muted) and not self._mute_failed:
+                return
+            if muted:
+                self._muted = True
+                if self._reopen is not None:
+                    self._mute_failed = True
+                    self._capture.close()
+                    self._mute_failed = False
+            else:
+                if self._reopen is not None:
+                    self._capture = self._reopen()
+                self._muted = False
 
     def read_frame(self) -> AudioFrame | None:
         """Read one frame, unless the gate is muted."""
-        if self._muted:
-            self._suppressed += 1
-            return None
-        frame = self._capture.read_frame()
-        if frame is not None:
-            self._delivered += 1
-        return frame
+        with self._lock:
+            if self._closed:
+                return None
+            if self._muted:
+                self._suppressed += 1
+                return None
+            frame = self._capture.read_frame()
+            if frame is not None:
+                self._delivered += 1
+            return frame
 
     def close(self) -> None:
-        """Close the underlying capture. Safe to call twice."""
-        self._capture.close()
+        """Close permanently. Unmute cannot reopen a closed gate."""
+        with self._lock:
+            self._closed = True
+            self._muted = True
+            self._capture.close()
 
 
 class AudioDeviceManager:
@@ -264,7 +291,11 @@ class AudioDeviceManager:
     def open_capture(self, device_id: str) -> CaptureGate:
         """Open a muted-able capture on one device."""
         self.select(device_id)
-        return CaptureGate(self._backend.open_capture(device_id))
+        def reopen() -> AudioCapture:
+            self.select(device_id)
+            return self._backend.open_capture(device_id)
+
+        return CaptureGate(reopen(), reopen=reopen)
 
     def open_playback(self, device_id: str) -> AudioPlayback:
         """Open playback on one device.
