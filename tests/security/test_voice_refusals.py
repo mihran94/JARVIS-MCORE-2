@@ -82,6 +82,7 @@ def test_the_voice_package_only_imports_jarvis_modules_it_is_allowed():
                 'os',
                 're',
                 'time',
+                'threading',
                 'typing',
                 'pydantic',
             }, f'{path.name} imports {root}'
