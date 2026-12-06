@@ -47,7 +47,9 @@ from .tasks.orchestrator import Orchestrator
 from .tools.broker import ToolBroker
 from .tools.builtin import build_registry
 from .voice import VoiceService
+from .voice.models import CostPolicy
 from .voice.settings import ProviderSettingsService
+from .voice.transports.gemini_live import GeminiLiveConfig, GeminiLiveTransport
 from .youtube import build_youtube_studio
 
 SUPPORTED_PROVIDERS = ('mock', 'ollama-local')
@@ -210,9 +212,28 @@ class App:
         )
         # The voice stack and the owner's provider settings share one credential
         # store and one cost guard, so what the HUD shows is what the guard uses.
+        credentials = FileCredentialStore(data_root / 'credentials.json')
+        gemini_transport = GeminiLiveTransport(
+            credentials=credentials, config=GeminiLiveConfig(live_authorised=True),
+        )
+
+        def open_gemini(spec):
+            # Recheck persisted consent and budget at dispatch, including direct
+            # adapter calls which do not pass through VoiceService.open_session.
+            settings = provider_settings.settings_for('gemini_live')
+            if not settings.owner_enabled:
+                raise Refused('The owner has not enabled Gemini Live')
+            if settings.spending_cap <= 0:
+                raise Refused('Gemini Live spending cap is zero')
+            voice_service.cost_guard.check(
+                'gemini_live', estimated_cost=settings.spending_cap,
+            )
+            return gemini_transport.open(spec)
+
         voice_service = VoiceService.create(
             recorder=audit,
-            credentials=FileCredentialStore(data_root / 'credentials.json'),
+            credentials=credentials,
+            transports={'gemini_live': open_gemini},
         )
         provider_settings = ProviderSettingsService(
             providers=voice_service.providers,
@@ -221,6 +242,11 @@ class App:
             # A string, because the voice package may not import pathlib.
             settings_path=str(data_root / 'providers.json'),
         )
+
+        voice_service.cost_guard.set_policy(CostPolicy(
+            provider_id='gemini_live',
+            max_cost=provider_settings.settings_for('gemini_live').spending_cap,
+        ))
 
         instance = cls(
             root=data_root,
