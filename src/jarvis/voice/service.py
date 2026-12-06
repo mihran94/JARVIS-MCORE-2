@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from math import isfinite
+from time import monotonic
 from typing import Any
 
 from ..core.clock import now
@@ -24,12 +25,15 @@ from .context import ConversationContext, assemble_context
 from .conversation import ConversationSession
 from .costs import CostGuard
 from .credentials import CredentialStore
-from .devices import AudioDeviceManager, DeviceBackendState, DeviceBackendStatus
+from .devices import AudioDeviceManager, CaptureGate, DeviceBackendState, DeviceBackendStatus
+from .duplex import DuplexGuard
 from .language import LanguageDetection, detect_language
 from .models import AudioChunk, SelectionDecision, VoicePlanRequest
 from .planning import plan_from_transcript
 from .selection import DecisionRecorder, ProviderSelector
 from .streaming import ChunkStream, TranscriptAssembler
+from .vad import VoiceActivityDetector
+from .wake import WakeWordDetector
 
 
 class VoiceService:
@@ -174,6 +178,23 @@ class VoiceService:
             gain_control=gain,
         )
         return provider.open_session(spec)
+
+    def guard_duplex(
+        self,
+        capture: CaptureGate,
+        *,
+        wake: WakeWordDetector,
+        vad: VoiceActivityDetector,
+        abort_output: Callable[[], None],
+        clock: Callable[[], float] = monotonic,
+    ) -> DuplexGuard:
+        """Attach local control logic to an explicitly opened audio session.
+
+        This does not open a device, authorize a provider or start a loop.
+        """
+        return DuplexGuard(
+            capture, wake=wake, vad=vad, conversation=self.conversation, abort_output=abort_output, clock=clock,
+        )
 
     # ------------------------------------------------------------------- speech
     def transcribe(self, chunks: Sequence[AudioChunk], *, session_id: str = 'ses_voice') -> str:

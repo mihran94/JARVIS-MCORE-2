@@ -111,10 +111,11 @@ class WakeWordDetector:
         A trigger is reported only when the correlation reaches the threshold for
         `min_consecutive_frames` consecutive frames and the cooldown has expired.
         """
-        self._buffer.extend(frame.samples)
-        self._samples_seen += len(frame.samples)
-
         window = self._window_size()
+        self._buffer.extend(frame.samples[-window:])
+        if len(self._buffer) > window:
+            del self._buffer[:-window]
+        self._samples_seen += len(frame.samples)
         if len(self._buffer) < window:
             return None
         tail = self._buffer[-window:]
@@ -166,6 +167,11 @@ class WakeWordDetector:
             'suppressed': self._suppressed,
             'samples_seen': self._samples_seen,
         }
+
+    def clear_pending(self) -> None:
+        """Drop partial audio and detection streak without altering cooldown or counters."""
+        self._buffer.clear()
+        self._consecutive = 0
 
     def reset(self) -> None:
         """Forget the buffer and the counters, but keep the cooldown."""

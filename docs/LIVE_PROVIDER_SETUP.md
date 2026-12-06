@@ -111,3 +111,22 @@ Design reference: the owner-supplied ADA v2 archive (MIT; Nazir Louis), specific
 the explicit device arguments in its audio loop. M-CORE's implementation and tests
 are independent; no ADA code, tool access, credential handling, or default-device
 fallback was imported. The supplied Mark LVII archive was not imported.
+
+### Speaker echo and interruption: local duplex fixture
+
+The voice service can attach a local duplex guard to an explicitly opened capture
+gate. This does not start capture, launch an audio loop, or enable any provider.
+With playback active, wake detection is inhibited. A playback submission must also
+notify the guard, which clears prior wake samples and keeps wake inhibited for a
+short tail. For automatic interruption, the loop must supply a qualified
+time-aligned mono playback reference in the capture format and a sink-abort
+callback; synthetic tests exercise a scaled copy of output and independent
+overlapping speech. No aligned reference means no automatic interruption;
+separate manual stop controls must remain available. This is not hardware acoustic
+echo cancellation, speech identity verification, or proof of a real room result.
+
+Normal CMD/HUD startup does not wire the duplex loop. Before enabling it, qualify
+audio alignment and abort timing on Windows at least on headset and open speakers:
+own reply containing the wake phrase, quiet and loud user speech over a reply,
+headset disconnect/reselection, mute and manual stop. Record self-wakes, missed
+interruptions, and stop latency; do not infer them from the synthetic tests.
