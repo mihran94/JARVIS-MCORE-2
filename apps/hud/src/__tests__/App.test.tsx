@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
@@ -69,7 +69,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function stubFetch(overrides: Record<string, unknown> = {}) {
   const routes: Record<string, unknown> = {
-    '/api/session': { owner_id: 'local-owner', csrf_token: 'csrf-token', expires_at: 1 },
+    '/api/session': { owner_id: 'local-owner', csrf_token: 'csrf-token', expires_at: Date.now() / 1000 + 300 },
     '/api/status': STATUS,
     '/api/missions': { missions: [] },
     '/api/workflows': { workflows: [] },
@@ -104,8 +104,12 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
   return fetchMock;
 }
 
-class FakeSocket {
-  addEventListener(): void {}
+class FakeSocket extends EventTarget {
+  static latest: FakeSocket;
+  constructor() {
+    super();
+    FakeSocket.latest = this;
+  }
   close(): void {}
 }
 
@@ -200,6 +204,47 @@ describe('App', () => {
     expect(screen.getByText('Backend: offline')).toBeInTheDocument();
   });
 });
+
+  it.each(['workspace', 'compact'])('releases the %s camera on socket loss and stays off on reconnect', async (mode) => {
+    const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [],
+    });
+    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    stubFetch();
+
+    const view = render(<App />);
+    try {
+      await waitFor(() => expect(screen.getByTestId('session-owner')).toHaveTextContent('local-owner'));
+      if (mode === 'compact') fireEvent.click(screen.getByRole('button', { name: 'Compact corner' }));
+      const start = () => screen.getByRole('button', { name: 'Start camera' });
+      expect(start()).toBeDisabled();
+      act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+      await waitFor(() => expect(start()).toBeEnabled());
+      fireEvent.click(start());
+      await screen.findByText(/Starting camera/);
+      const video = screen.getByLabelText<HTMLVideoElement>('Local camera video');
+      fireEvent.playing(video);
+
+      vi.useFakeTimers();
+      act(() => FakeSocket.latest.dispatchEvent(new Event('close')));
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(video.srcObject).toBeNull();
+      expect(start()).toBeDisabled();
+      act(() => vi.advanceTimersByTime(3000));
+      act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+      expect(start()).toBeEnabled();
+      expect(video.srcObject).toBeNull();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+      if (original) Object.defineProperty(navigator, 'mediaDevices', original);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
 
   it('switches between the mission workspace and the compact corner', async () => {
     stubFetch();

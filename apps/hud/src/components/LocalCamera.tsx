@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 const tabHidden = () => document.visibilityState === 'hidden';
 
@@ -13,8 +13,15 @@ export function LocalCamera({ enabled }: { enabled: boolean }) {
   const revokeListeners = useRef<(() => void) | null>(null);
   const request = useRef(0);
   const pending = useRef(false);
+  const playbackTimer = useRef<number | undefined>(undefined);
+
+  const clearPlaybackTimer = useCallback(() => {
+    window.clearTimeout(playbackTimer.current);
+    playbackTimer.current = undefined;
+  }, []);
 
   const release = useCallback(() => {
+    clearPlaybackTimer();
     request.current++;
     pending.current = false;
     revokeListeners.current?.();
@@ -23,7 +30,7 @@ export function LocalCamera({ enabled }: { enabled: boolean }) {
     stream.current = null;
     previous?.getTracks().forEach((track) => track.stop());
     if (video.current) video.current.srcObject = null;
-  }, []);
+  }, [clearPlaybackTimer]);
 
   const stop = useCallback(() => {
     release();
@@ -31,11 +38,11 @@ export function LocalCamera({ enabled }: { enabled: boolean }) {
     setReason('');
   }, [release]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) stop();
   }, [enabled, stop]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onVisibility = () => {
       if (tabHidden()) stop();
     };
@@ -85,6 +92,12 @@ export function LocalCamera({ enabled }: { enabled: boolean }) {
       tracks[0].addEventListener('ended', lost);
       revokeListeners.current = () => tracks[0].removeEventListener('ended', lost);
       stream.current = next;
+      playbackTimer.current = window.setTimeout(() => {
+        if (stream.current !== next) return;
+        release();
+        setState('unavailable');
+        setReason('Camera playback did not start.');
+      }, 5000);
       video.current.srcObject = next;
       setState('starting');
     } catch (error) {
@@ -117,7 +130,11 @@ export function LocalCamera({ enabled }: { enabled: boolean }) {
         </button>
       </div>
       <video ref={video} muted autoPlay playsInline hidden={!active} aria-label="Local camera video"
-        onPlaying={() => { if (stream.current) setState('live'); }}
+        onPlaying={() => {
+          if (!stream.current) return;
+          clearPlaybackTimer();
+          setState('live');
+        }}
         onError={() => {
           if (!stream.current) return;
           release();

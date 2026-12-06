@@ -36,6 +36,31 @@ describe('private local camera preview', () => {
     expect(screen.getByRole('button', { name: 'Start camera' })).toBeDisabled();
   });
 
+  it.each([false, true])('enforces the playback deadline when playing is %s', async (playing) => {
+    const { track } = mockCamera();
+    vi.useFakeTimers();
+    try {
+      render(<LocalCamera enabled />);
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start camera' })));
+      const video = screen.getByLabelText<HTMLVideoElement>('Local camera video');
+      act(() => vi.advanceTimersByTime(4999));
+      expect(track.stop).not.toHaveBeenCalled();
+      if (playing) fireEvent.playing(video);
+      act(() => vi.advanceTimersByTime(1));
+      if (playing) {
+        expect(screen.getByText('Camera on')).toBeInTheDocument();
+        expect(track.stop).not.toHaveBeenCalled();
+      } else {
+        expect(screen.getByText('Camera playback did not start.')).toBeInTheDocument();
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(video.srcObject).toBeNull();
+      }
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   it('releases a late permission grant after cancel without showing it', async () => {
     const { getUserMedia, track, stream } = mockCamera();
     let grant: (stream: unknown) => void = () => undefined;

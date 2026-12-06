@@ -378,8 +378,32 @@ def test_local_camera_preview_uses_only_fake_video_and_releases_it(
         assert camera.evaluate(
             '(v) => v.srcObject.getVideoTracks().length === 1 && v.srcObject.getAudioTracks().length === 0'
         )
-        page.get_by_role('button', name='Stop camera').click()
+        footer = page.get_by_role('contentinfo')
+        track = camera.evaluate_handle('(v) => v.srcObject.getVideoTracks()[0]')
+        with page.expect_response(lambda response: response.url.endswith('/api/emergency-stop')) as stopped:
+            footer.get_by_role('button', name='Emergency stop', exact=True).click()
+        assert stopped.value.status == 200
+        assert page.request.get(origin + '/api/status').json()['stopped'] is True
         page.get_by_text('Camera off', exact=True).wait_for()
         assert camera.evaluate('(video) => video.srcObject === null')
+        assert track.evaluate('(track) => track.readyState') == 'ended'
+        assert start.is_disabled()
+
+        with page.expect_response(lambda response: response.url.endswith('/api/emergency-resume')) as resumed:
+            footer.get_by_role('button', name='Resume execution', exact=True).click()
+        assert resumed.value.status == 200
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Start camera' && !b.disabled)"
+        )
+        assert page.request.get(origin + '/api/status').json()['stopped'] is False
+        assert status.inner_text() == 'Camera off'
+        assert camera.evaluate('(video) => video.srcObject === null')
+        start.click()
+        page.get_by_text('Camera on', exact=True).wait_for()
+        restarted_track = camera.evaluate_handle('(v) => v.srcObject.getVideoTracks()[0]')
+        page.get_by_role('button', name='Compact corner').click()
+        assert restarted_track.evaluate('(track) => track.readyState') == 'ended'
+        assert camera.evaluate('(video) => video.srcObject === null')
+        assert page.get_by_text('Camera off', exact=True).is_visible()
     finally:
         fake_camera.close()

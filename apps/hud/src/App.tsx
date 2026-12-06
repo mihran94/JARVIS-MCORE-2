@@ -108,7 +108,7 @@ export default function App() {
       setConnected(true);
       setLoaded(true);
     } catch (error) {
-      if (error instanceof HudError && error.code === 'network') setConnected(false);
+      setConnected(false);
       setLoaded(true);
       reportError(error);
     }
@@ -319,6 +319,8 @@ export default function App() {
   );
 
   const core = deriveCoreState(status, connected, loaded);
+  const cameraEnabled = connected && wsOpen && session !== null
+    && session.expires_at * 1000 > now.getTime() && status?.stopped === false && !stopPending;
 
   const toggleMode = useCallback(() => {
     setMode((current) => {
@@ -374,7 +376,7 @@ export default function App() {
           stopped={status?.stopped ?? false}
           busy={busy}
           stopPending={stopPending}
-          cameraEnabled={connected && !!session}
+          cameraEnabled={cameraEnabled}
           task={activeTask}
           notice={notice}
           onSubmit={onSubmit}
@@ -403,7 +405,7 @@ export default function App() {
         <section className="panel center" aria-label="Core state">
           <CorePanel state={core.state} detail={core.detail} />
           <Notice notice={notice} />
-          <LocalCamera enabled={connected && !!session && !status?.stopped && !stopPending} />
+          <LocalCamera enabled={cameraEnabled} />
           <TaskDetail
             task={selectedTask}
             busy={busy}
