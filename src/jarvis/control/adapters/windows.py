@@ -15,7 +15,10 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import os
+import subprocess
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from ...control.exercises import EVIDENCE_LIVE_APPLICATION
@@ -27,6 +30,7 @@ from ...control.models import (
     Geometry,
     Observation,
 )
+from ...core.errors import Refused, UncertainEffect
 from ...core.ids import new_id
 from .base import UnsupportedTarget
 
@@ -197,6 +201,49 @@ class WindowsAdapter:
 
         win32gui.EnumWindows(callback, None)
         return targets
+
+    def launch_notepad(self, check_dispatch: Callable[[], None], check_active: Callable[[], None]) -> ControlTarget:
+        """Launch exactly the system Notepad, then observe its new process window."""
+        if os.name != 'nt' or not _imports_ok('win32gui', 'win32process', 'psutil'):
+            raise Refused('Windows window verification is unavailable', code='windows_launch_unavailable')
+        if not _foreground_hwnd():
+            raise Refused('No interactive Windows foreground', code='interactive_desktop_unavailable')
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.windll.kernel32.GetSystemDirectoryW(buffer, len(buffer))
+        if not 0 < size < len(buffer):
+            raise Refused('Windows system directory unavailable', code='notepad_unavailable')
+        executable = Path(buffer.value) / 'notepad.exe'
+        if not executable.is_file():
+            raise Refused('System Notepad is unavailable', code='notepad_unavailable')
+
+        existing = {target.hwnd for target in self.list_targets()}
+        check_dispatch()
+        try:
+            process = subprocess.Popen(
+                [str(executable)], cwd=executable.parent, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False,
+            )
+        except OSError as exc:
+            raise Refused('Windows refused to launch system Notepad', code='notepad_launch_refused') from exc
+        until = time.monotonic() + 4
+        try:
+            while time.monotonic() < until:
+                check_active()
+                candidates = [
+                    target for target in self.list_targets()
+                    if target.hwnd and target.hwnd not in existing and target.pid == process.pid
+                    and target.app_id == 'notepad' and (target.process_name or '').casefold() == 'notepad.exe'
+                ]
+                if len(candidates) == 1 and process.poll() is None:
+                    self._assert_window_identity(candidates[0])
+                    check_active()
+                    return candidates[0]
+                if len(candidates) > 1 or process.poll() is not None:
+                    break
+                time.sleep(0.10)
+        except Exception as exc:
+            raise UncertainEffect('Notepad launch was dispatched but verification stopped; do not retry') from exc
+        raise UncertainEffect('Notepad launch was dispatched but no unique new window was verified; inspect before retry')
 
     def _assert_window_identity(self, target: ControlTarget) -> None:
         # Adapted from legacy automation/input.py's actual-process focus check.

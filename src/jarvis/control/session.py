@@ -53,12 +53,11 @@ CONTROL_TOOL_IDS: frozenset[str] = frozenset(
 
 #: Control tools whose approval requirement is never satisfied by a session.
 #:
-#: Both are consequential. One runs an allow-listed command on the owner's machine,
-#: the other brings untrusted external content into the owner's workspace. The policy
-#: engine only consults a grant for R1 actions, and this set is checked as well, so
-#: neither tool can be reached through a session scope.
+#: The policy engine only consults grants for eligible R1 actions. These tools
+#: need exact approval, and this set also excludes them explicitly.
 CONTROL_R2_TOOL_IDS: frozenset[str] = frozenset(
     {
+        'control.app_open',
         'control.command_run',
         'control.browser_download',
     }

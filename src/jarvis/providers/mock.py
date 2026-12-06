@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from ..control.models import scope_token
 from ..core.clock import now
 from ..core.text import normalise_text
 from ..policy.registry import ToolRegistry
@@ -20,7 +21,8 @@ from ..tasks.models import RiskLevel
 from .base import PlannedAction, PlanRequest, PlanResult, ProviderCapabilities, ProviderHealth
 
 #: Recognised intents, always emitted in this fixed order so plans are reproducible.
-INTENT_ORDER = ('stats', 'report', 'create_file')
+INTENT_ORDER = ('stats', 'report', 'create_file', 'open_notepad')
+_OPEN_NOTEPAD_PHRASES = {'open notepad', 'notepad open pannu', 'notepad திற', 'notepad திறக்கவும்'}
 
 _STATS_KEYWORDS = (
     'stat',
@@ -245,7 +247,7 @@ class MockProvider:
             return self._unsupported(
                 'unsupported_intent',
                 'The mock planner recognises only: system statistics, a system report file, '
-                'and creating a named text file in the approved workspace.',
+                'creating a named text file, and the exact Open Notepad command.',
             )
 
         actions: list[PlannedAction] = []
@@ -313,6 +315,8 @@ class MockProvider:
     @staticmethod
     def _detect(goal: str) -> set[str]:
         lowered = normalise_text(goal)
+        if ' '.join(lowered.split()) in _OPEN_NOTEPAD_PHRASES:
+            return {'open_notepad'}
         intents: set[str] = set()
         if any(keyword in lowered for keyword in _STATS_KEYWORDS):
             intents.add('stats')
@@ -326,6 +330,11 @@ class MockProvider:
 
     def _build(self, intent: str, goal: str, request: PlanRequest) -> PlannedAction | None:
         action_id = request.allocate_action_id()
+
+        if intent == 'open_notepad':
+            return self._spec_action(
+                action_id, 'control.app_open', typed_args={'app_id': 'notepad'}, target=scope_token('notepad'),
+            )
 
         if intent == 'stats':
             return self._spec_action(action_id, 'system.stats', typed_args={}, target=None)

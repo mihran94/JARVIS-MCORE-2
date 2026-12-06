@@ -109,6 +109,15 @@ capture.
 
 ## Step 3 - Scoped desktop control (CTRL-01)
 
+**Open-only checkpoint:** in an isolated current preview, start a control session
+scoped to Notepad and Window, then enter `Open Notepad` (or `Notepad open pannu`)
+in the mock planner. Review and approve the separate `control.app_open` action
+and run the queued task. No other executable or arguments are allowed. The
+result passes only if JARVIS observes one new window owned by the launched
+process. On a packaged Notepad that hands off to another process, the launch may
+be unverified. If status is uncertain, inspect it; do not retry blindly or close
+an existing editor. This check is not proof of keyboard/mouse or saved content.
+
 Live desktop control needs the Unicode MFC runtime. The read-only probe in Step 0
 says whether it is there. If it is missing, the exact Microsoft package, the
 architecture, the official download and the reversible steps are in
