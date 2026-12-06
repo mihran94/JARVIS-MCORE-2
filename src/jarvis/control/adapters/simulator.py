@@ -13,7 +13,9 @@ malicious on-screen instruction.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from ...control.exercises import EVIDENCE_SIMULATED
 from ...control.inventory import AppInfo, CapabilityStatus
@@ -24,6 +26,7 @@ from ...control.models import (
     Geometry,
     Observation,
 )
+from ...core.errors import Refused, UncertainEffect
 from ...core.ids import new_id
 from .base import UnsupportedTarget
 
@@ -53,6 +56,9 @@ class SimulatorAdapter:
     #: A simulated exercise proves the plumbing, never the application it imitates.
     evidence_kind = EVIDENCE_SIMULATED
 
+    #: The version of this implementation, recorded with every exercise.
+    adapter_version = '1.0.0'
+
     adapter_id: str = 'simulator'
     windows: list[SimWindow] = field(default_factory=list)
     clipboard: str = ''
@@ -62,6 +68,11 @@ class SimulatorAdapter:
     typed_text: list[str] = field(default_factory=list)
     pressed: list[str] = field(default_factory=list)
     clipboard_copies: list[str] = field(default_factory=list)
+    #: When set, a file with these bytes appears at the destination after the
+    #: file name would have been entered, and before the save is committed.
+    appear_after_filename_entry: bytes | None = None
+    #: When set, the control does not read back what was written into it.
+    corrupt_readback: bool = False
 
     # ------------------------------------------------------------------ setup
     def add_window(
@@ -226,6 +237,98 @@ class SimulatorAdapter:
             observation_id=observation.observation_id,
             evidence={'app_id': window.app_id, 'text_length': len(window.text)},
         )
+
+    # ------------------------------------------------------------------- saving
+    def save_notepad_document(
+        self,
+        target: ControlTarget,
+        destination: Path,
+        *,
+        check_dispatch: Callable[[], None],
+        check_active: Callable[[], None],
+        check_destination: Callable[[], None],
+    ) -> dict[str, object]:
+        """Simulate the save: the window's text becomes the fresh file.
+
+        The file is created exclusively, exactly as a real save must be, so the
+        simulated run cannot prove an overwrite that the product forbids. The focus
+        is re-checked before the write, and the destination is asked about only
+        before the commit - after the write the file is supposed to exist.
+        """
+        window = self._window_for(target)
+        check_active()
+        check_dispatch()
+        if not window.foreground:
+            raise Refused(
+                'the target window is not in the foreground',
+                code='target_not_foreground',
+            )
+        # The file name would be entered here. A file that appears at this point
+        # must be caught by the commit-time revalidation, never overwritten.
+        if self.appear_after_filename_entry is not None:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(self.appear_after_filename_entry)
+        # Pre-commit phase: the destination must still be free.
+        check_destination()
+        payload = window.text.encode('utf-8')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with destination.open('xb') as handle:  # exclusive create: never overwrite
+                handle.write(payload)
+        except FileExistsError as exc:
+            raise Refused(
+                'The destination already exists; overwrite is never performed',
+                code='destination_exists',
+            ) from exc
+        return {'bytes': len(payload), 'simulated': True, 'committed': True}
+
+    # ------------------------------------------------------------------ typing
+    def enter_text_in_target(
+        self,
+        target: ControlTarget,
+        text: str,
+        *,
+        check_dispatch: Callable[[], None],
+        check_active: Callable[[], None],
+    ) -> dict[str, object]:
+        """Simulate writing text into the bound document control.
+
+        The document must be empty, exactly as on the real desktop, and the result
+        is read back and compared, so a simulated run cannot prove an input that
+        the real adapter would refuse.
+        """
+        window = self._window_for(target)
+        if window.locked:
+            raise Refused('the desktop is locked; input is refused', code='desktop_locked')
+        if window.elevated:
+            raise Refused('elevated windows are never driven', code='elevated_window')
+        if not window.foreground:
+            raise Refused(
+                'the target window is not in the foreground',
+                code='target_not_foreground',
+            )
+        if self.owner_interference:
+            raise Refused('the owner took over; the action was abandoned', code='owner_intervened')
+        check_active()
+        check_dispatch()
+        if window.text:
+            raise Refused(
+                'the Notepad document already holds text, and this flow never replaces '
+                'what the owner can see',
+                code='notepad_document_not_empty',
+            )
+        window.text = text
+        self.typed_text.append(text)
+        if self.corrupt_readback:
+            # The control does not hold exactly what was asked for.
+            window.text = text + '!'
+        if window.text != text:
+            raise UncertainEffect('the text that was written does not read back exactly')
+        return {
+            'method': 'bound_control_text',
+            'characters': len(text),
+            'clipboard_touched': False,
+        }
 
     # ------------------------------------------------------------------ safety
     def release_all(self) -> None:

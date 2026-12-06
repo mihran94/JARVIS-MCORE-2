@@ -29,13 +29,23 @@ def capability_matrix(
         ledger = active_ledger()
     rows: list[dict[str, Any]] = []
     for app in build_inventory(include_registry=include_registry, ledger=ledger):
+        record = ledger.latest(app.app_id) if ledger is not None else None
         rows.append(
             {
                 'app_id': app.app_id,
                 'name': app.name,
                 'installed': app.installed,
+                # The app version, as measured on this machine.
+                'app_version': app.version,
                 'capability_status': app.capability_status,
                 'adapter_available': app.adapter_available,
+                # The adapter version that was really exercised, if any.
+                'adapter_version': record.adapter_version if record else None,
+                # The actions that were really exercised, and when.
+                'tested_actions': ledger.actions_for(app.app_id) if ledger is not None else [],
+                'last_exercised_at': record.exercised_at if record else None,
+                # What this application may not be used for.
+                'limits': app.note,
                 'note': app.note,
                 'source': app.source,
                 'evidence': app.evidence.model_dump(mode='json') if app.evidence else None,

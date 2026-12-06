@@ -7,26 +7,35 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 
 | ID | Capability | Priority | Traceability | Verdict | Acceptance matrix | Evidence on disk |
 |---|---|---|---|---|---|---|
-| CORE-01 | Task orchestration | P0 | implemented | **IMPLEMENTED** | Task orchestration | `src/jarvis/tasks/orchestrator.py`<br>`src/jarvis/tasks/state.py`<br>`tests/integration/test_orchestrator.py` |
-| CORE-02 | Persistent queue and recovery | P0 | implemented | **IMPLEMENTED** | Persistent queue and recovery | `src/jarvis/tasks/orchestrator.py`<br>`src/jarvis/storage/`<br>`tests/integration/test_durability.py`<br>`tests/integration/test_crash_recovery.py` |
-| SEC-01 | Owner-controlled policy | P0 | implemented | **IMPLEMENTED** | Owner-controlled policy | `src/jarvis/policy/`<br>`src/jarvis/approvals/`<br>`tests/unit/test_policy.py`<br>`tests/security/test_asi_regressions.py` |
-| SEC-02 | Emergency stop | P0 | implemented | **IMPLEMENTED** | Emergency stop | `src/jarvis/tasks/orchestrator.py`<br>`tests/integration/test_orchestrator.py`<br>`tests/security/test_asi_regressions.py` |
-| VOI-01 | Live multilingual voice | P0 | partial | **PARTIAL** | Live multilingual voice | `src/jarvis/voice/`<br>`tests/unit/test_voice_providers.py`<br>`tests/security/test_voice_refusals.py`<br>`tests/security/test_voice_isolation.py` |
-| WIN-01 | Windows operator | P0 | partial | **PARTIAL** | Windows operator | `src/jarvis/diagnostics/system_stats.py`<br>`src/jarvis/control/`<br>`tests/integration/test_api.py`<br>`tests/security/test_control_safety.py` |
-| FILE-01 | File workspace | P0 | implemented | **IMPLEMENTED** | File workspace | `src/jarvis/tools/`<br>`tests/security/test_workspace_escape.py` |
-| UI-01 | M-CORE HUD | P0 | implemented | **IMPLEMENTED** | M-CORE HUD | `apps/hud/src/`<br>`apps/hud/src/__tests__/`<br>`tests/e2e/test_hud_e2e.py` |
-| MEM-01 | Owner memory | P1 | partial | **PARTIAL** | Owner memory | `src/jarvis/memory/`<br>`tests/integration/test_memory_planner.py`<br>`tests/security/test_memory_isolation.py`<br>`tests/security/test_memory_poisoning.py`<br>`tests/unit/test_memory_store.py` |
-| CTRL-01 | Universal app and browser control | P1 | implemented | **IMPLEMENTED** | Universal app and browser control | `src/jarvis/control/`<br>`tests/security/test_control_safety.py` |
-| BROW-01 | Authorized browser task | P1 | partial | **PARTIAL** | Authorized browser task | `src/jarvis/control/adapters/browser.py`<br>`tests/security/test_control_safety.py` |
-| MCP-01 | Tool integration | P1 | partial | **PARTIAL** | Tool integration | `src/jarvis/mcp/`<br>`tests/unit/test_mcp_registry.py`<br>`tests/unit/test_mcp_gateway.py`<br>`tests/security/test_mcp_trust.py` |
-| PA-01 | Personal assistant | P1 | partial | **PARTIAL** | Personal assistant | `src/jarvis/scheduler/`<br>`src/jarvis/integrations/`<br>`tests/unit/test_scheduler_service.py`<br>`tests/security/test_scheduler_dedupe.py`<br>`tests/unit/test_integrations_google.py`<br>`tests/unit/test_integrations_gmail.py` |
-| DEV-01 | Developer studio | P2 | partial | **PARTIAL** | Developer studio | `src/jarvis/devstudio/`<br>`src/jarvis/selfdev/selection.py`<br>`src/jarvis/selfdev/reviewer.py`<br>`tests/unit/test_devstudio_studio.py`<br>`tests/security/test_devstudio_forbidden_paths.py`<br>`tests/unit/test_selfdev_selection_priority.py`<br>`tests/security/test_selfdev_reviewer_refusal.py` |
-| DEV-SELF-01 | Owner-controlled autonomous self-development | P2 | implemented | **IMPLEMENTED** | Autonomous self-development | `src/jarvis/selfdev/`<br>`tests/security/test_selfdev_isolation.py`<br>`tests/security/test_isolation_backend.py` |
-| CRE-01 | Creative studio | P2 | partial | **PARTIAL** | Creative studio | `src/jarvis/creative/`<br>`tests/unit/test_creative_studio.py`<br>`tests/security/test_creative_refusals.py` |
-| YT-01 | YouTube workflow | P2 | partial | **PARTIAL** | YouTube workflow | `src/jarvis/youtube/`<br>`tests/unit/test_youtube_workflow.py`<br>`tests/security/test_youtube_publish_guard.py` |
-| OFF-01 | Offline fallback | P2 | partial | **PARTIAL** | Offline fallback | `src/jarvis/offline/`<br>`src/jarvis/hardware/`<br>`tests/unit/test_offline_registry.py`<br>`tests/unit/test_offline_ollama.py`<br>`tests/unit/test_hardware_profiles.py` |
-| MOB-01 | Phone companion | P3 | partial | **PARTIAL** | Phone companion | `src/jarvis/mobile/`<br>`tests/unit/test_mobile_pairing.py`<br>`tests/security/test_mobile_isolation.py` |
-| EXT-01 | Business, smart home, market research | P3 | partial | **PARTIAL** | Business, smart home, market research | `src/jarvis/office/`<br>`src/jarvis/markets/`<br>`src/jarvis/agents/`<br>`tests/security/test_agents_approval.py`<br>`tests/security/test_agents_broker.py`<br>`tests/security/test_markets_no_live_orders.py`<br>`tests/unit/test_markets_simulation.py`<br>`tests/unit/test_office_documents.py` |
+| CORE-01 | Task orchestration | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/tasks/orchestrator.py`<br>`src/jarvis/tasks/state.py`<br>`tests/integration/test_orchestrator.py` |
+| CORE-02 | Persistent queue and recovery | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/tasks/orchestrator.py`<br>`src/jarvis/storage/`<br>`tests/integration/test_durability.py`<br>`tests/integration/test_crash_recovery.py` |
+| SEC-01 | Owner-controlled policy | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/policy/`<br>`src/jarvis/approvals/`<br>`tests/unit/test_policy.py`<br>`tests/security/test_asi_regressions.py` |
+| SEC-02 | Emergency stop | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/tasks/orchestrator.py`<br>`tests/integration/test_orchestrator.py`<br>`tests/security/test_asi_regressions.py` |
+| VOI-01 | Live multilingual voice | P0 | partial | **PARTIAL** | PARTIAL | `src/jarvis/voice/`<br>`tests/unit/test_voice_providers.py`<br>`tests/security/test_voice_refusals.py`<br>`tests/security/test_voice_isolation.py` |
+| WIN-01 | Windows operator | P0 | partial | **PARTIAL** | PARTIAL | `src/jarvis/diagnostics/system_stats.py`<br>`src/jarvis/control/`<br>`tests/integration/test_api.py`<br>`tests/security/test_control_safety.py` |
+| FILE-01 | File workspace | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/tools/`<br>`tests/security/test_workspace_escape.py` |
+| UI-01 | M-CORE HUD | P0 | implemented | **IMPLEMENTED** | PARTIAL | `apps/hud/src/`<br>`apps/hud/src/__tests__/`<br>`tests/e2e/test_hud_e2e.py` |
+| MEM-01 | Owner memory | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/memory/`<br>`tests/integration/test_memory_planner.py`<br>`tests/security/test_memory_isolation.py`<br>`tests/security/test_memory_poisoning.py`<br>`tests/unit/test_memory_store.py` |
+| CTRL-01 | Universal app and browser control | P1 | implemented | **IMPLEMENTED** | PARTIAL | `src/jarvis/control/`<br>`tests/security/test_control_safety.py` |
+| BROW-01 | Authorized browser task | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/adapters/browser.py`<br>`tests/security/test_control_safety.py` |
+| MCP-01 | Tool integration | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/mcp/`<br>`tests/unit/test_mcp_registry.py`<br>`tests/unit/test_mcp_gateway.py`<br>`tests/security/test_mcp_trust.py` |
+| PA-01 | Personal assistant | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/scheduler/`<br>`src/jarvis/integrations/`<br>`tests/unit/test_scheduler_service.py`<br>`tests/security/test_scheduler_dedupe.py`<br>`tests/unit/test_integrations_google.py`<br>`tests/unit/test_integrations_gmail.py` |
+| DEV-01 | Developer studio | P2 | partial | **PARTIAL** | PARTIAL | `src/jarvis/devstudio/`<br>`src/jarvis/selfdev/selection.py`<br>`src/jarvis/selfdev/reviewer.py`<br>`tests/unit/test_devstudio_studio.py`<br>`tests/security/test_devstudio_forbidden_paths.py`<br>`tests/unit/test_selfdev_selection_priority.py`<br>`tests/security/test_selfdev_reviewer_refusal.py` |
+| DEV-SELF-01 | Owner-controlled autonomous self-development | P2 | implemented | **IMPLEMENTED** | PARTIAL | `src/jarvis/selfdev/`<br>`tests/security/test_selfdev_isolation.py`<br>`tests/security/test_isolation_backend.py` |
+| CRE-01 | Creative studio | P2 | partial | **PARTIAL** | PARTIAL | `src/jarvis/creative/`<br>`tests/unit/test_creative_studio.py`<br>`tests/security/test_creative_refusals.py` |
+| YT-01 | YouTube workflow | P2 | partial | **PARTIAL** | PARTIAL | `src/jarvis/youtube/`<br>`tests/unit/test_youtube_workflow.py`<br>`tests/security/test_youtube_publish_guard.py` |
+| OFF-01 | Offline fallback | P2 | partial | **PARTIAL** | PARTIAL | `src/jarvis/offline/`<br>`src/jarvis/hardware/`<br>`tests/unit/test_offline_registry.py`<br>`tests/unit/test_offline_ollama.py`<br>`tests/unit/test_hardware_profiles.py` |
+| MOB-01 | Phone companion | P3 | partial | **PARTIAL** | PARTIAL | `src/jarvis/mobile/`<br>`tests/unit/test_mobile_pairing.py`<br>`tests/security/test_mobile_isolation.py` |
+| EXT-01 | Business, smart home, market research | P3 | partial | **PARTIAL** | PARTIAL | `src/jarvis/office/`<br>`src/jarvis/markets/`<br>`src/jarvis/agents/`<br>`tests/security/test_agents_approval.py`<br>`tests/security/test_agents_broker.py`<br>`tests/security/test_markets_no_live_orders.py`<br>`tests/unit/test_markets_simulation.py`<br>`tests/unit/test_office_documents.py` |
+| UX-01 | Original M-CORE design system and compact/full workspace modes | P0 | partial | **PARTIAL** | PARTIAL | `apps/hud/src/design/tokens.ts`<br>`apps/hud/src/components/CompactCorner.tsx`<br>`apps/hud/src/App.tsx`<br>`scripts/hud_ui_review.py`<br>`tests/security/test_hud_design_tokens.py` |
+| UX-02 | Accurate states, clear approvals, interruption and recovery controls | P0 | partial | **PARTIAL** | PARTIAL | `apps/hud/src/App.tsx`<br>`apps/hud/src/components/TaskDetail.tsx`<br>`scripts/hud_interaction_review.py`<br>`tests/integration/test_api.py` |
+| INT-01 | Natural goal to typed plan using one authorised real provider | P0 | partial | **PARTIAL** | PARTIAL | `src/jarvis/providers/mock.py`<br>`src/jarvis/providers/ollama.py`<br>`src/jarvis/providers/router.py`<br>`src/jarvis/tasks/orchestrator.py`<br>`tests/integration/test_local_planning.py` |
+| MIS-01 | Durable mission checkpoints, partial results and safe resume | P0 | partial | **PARTIAL** | PARTIAL | `src/jarvis/missions/service.py`<br>`src/jarvis/missions/runner.py`<br>`src/jarvis/tasks/orchestrator.py`<br>`tests/integration/test_missions.py`<br>`tests/integration/test_mission_execution.py`<br>`tests/integration/test_uncertain_effect.py` |
+| ADP-01 | Versioned adapter contracts and capability discovery | P1 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/adapters/contract.py`<br>`src/jarvis/adapters/registry.py`<br>`src/jarvis/adapters/describe.py`<br>`tests/unit/test_adapter_contract.py` |
+| SKILL-01 | Reviewable reusable workflows learned from successful missions | P1 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/memory/workflows.py`<br>`src/jarvis/memory/service.py`<br>`tests/integration/test_workflow_lifecycle.py` |
+| COMP-01 | Evidence-backed application compatibility register | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/compatibility.py`<br>`src/jarvis/control/exercises.py`<br>`src/jarvis/control/inventory.py`<br>`tests/unit/test_control_compatibility.py` |
+| SETUP-01 | Guided local configuration and actionable diagnostics | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/setup/guide.py`<br>`src/jarvis/setup/desktop.py`<br>`tests/unit/test_setup_guide.py` |
+| QUAL-01 | Release decisions based on verified missions | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/missions/service.py`<br>`src/jarvis/missions/models.py`<br>`tests/integration/test_missions.py` |
 
 ## Detail
 
@@ -34,138 +43,201 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 
 - Blueprint acceptance: A request becomes a typed task with bounded steps and durable state.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: Task orchestration
+- Acceptance matrix says: VERIFIED
 - Note: Typed task records and a bounded state machine.
 
 ### CORE-02 — Persistent queue and recovery (P0)
 
 - Blueprint acceptance: Restart preserves tasks; uncertain external effects are not blindly repeated.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: Persistent queue and recovery
+- Acceptance matrix says: VERIFIED
 - Note: Durable queue; interrupted work is reconciled, never blindly repeated. A real process killed with SIGKILL mid-effect is proved by test.
 
 ### SEC-01 — Owner-controlled policy (P0)
 
 - Blueprint acceptance: Invalid, unapproved, replayed and expired actions cannot execute.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: Owner-controlled policy
+- Acceptance matrix says: VERIFIED
 - Note: Owner-controlled policy and single-use hash-bound approvals.
 
 ### SEC-02 — Emergency stop (P0)
 
 - Blueprint acceptance: Stop prevents new side effects, cancels eligible work, stops audio and reports in-flight uncertainty.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: Emergency stop
+- Acceptance matrix says: VERIFIED
 - Note: Emergency stop blocks dispatch and reports in-flight work.
 
 ### VOI-01 — Live multilingual voice (P0)
 
 - Blueprint acceptance: Real provider round trip, mute, barge-in, language detection, visible device state and disconnect recovery.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Live multilingual voice
+- Acceptance matrix says: PARTIAL
 - Note: The voice architecture exists and is fixture-tested: provider adapters, recorded selection, streaming chunks, wake word, VAD, barge-in, a mute that stops capture, device recovery, four-language detection, context assembly, voice-to-task planning, resilience and spend limits. Outstanding: no live transport and no authorised credential, so no real provider round trip; real microphone and speaker hardware are never touched.
 
 ### WIN-01 — Windows operator (P0)
 
 - Blueprint acceptance: Read actual resource stats; open allowlisted app; perform a supported semantic UI action and a verified keyboard/mouse action within an authorized session.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Windows operator
+- Acceptance matrix says: PARTIAL
 - Note: Real system statistics and a control engine exist. An owner-observed live desktop workflow is outstanding and is additionally blocked on this machine by the missing mfc140u.dll runtime.
 
 ### FILE-01 — File workspace (P0)
 
 - Blueprint acceptance: Create a fresh file under permitted root, verify content, report exact path; reject traversal and overwrite.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: File workspace
+- Acceptance matrix says: VERIFIED
 - Note: Fresh verified file creation; traversal, overwrite and reparse points refused.
 
 ### UI-01 — M-CORE HUD (P0)
 
 - Blueprint acceptance: Every status reflects backend state; voice commands can navigate and interrupt.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: M-CORE HUD
+- Acceptance matrix says: PARTIAL
 - Note: React + TypeScript HUD driven by real backend state. The end-to-end suite drives a real server and a real browser, and proves the Computer control action row is visible at 1280x720 without scrolling.
 
 ### MEM-01 — Owner memory (P1)
 
 - Blueprint acceptance: Owner can inspect, correct, export and delete memory; deletion removes index entries.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Owner memory
+- Acceptance matrix says: PARTIAL
 - Note: Short and long-term, preference, episodic, task and workflow memory exist with owner review, correction, deletion and export; deletion removes index entries. A document knowledge base with deterministic local retrieval and a quarantined, provenance-tracked path for untrusted content are in place. The planner now consults the owner's active, trusted preferences, and only those: an untrusted or quarantined item can never change a plan, and the consultation is audited by count, never by content. Outstanding: free-text facts and documents are retrievable but are not injected into a plan, because the deterministic planner cannot use free text safely.
 
 ### CTRL-01 — Universal app and browser control (P1)
 
 - Blueprint acceptance: Inventory installed applications; operate approved desktop apps, IDEs and browser tabs through APIs/UIA/DOM or screen-guided keyboard/mouse; verify results, focus and emergency stop.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: Universal app and browser control
+- Acceptance matrix says: PARTIAL
 - Note: Universal computer control engine: typed tools, scoped sessions, exclusive lease, target and observation verification, emergency release.
 
 ### BROW-01 — Authorized browser task (P1)
 
 - Blueprint acceptance: One allowed site workflow completes with verified result and explicit approval for external submissions.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Authorized browser task
+- Acceptance matrix says: PARTIAL
 - Note: The DOM adapter exists. An authorised real site workflow still needs owner approval.
 
 ### MCP-01 — Tool integration (P1)
 
 - Blueprint acceptance: Registered test MCP server works under common policy; unknown/untrusted servers blocked.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Tool integration
+- Acceptance matrix says: PARTIAL
 - Note: A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. Outstanding: the registry starts empty, so no server is trusted and no real third-party MCP server has been accepted.
 
 ### PA-01 — Personal assistant (P1)
 
 - Blueprint acceptance: Calendar read and scheduled reminder delivered once across restart; email drafts require approval to send.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Personal assistant
+- Acceptance matrix says: PARTIAL
 - Note: A durable scheduler exists with alarms, reminders, notifications, appointment, deadline and departure kinds, at-most-once delivery proved across a restart, and a morning briefing that names unavailable sources. Google Calendar, Tasks, Drive and Gmail plus weather and news exist as typed interfaces and are disabled by default. Outstanding: no Google account, OAuth grant, weather feed or news feed has ever been contacted, and departure reminders report unavailable because no travel-time provider exists.
 
 ### DEV-01 — Developer studio (P2)
 
 - Blueprint acceptance: Approved repo task on a non-main branch, tests and evidence; no unapproved merge.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Developer studio
+- Acceptance matrix says: PARTIAL
 - Note: The Developer Studio prepares a reviewed change on a non-main branch with tests, a secret scan, a dependency and licence delta and a rollback plan, and it never merges, pushes or activates. Value-based gap selection and an independent reviewer exist; the reviewer refuses a same-provider review and treats the diff as untrusted data. Outstanding: no AI provider or reviewer is authorised, so no real review has happened.
 
 ### DEV-SELF-01 — Owner-controlled autonomous self-development (P2)
 
 - Blueprint acceptance: Detect a low-risk missing capability, ask an authorized AI for code, create an isolated workspace, implement a patch, run tests and produce a reviewable diff; no self-deployment.
 - Traceability status: `implemented` → **IMPLEMENTED**
-- Acceptance matrix says: Autonomous self-development
+- Acceptance matrix says: PARTIAL
 - Note: Autonomous self-development engine: gap detection, provider adapters, response sanitisation, isolated worktree, sandboxed tests, reviewable bundle. It never activates or merges. A verified Linux namespace isolation backend now exists and proves filesystem, network, process, credential and resource isolation at run time; the default remains fail-closed and Windows stays blocked because a job object cannot isolate the filesystem or the network.
 
 ### CRE-01 — Creative studio (P2)
 
 - Blueprint acceptance: Produce and verify one image/audio/video artifact per enabled adapter, with cost and provenance tracked.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Creative studio
+- Acceptance matrix says: PARTIAL
 - Note: Creative studio exists and is fixture-tested: prompt engine, script and storyboard, consistency, camera and lighting settings, image, video, voice, music and sound-effect adapters, FFmpeg argv building, subtitles, thumbnails, artifact verification and copyright checks. Outstanding: no live generation provider is authorised, and no test produces a real encoded video.
 
 ### YT-01 — YouTube workflow (P2)
 
 - Blueprint acceptance: Original script, media, metadata, approval; private upload via official API only when authorized.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: YouTube workflow
+- Acceptance matrix says: PARTIAL
 - Note: The ten-stage workflow runs to owner approval with durable state, quality verification and a single-use publish token; publishing is impossible without it. Outstanding: no upload transport and no authorised YouTube API credential, so no private upload and no analytics.
 
 ### OFF-01 — Offline fallback (P2)
 
 - Blueprint acceptance: Local operations still work without internet; optional model and speech support based on hardware.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Offline fallback
+- Acceptance matrix says: PARTIAL
 - Note: Hardware detection, Lite/Hybrid/Ultra profiles, an offline command registry with honest degradation and a loopback-only local model adapter exist and are tested. Outstanding: no local model runtime is present here, and the Windows audio enumeration path cannot run on this Linux host.
 
 ### MOB-01 — Phone companion (P3)
 
 - Blueprint acceptance: Paired device sends authorized commands and receives state; revocation blocks it.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Phone companion
+- Acceptance matrix says: PARTIAL
 - Note: Pairing, short-lived credentials, revocation, remote task status and scoped approvals exist and are tested against an injected transport. Outstanding: no transport is exposed by the API, no device has been paired, and there is no packaging.
 
 ### EXT-01 — Business, smart home, market research (P3)
 
 - Blueprint acceptance: Read-only or simulated by default; independently authorized integrations; no real-money automated trading.
 - Traceability status: `partial` → **PARTIAL**
-- Acceptance matrix says: Business, smart home, market research
+- Acceptance matrix says: PARTIAL
 - Note: Office assistant, financial research and a clearly labelled paper-trading simulation exist, all read-only or simulated by default, and multi-agent orchestration runs through one central permission gateway. Agent requests are now connected to the typed tool broker: a proposal becomes a normal typed action, and a consequential one stops at proposed until the owner approves the exact action hash. There is no live broker, no payment and no real-money path. Smart-home control is deliberately not implemented.
+
+### UX-01 — Original M-CORE design system and compact/full workspace modes (P0)
+
+- Blueprint acceptance: Token inventory, rendered UI, screenshots and viewport tests
+- Traceability status: `partial` → **PARTIAL**
+- Acceptance matrix says: PARTIAL
+- Note: One token inventory with the stylesheet diffed against it, an owner-selectable compact corner that is re-derived from the current work area, and one task and session state behind both modes. Missing: Windows display scaling at 100/125/150/200 percent, a Windows browser and the owner review on their own screen.
+
+### UX-02 — Accurate states, clear approvals, interruption and recovery controls (P0)
+
+- Blueprint acceptance: Backend-driven UI tests including disconnect and stale state
+- Traceability status: `partial` → **PARTIAL**
+- Acceptance matrix says: PARTIAL
+- Note: Approval, denial, emergency stop in both modes, resume, cancel, restart recovery and multilingual content are exercised against the real backend, and an expired approval is refused instead of offered as a dead button. Missing: stop speaking and interrupt, because no voice provider is authorised; the controls say so instead of pretending.
+
+### INT-01 — Natural goal to typed plan using one authorised real provider (P0)
+
+- Blueprint acceptance: Paraphrase/ambiguity suite and recorded live missions
+- Traceability status: `partial` → **PARTIAL**
+- Acceptance matrix says: PARTIAL
+- Note: The deterministic mock path is the default and an explicitly selected installed Ollama model can propose one registered tool through the real approval, broker and verifier path. Missing: actual model inference, held-out multilingual intent and plan quality, real owner audio and Windows or browser acceptance. There is no cloud fallback and no model download.
+
+### MIS-01 — Durable mission checkpoints, partial results and safe resume (P0)
+
+- Blueprint acceptance: Process restart, disconnect, cancellation and uncertain-effect tests
+- Traceability status: `partial` → **PARTIAL**
+- Acceptance matrix says: PARTIAL
+- Note: The task, its plan version, its actions, its approvals and its audit trail survive a restart of the real backend, and an uncertain submission is recorded as uncertain and is settled by a receipt without repeating the effect, including when the process was killed while the action was dispatched. Missing: no live vendor receipt, so the reconciliation has not been exercised against a real external effect.
+
+### ADP-01 — Versioned adapter contracts and capability discovery (P1)
+
+- Blueprint acceptance: Schema and compatibility tests; unsupported versions rejected
+- Traceability status: `implemented` → **IMPLEMENTED**
+- Acceptance matrix says: VERIFIED
+- Note: One contract for every adapter family: identity, contract and implementation version, declared capabilities, health, cancellation, usage and typed errors. An adapter that declares a contract version this build does not speak is refused, and two families may not claim the same id.
+
+### SKILL-01 — Reviewable reusable workflows learned from successful missions (P1)
+
+- Blueprint acceptance: Owner review, parameter validation, version, disable/delete and regression tests
+- Traceability status: `implemented` → **IMPLEMENTED**
+- Acceptance matrix says: VERIFIED
+- Note: A proposal is a candidate and is never reusable; only the owner may approve one. Every published version is an immutable snapshot, changing the steps returns the workflow to the candidate state, a disabled workflow keeps its history and is never reusable, and the deletion is recorded in the audit log before the row disappears.
+
+### COMP-01 — Evidence-backed application compatibility register (P1)
+
+- Blueprint acceptance: App/adapter version, tested actions, date, limits and evidence
+- Traceability status: `partial` → **PARTIAL**
+- Acceptance matrix says: PARTIAL
+- Note: The register publishes, for every known application, the app version, the adapter and its contract and implementation version, the actions that were really exercised, the date, the limits and the evidence behind the status. Missing: no application has been exercised on the owner desktop, so no row may claim supported; the honest status stays not tested until a live run exists.
+
+### SETUP-01 — Guided local configuration and actionable diagnostics (P0)
+
+- Blueprint acceptance: Fresh setup walkthrough, invalid credentials/device and recovery tests
+- Traceability status: `implemented` → **IMPLEMENTED**
+- Acceptance matrix says: VERIFIED
+- Note: Seven ordered steps, each measured on the running installation, each stating what it is, why it matters and the exact command that moves it forward. The guide reads: it installs nothing, downloads nothing, spends nothing and never shows a credential.
+
+### QUAL-01 — Release decisions based on verified missions (P0)
+
+- Blueprint acceptance: Reproducible mission register and measured quality report
+- Traceability status: `implemented` → **IMPLEMENTED**
+- Acceptance matrix says: VERIFIED
+- Note: A mission holds the goal, the plan version and its checkpoints, and the completion gate refuses to complete a mission while a checkpoint is open and names the ones that are missing. A mission and its checkpoints survive a restart of the real backend, a settled checkpoint is never moved again, and a blocked mission is resumed while a failed or cancelled one is not.

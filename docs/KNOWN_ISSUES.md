@@ -280,3 +280,24 @@ ever been consulted.
   vulnerability check.** These tools now exist; the current CI workflow does not run all of them.
 * **No database backup, restore or retention workflow.** Now implemented, CLI-wired and tested.
 * **No Playwright end-to-end suite.** One now exists; the current CI workflow does not run it.
+
+* **The Windows path of the verified Notepad save has never run on a real desktop.**
+  The document-control write, the Save As dialog binding, the bound Save control and
+  the overwrite guard are proven against controlled facts only. If your Windows build
+  supports neither the UI Automation value pattern nor the native text message for the
+  document control, the run stops with `target_input_unavailable` and nothing is typed
+  and the clipboard is not used. That refusal is the designed outcome, not a crash, but
+  it is untested. The checklist is `docs/NOTEPAD_SAVE_LIVE_TEST.md`.
+
+* **The nine blueprint v1.3 requirements were invisible to the gap detector.** They
+  were not in the repository, their prefixes were not recognised, and the traceability
+  map did not carry them, so a requirement such as UX-01 could not be tracked at all.
+  The documents are now in the repository, the prefixes are recognised, the map holds
+  all twenty-nine requirement ids, and a test proves every claim is true of the
+  filesystem.
+
+* **The Dot handoff is owner-mediated and is not a ChatGPT connection.** It displays an
+  untrusted brief and exports recorded mission status. Nothing in it authenticates a
+  sender, polls an inbox, contacts a provider, sends a message or grants an approval.
+  A future private transport still needs authenticated sender and recipient identity,
+  one-time expiring requests, a revocable pairing and the existing owner approvals.

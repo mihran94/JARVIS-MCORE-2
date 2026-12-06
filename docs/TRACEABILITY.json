@@ -1,5 +1,5 @@
 {
-  "_comment": "Machine-readable requirement traceability. Every entry names the source and the tests that implement and verify the requirement. The self-development engine cross-checks each claim against the filesystem: a requirement that claims 'implemented' but has no test file on disk is downgraded to 'unverified' rather than trusted. A status of 'partial' means the engine exists and is tested, but a named part of the acceptance condition is still outstanding; the note says which.",
+  "_comment": "Machine-readable requirement traceability. Every entry names the source and the tests that implement and verify the requirement. The self-development engine cross-checks each claim against the filesystem: a requirement that claims 'implemented' but has no test file on disk is downgraded to 'unverified' rather than trusted. A status of 'partial' means the engine exists and is tested, but a named part of the acceptance condition is still outstanding; the note says which. The blueprint v1.2 requirement ids and the blueprint v1.3 upgrade addendum ids are both here, so the gap detector sees every requirement the owner contract names.",
   "requirements": {
     "CORE-01": {
       "status": "implemented",
@@ -238,6 +238,115 @@
         "tests/unit/test_office_documents.py"
       ],
       "note": "Office assistant, financial research and a clearly labelled paper-trading simulation exist, all read-only or simulated by default, and multi-agent orchestration runs through one central permission gateway. Agent requests are now connected to the typed tool broker: a proposal becomes a normal typed action, and a consequential one stops at proposed until the owner approves the exact action hash. There is no live broker, no payment and no real-money path. Smart-home control is deliberately not implemented."
+    },
+    "UX-01": {
+      "status": "partial",
+      "source": [
+        "apps/hud/src/design/tokens.ts",
+        "apps/hud/src/components/CompactCorner.tsx",
+        "apps/hud/src/App.tsx",
+        "scripts/hud_ui_review.py"
+      ],
+      "tests": [
+        "tests/security/test_hud_design_tokens.py"
+      ],
+      "note": "One token inventory with the stylesheet diffed against it, an owner-selectable compact corner that is re-derived from the current work area, and one task and session state behind both modes. Missing: Windows display scaling at 100/125/150/200 percent, a Windows browser and the owner review on their own screen."
+    },
+    "UX-02": {
+      "status": "partial",
+      "source": [
+        "apps/hud/src/App.tsx",
+        "apps/hud/src/components/TaskDetail.tsx",
+        "scripts/hud_interaction_review.py"
+      ],
+      "tests": [
+        "tests/integration/test_api.py"
+      ],
+      "note": "Approval, denial, emergency stop in both modes, resume, cancel, restart recovery and multilingual content are exercised against the real backend, and an expired approval is refused instead of offered as a dead button. Missing: stop speaking and interrupt, because no voice provider is authorised; the controls say so instead of pretending."
+    },
+    "INT-01": {
+      "status": "partial",
+      "source": [
+        "src/jarvis/providers/mock.py",
+        "src/jarvis/providers/ollama.py",
+        "src/jarvis/providers/router.py",
+        "src/jarvis/tasks/orchestrator.py"
+      ],
+      "tests": [
+        "tests/integration/test_local_planning.py"
+      ],
+      "note": "The deterministic mock path is the default and an explicitly selected installed Ollama model can propose one registered tool through the real approval, broker and verifier path. Missing: actual model inference, held-out multilingual intent and plan quality, real owner audio and Windows or browser acceptance. There is no cloud fallback and no model download."
+    },
+    "MIS-01": {
+      "status": "partial",
+      "source": [
+        "src/jarvis/missions/service.py",
+        "src/jarvis/missions/runner.py",
+        "src/jarvis/tasks/orchestrator.py"
+      ],
+      "tests": [
+        "tests/integration/test_missions.py",
+        "tests/integration/test_mission_execution.py",
+        "tests/integration/test_uncertain_effect.py"
+      ],
+      "note": "The task, its plan version, its actions, its approvals and its audit trail survive a restart of the real backend, and an uncertain submission is recorded as uncertain and is settled by a receipt without repeating the effect, including when the process was killed while the action was dispatched. Missing: no live vendor receipt, so the reconciliation has not been exercised against a real external effect."
+    },
+    "ADP-01": {
+      "status": "implemented",
+      "source": [
+        "src/jarvis/adapters/contract.py",
+        "src/jarvis/adapters/registry.py",
+        "src/jarvis/adapters/describe.py"
+      ],
+      "tests": [
+        "tests/unit/test_adapter_contract.py"
+      ],
+      "note": "One contract for every adapter family: identity, contract and implementation version, declared capabilities, health, cancellation, usage and typed errors. An adapter that declares a contract version this build does not speak is refused, and two families may not claim the same id."
+    },
+    "SKILL-01": {
+      "status": "implemented",
+      "source": [
+        "src/jarvis/memory/workflows.py",
+        "src/jarvis/memory/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_workflow_lifecycle.py"
+      ],
+      "note": "A proposal is a candidate and is never reusable; only the owner may approve one. Every published version is an immutable snapshot, changing the steps returns the workflow to the candidate state, a disabled workflow keeps its history and is never reusable, and the deletion is recorded in the audit log before the row disappears."
+    },
+    "COMP-01": {
+      "status": "partial",
+      "source": [
+        "src/jarvis/control/compatibility.py",
+        "src/jarvis/control/exercises.py",
+        "src/jarvis/control/inventory.py"
+      ],
+      "tests": [
+        "tests/unit/test_control_compatibility.py"
+      ],
+      "note": "The register publishes, for every known application, the app version, the adapter and its contract and implementation version, the actions that were really exercised, the date, the limits and the evidence behind the status. Missing: no application has been exercised on the owner desktop, so no row may claim supported; the honest status stays not tested until a live run exists."
+    },
+    "SETUP-01": {
+      "status": "implemented",
+      "source": [
+        "src/jarvis/setup/guide.py",
+        "src/jarvis/setup/desktop.py"
+      ],
+      "tests": [
+        "tests/unit/test_setup_guide.py"
+      ],
+      "note": "Seven ordered steps, each measured on the running installation, each stating what it is, why it matters and the exact command that moves it forward. The guide reads: it installs nothing, downloads nothing, spends nothing and never shows a credential."
+    },
+    "QUAL-01": {
+      "status": "implemented",
+      "source": [
+        "src/jarvis/missions/service.py",
+        "src/jarvis/missions/models.py"
+      ],
+      "tests": [
+        "tests/integration/test_missions.py"
+      ],
+      "note": "A mission holds the goal, the plan version and its checkpoints, and the completion gate refuses to complete a mission while a checkpoint is open and names the ones that are missing. A mission and its checkpoints survive a restart of the real backend, a settled checkpoint is never moved again, and a blocked mission is resumed while a failed or cancelled one is not."
     }
   }
 }

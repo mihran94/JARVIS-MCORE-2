@@ -704,3 +704,98 @@ rather than pretending it was checked.
 * No Google, weather, news, YouTube, creative or broker integration was contacted.
 * No real microphone, speaker, camera or desktop input.
 * No Windows display scaling run and no HUD review on the owner's own screen.
+
+# Session evidence - 2026-12-06, the blueprint reconciliation, the verified Notepad save and the Dot handoff
+
+**Branch:** `dev/blueprint-completion-2026-12-06`, base `b3c69cf` (merged main).
+**Pull request:** #3. **Final commit:** `8dc415a0e7b8b7acfb91351491645cb11c603dce`
+on the remote; the local tree is byte-identical (tree
+`3ec9453b3fe84756c357d063831e59d65798f14b`).
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `python -m pytest -q` (unit, integration, security) | **2306 passed, 7 failed, 5 skipped** in 224.28s |
+| the same suite on the untouched base `b3c69cf` | 2239 passed, 7 failed, 6 skipped |
+| `python -m ruff check src tests scripts` | clean |
+| `npm test -- --run` in `apps/hud` | **80 passed**, 9 files |
+| `JARVIS_E2E=1 python -m pytest -q tests/e2e` | **10 passed** against the real server, the real API and the built HUD |
+| `python scripts/reconcile_requirements.py` | wrote the reconciliation for **29 requirements** |
+
+The seven failures are identical on the untouched base: three in
+`tests/unit/test_devstudio_studio.py` and four in
+`tests/security/test_isolation_backend.py`. This executor denies read-only bind
+remounts and user namespaces, which is the limitation the PR #2 description already
+records. The delta against the base is the new tests only, and the one test that
+changed from skip to pass is the HUD-serving test, because the HUD was built.
+
+## The new tests and what they prove
+
+**The verified Notepad save** (`tests/integration/test_control_notepad_save.py`, 21
+cases; `tests/security/test_windows_notepad_save.py`, 4;
+`tests/security/test_windows_notepad_dialog.py`, 5;
+`tests/security/test_windows_clipboard.py`, 4): an unapproved save types nothing and
+writes nothing; a window handle that does not match is refused; a window that is not
+the foreground window is refused; the control emergency stop and the global emergency
+stop both end the run; an existing destination is never overwritten and costs no
+keystroke; saved bytes that do not match are reported and the file is left for
+inspection; a file that appears immediately after the save is not reported as a
+success; a file that appears before the commit is never overwritten; a file that
+appears after the file name entry is refused; the focus lost between writing and
+saving refuses the save; the clipboard survives a paste untouched; a clipboard that
+cannot be preserved is refused without being modified; a failed clipboard write is
+refused and the clipboard put back; a changed file name stops the save before
+anything is committed; a Save control that cannot be bound refuses instead of
+pressing Enter; a dialog that is not owned by the reviewed window is refused; and an
+uncertain save is never replayed.
+
+**The Dot handoff** (`tests/integration/test_dot_handoff.py`, 14 cases): the preview
+returns the brief with `trust: untrusted` and never creates state, the refusals cover
+an empty, oversized, non-UTF-8, duplicated, wrongly-versioned, extra-key, traversing,
+lone-surrogate and blank-goal brief, the report omits the goal, the checkpoint title
+and the detail, the report names `recorded_status` and `verification: recorded_only`,
+a manually recorded verified checkpoint is still only recorded, and **the preview run
+twice against a live data root leaves every state table unchanged**.
+
+**The requirement coverage** (`tests/security/test_selfdev_requirement_coverage.py`, 12
+cases): the addendum prefixes are recognised, the addendum is in the repository and is
+read, every requirement of both documents is detected, the newest roadmap is the one
+that is read, every traceability claim is true of the filesystem, every addendum
+requirement is in the map with a note, and no addendum requirement is reported as an
+unimplemented gap.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised` and the
+  spending cap stays at zero.
+* No Windows desktop. The document-control write, the Save As binding, the bound Save
+  control and the overwrite guard are proven against controlled facts, not against a
+  real Notepad.
+* No vendor receipt, no Google, weather, news, YouTube, creative or broker call.
+* No real microphone, speaker, camera or desktop input.
+* No Windows display scaling run, no HUD review on the owner's own screen, and no
+  Windows browser.
+* The owner-mediated handoff was exercised only through the local CLI with synthetic
+  briefs. There is no Dot, no shared report and no recipient.
+
+## CI on the delivered commit
+
+The pull-request run for the delivered head is
+`47648402719` (`https://github.com/mihran94/JARVIS-MCORE-2/actions/runs/47648402719`).
+
+| Job | Result |
+|---|---|
+| secret scan | success |
+| backend (ubuntu-latest, py3.12) | **2299 passed, 19 skipped, 0 failed** in 137.87s |
+| backend (ubuntu-latest, py3.13) | **2299 passed, 19 skipped, 0 failed** in 119.80s |
+| backend (windows-latest, py3.12) | **2293 passed, 25 skipped, 0 failed** in 602.56s |
+| backend (windows-latest, py3.13) | **2293 passed, 25 skipped, 0 failed** in 594.83s |
+| hud (typecheck, test, build) | success |
+
+Windows CI caught one real defect in this work, and it was fixed rather than
+explained away: a compatibility assertion depended on the platform, because the
+system Notepad is a known application on Windows and is not known on Linux, so the
+evidence behind its row is spelled differently. The assertion now states the rule
+that does not depend on the platform - a simulated exercise never upgrades a
+capability status and the evidence is never a live exercise.

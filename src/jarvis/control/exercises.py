@@ -63,6 +63,9 @@ class ExerciseRecord(BaseModel):
     record_id: str
     app_id: str
     adapter_id: str
+    #: The version of the adapter that produced this exercise, so a register
+    #: entry names the implementation that was really run.
+    adapter_version: str | None = None
     kind: str
     action: str = ''
     exercised_at: float
@@ -79,6 +82,8 @@ class ExerciseLedger:
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else None
         self._records: dict[str, ExerciseRecord] = {}
+        #: The distinct actions that were really exercised, per application.
+        self._actions: dict[str, list[str]] = {}
         self._load()
 
     # ------------------------------------------------------------------ writing
@@ -90,18 +95,28 @@ class ExerciseLedger:
         kind: str,
         action: str = '',
         detail: str = '',
+        adapter_version: str | None = None,
     ) -> ExerciseRecord:
-        """Record one exercise. The latest exercise for an application wins."""
+        """Record one exercise. The latest exercise for an application wins.
+
+        The distinct actions that were exercised are kept as well, so the
+        compatibility register can name what was really tried.
+        """
         record = ExerciseRecord(
             record_id=new_id('exr'),
             app_id=app_id,
             adapter_id=adapter_id,
+            adapter_version=adapter_version,
             kind=kind,
             action=action,
             exercised_at=now(),
             detail=detail,
         )
         self._records[app_id] = record
+        if action:
+            exercised = self._actions.setdefault(app_id, [])
+            if action not in exercised:
+                exercised.append(action)
         self._save()
         return record
 
@@ -111,6 +126,10 @@ class ExerciseLedger:
 
     def records(self) -> dict[str, ExerciseRecord]:
         return dict(self._records)
+
+    def actions_for(self, app_id: str) -> list[str]:
+        """The distinct actions that were really exercised against an application."""
+        return list(self._actions.get(app_id, []))
 
     def proven_app_ids(self) -> frozenset[str]:
         """Applications a live adapter was really exercised against."""
@@ -149,6 +168,11 @@ class ExerciseLedger:
             except Exception:  # noqa: BLE001 - a corrupt entry is ignored, never fatal
                 continue
             self._records[record.app_id] = record
+        actions = payload.get('actions', {})
+        if isinstance(actions, dict):
+            for app_id, values in actions.items():
+                if isinstance(app_id, str) and isinstance(values, list):
+                    self._actions[app_id] = [str(item) for item in values]
 
     def _save(self) -> None:
         if self.path is None:
@@ -156,6 +180,7 @@ class ExerciseLedger:
         payload = {
             'version': 1,
             'records': [record.model_dump(mode='json') for record in self._records.values()],
+            'actions': {app_id: list(values) for app_id, values in self._actions.items()},
         }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)

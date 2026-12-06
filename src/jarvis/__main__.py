@@ -82,6 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name)
         p.add_argument('mission_id')
 
+    sub.add_parser('handoff-preview', help='Read a task brief from stdin for review; does not execute it')
+    p = sub.add_parser('handoff-report', help='Print minimal recorded mission status for owner review')
+    p.add_argument('mission_id')
+
     p = sub.add_parser('audit', help='Recent audit events and chain verification')
     p.add_argument('--limit', type=int, default=50)
 
@@ -172,6 +176,16 @@ def _credential_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    if args.command == 'handoff-preview':
+        from .missions.handoff import preview
+
+        try:
+            _emit(preview(sys.stdin.buffer))
+            return EXIT_OK
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+
     if args.command == 'credential':
         # Never opens the database: a credential must not depend on a running state.
         try:
@@ -225,6 +239,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
+
+            if args.command == 'handoff-report':
+                from .missions.handoff import mission_report
+
+                mission = app.missions.get(args.mission_id)
+                _emit(mission_report(mission, managed=app.mission_runner.info(args.mission_id) is not None))
+                return EXIT_OK
 
             if args.command == 'mission-advance':
                 result = app.mission_runner.advance(args.mission_id, expected_version=args.plan_version,

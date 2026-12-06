@@ -262,6 +262,9 @@ class BrowserAdapter:
     #: An isolated browser context proves the DOM adapter, never the owner's browser.
     evidence_kind = EVIDENCE_ISOLATED_BROWSER
 
+    #: The version of this implementation, recorded with every exercise.
+    adapter_version = '1.0.0'
+
     def __init__(
         self,
         *,
