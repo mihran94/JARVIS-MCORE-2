@@ -1,0 +1,217 @@
+"""The Computer Use SDK over the existing control engine.
+
+Every case runs against the deterministic simulator, so no test can reach a real
+desktop, a real clipboard or a real window. What is proved here is the plumbing and
+every refusal; what is proved on the owner PC is the behaviour of Windows itself.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from jarvis.control.sdk import (
+    ACTION_OPERATIONS,
+    OBSERVATION_OPERATIONS,
+    SDK_OPERATIONS,
+    ComputerUseEngine,
+    LifecycleHooks,
+)
+from jarvis.core.errors import Refused
+
+
+@pytest.fixture
+def engine(app):
+    """The SDK over the simulated desktop, with one foreground Notepad window."""
+    simulator = app.control.adapter('simulator')
+    simulator.add_window(app_id='notepad', title='Untitled - Notepad', process_name='notepad.exe')
+    return ComputerUseEngine(
+        app.control, adapter_id='simulator', orchestrator=app.orchestrator
+    )
+
+
+@pytest.fixture
+def session(app):
+    """A scoped control session that covers Notepad, window, keyboard and text."""
+    return app.control.sessions.start(
+        allowed_apps=('notepad',),
+        allowed_categories=('pointer', 'keyboard', 'text', 'window'),
+    )
+
+
+def _target(engine):
+    return engine.list_windows()[0]
+
+
+def test_the_sdk_exposes_the_documented_operations():
+    for name in (
+        'list_windows',
+        'get_active_window',
+        'inspect_window',
+        'capture_window',
+        'get_ui_tree',
+        'find_element',
+        'click',
+        'double_click',
+        'type_text',
+        'press_keys',
+        'scroll',
+        'drag',
+        'launch_app',
+        'focus_window',
+        'wait_for_element',
+        'verify_result',
+        'stop_execution',
+    ):
+        assert name in SDK_OPERATIONS
+    assert OBSERVATION_OPERATIONS.isdisjoint(ACTION_OPERATIONS)
+
+
+def test_initialisation_reports_what_the_adapter_can_really_do(engine):
+    report = engine.initialize()
+    assert report['adapter_id'] == 'simulator'
+    assert report['available'] is True
+    assert len(report['operations']) == len(SDK_OPERATIONS)
+    assert report['session_active'] == 'none'
+
+
+def test_a_window_scoped_observation_needs_an_active_session(engine):
+    """No session means no screen and no controls: the privacy rule."""
+    with pytest.raises(Refused) as exc:
+        engine.inspect_window({'app_id': 'notepad'})
+    assert exc.value.code == 'no_active_control_session'
+    with pytest.raises(Refused):
+        engine.capture_window({'app_id': 'notepad'})
+    with pytest.raises(Refused):
+        engine.get_ui_tree({'app_id': 'notepad'})
+
+
+def test_the_windows_are_listed_and_the_focused_one_is_found(engine):
+    windows = engine.list_windows()
+    assert windows
+    assert any(window['app_id'] == 'notepad' for window in windows)
+    active = engine.get_active_window()
+    assert active is not None
+    assert active['foreground'] is True
+
+
+def test_the_ui_tree_and_the_element_search_work_on_the_verified_window(engine, session):
+    target = _target(engine)
+    tree = engine.get_ui_tree(target)
+    assert tree['control_type'] == 'Window'
+    assert any(child['control_type'] == 'Edit' for child in tree['children'])
+    element = engine.find_element(target, control_type='Edit')
+    assert element is not None
+    assert element['automation_id'] == 'document'
+    assert engine.find_element(target, name='nothing here') is None
+
+
+def test_an_element_search_without_a_query_is_refused(engine, session):
+    with pytest.raises(Refused) as exc:
+        engine.find_element(_target(engine))
+    assert exc.value.code == 'element_query_empty'
+
+
+def test_waiting_for_an_element_returns_it_and_reports_a_miss(engine, session):
+    target = _target(engine)
+    found = engine.wait_for_element(target, control_type='Edit', timeout=1.0)
+    assert found is not None
+    missing = engine.wait_for_element(target, name='never appears', timeout=0.2)
+    assert missing is None
+
+
+def test_a_capture_writes_a_local_file_and_reports_the_digest(engine, session, tmp_path):
+    from pathlib import Path
+
+    record = engine.capture_window(_target(engine))
+    path = Path(record['path'])
+    assert path.is_file()
+    assert record['sha256']
+    # The simulated capture says plainly that it proves the plumbing, never the screen.
+    assert record['occluded_supported'] is False
+
+
+def test_a_result_is_verified_by_reading_the_window_back(engine, session):
+    target = _target(engine)
+    simulator = engine.runtime.adapter('simulator')
+    simulator.windows[0].text = 'the expected words'
+    record = engine.verify_result(target, expected_text='the expected words')
+    assert record['verified'] is True
+    wrong = engine.verify_result(target, expected_text='different words')
+    assert wrong['verified'] is False
+    assert wrong['checks'][0]['actual'] == 'the expected words'
+
+
+def test_a_verification_without_an_expectation_is_refused(engine, session):
+    with pytest.raises(Refused) as exc:
+        engine.verify_result(_target(engine))
+    assert exc.value.code == 'verification_query_empty'
+
+
+def test_a_scoped_action_runs_through_the_broker_and_is_recorded(engine, session):
+    target = _target(engine)
+    record = engine.click(target, 10, 20)
+    assert record['status'] == 'succeeded'
+    # The action went through the ordinary broker, so the evidence exists.
+    task = engine.orchestrator.get_task(record['task_id'])
+    assert task['actions'][0]['status'] == 'succeeded'
+    assert task['actions'][0]['evidence']
+
+
+def test_an_action_outside_the_session_categories_waits_for_an_approval(engine, session):
+    # A category the session does not cover is not granted by the session.
+    state = engine.runtime.sessions.current()
+    engine.runtime.sessions._session = state.model_copy(
+        update={'allowed_categories': ('keyboard', 'text')}
+    )
+    record = engine.click(_target(engine), 10, 20)
+    assert record['status'] == 'awaiting_approval'
+
+
+def test_an_action_outside_the_session_scope_waits_for_an_approval(engine):
+    """A launch is always an exact approval, never a session grant."""
+    record = engine.launch_app('notepad')
+    assert record['status'] == 'awaiting_approval'
+    assert record['detail']
+
+
+def test_an_action_without_the_orchestrator_is_refused(engine, session):
+    bare = ComputerUseEngine(engine.runtime, adapter_id='simulator')
+    with pytest.raises(Refused) as exc:
+        bare.click(_target(engine), 1, 1)
+    assert exc.value.code == 'sdk_no_orchestrator'
+
+
+def test_stopping_execution_ends_the_session_and_releases_the_input(engine, session):
+    report = engine.stop_execution(actor='owner')
+    assert report['stopped'] is True
+    assert engine.runtime.sessions.current().state == 'stopped'
+
+
+def test_the_lifecycle_hooks_fire_around_the_operations(engine, session):
+    seen: list[str] = []
+    engine.hooks = LifecycleHooks(
+        on_initialize=lambda payload: seen.append('initialize'),
+        on_observe=lambda payload: seen.append('observe'),
+        on_pre_action=lambda payload: seen.append('pre_action'),
+        on_post_action=lambda payload: seen.append('post_action'),
+        on_cancel=lambda payload: seen.append('cancel'),
+    )
+    engine.initialize()
+    engine.list_windows()
+    engine.click(_target(engine), 5, 5)
+    engine.stop_execution()
+    assert 'initialize' in seen
+    assert 'observe' in seen
+    assert 'pre_action' in seen
+    assert 'post_action' in seen
+    assert 'cancel' in seen
+
+
+def test_a_failing_hook_cannot_change_the_outcome(engine, session):
+    def explode(payload):
+        raise RuntimeError('the hook is broken')
+
+    engine.hooks = LifecycleHooks(on_observe=explode, on_post_action=explode)
+    assert engine.list_windows()
+    record = engine.click(_target(engine), 5, 5)
+    assert record['status'] == 'succeeded'

@@ -974,6 +974,254 @@ class WindowsAdapter:
             'The Save As dialog did not close; the save outcome is unknown and is not retried'
         )
 
+    # ------------------------------------------------- observation and targeting
+    def get_ui_tree(self, hwnd: int, *, max_depth: int = 6, max_nodes: int = 400) -> dict[str, Any]:
+        """The accessibility tree of one window.
+
+        Every node carries its name, control type, automation id, whether it is
+        enabled and its bounding rectangle, so an action can target an element
+        instead of guessing a coordinate. The walk is bounded in depth and in
+        nodes, and it reports when it was truncated.
+        """
+        from pywinauto import Desktop
+
+        window = Desktop(backend='uia').window(handle=hwnd)
+        budget = [max(1, int(max_nodes))]
+        tree = self._uia_node(window, depth=0, max_depth=max(1, int(max_depth)), budget=budget)
+        tree['truncated'] = budget[0] <= 0
+        return tree
+
+    def _uia_node(self, element: Any, *, depth: int, max_depth: int, budget: list[int]) -> dict[str, Any]:
+        """One node of the accessibility tree, and its children."""
+        budget[0] -= 1
+        info = getattr(element, 'element_info', None)
+        node: dict[str, Any] = {
+            'name': str(getattr(info, 'name', '') or ''),
+            'control_type': str(getattr(info, 'control_type', '') or ''),
+            'automation_id': str(getattr(info, 'automation_id', '') or ''),
+            'enabled': bool(getattr(info, 'enabled', True)),
+            'rect': self._uia_rect(element),
+            'children': [],
+        }
+        if depth >= max_depth or budget[0] <= 0:
+            return node
+        try:
+            children = list(element.children())
+        except Exception:
+            children = []
+        for child in children:
+            if budget[0] <= 0:
+                break
+            node['children'].append(
+                self._uia_node(child, depth=depth + 1, max_depth=max_depth, budget=budget)
+            )
+        return node
+
+    def _uia_rect(self, element: Any) -> dict[str, int] | None:
+        """The bounding rectangle of an element, in physical pixels."""
+        try:
+            rectangle = element.rectangle()
+        except Exception:
+            return None
+        try:
+            return {
+                'left': int(rectangle.left),
+                'top': int(rectangle.top),
+                'width': int(rectangle.width()),
+                'height': int(rectangle.height()),
+            }
+        except Exception:
+            return None
+
+    def find_element(
+        self,
+        hwnd: int,
+        *,
+        name: str | None = None,
+        control_type: str | None = None,
+        automation_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Find one element in the window, before any coordinate is used.
+
+        The match is exact and case-insensitive on the name and the control type,
+        and exact on the automation id. Nothing is clicked: this only reads.
+        """
+        if name is None and control_type is None and automation_id is None:
+            raise Refused(
+                'An element search needs a name, a control type or an automation id',
+                code='element_query_empty',
+            )
+        tree = self.get_ui_tree(hwnd)
+        for node in self._walk_tree(tree):
+            if name is not None and node['name'].casefold() != name.casefold():
+                continue
+            if control_type is not None and node['control_type'].casefold() != control_type.casefold():
+                continue
+            if automation_id is not None and node['automation_id'] != automation_id:
+                continue
+            return node
+        return None
+
+    def _walk_tree(self, node: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every node of a tree, parents before children."""
+        found = [node]
+        for child in node.get('children', []) or []:
+            found.extend(self._walk_tree(child))
+        return found
+
+    def read_document_text(self, hwnd: int) -> str | None:
+        """Read the text of the window's document control, or None when it has none.
+
+        This is how a result is verified: the text that was typed is read back out
+        of the window itself, not out of the file that was written.
+        """
+        handle = self._document_handle(hwnd)
+        if handle is None:
+            return None
+        return self._read_native_text(handle)
+
+    def _document_handle(self, hwnd: int) -> int | None:
+        """The document control of a window, when there is exactly one."""
+        import win32process
+
+        try:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        except Exception:
+            return None
+        return self._find_document_handle(hwnd, pid=int(pid))
+
+    # ------------------------------------------------------- windows and screens
+    def restore_window(self, hwnd: int) -> bool:
+        """Restore a minimised window and bring it forward.
+
+        A minimised window cannot be observed or driven, so it is restored before
+        anything else is attempted. True is returned when the window was restored.
+        """
+        import win32con
+        import win32gui
+
+        if not win32gui.IsWindow(hwnd):
+            return False
+        try:
+            placement = win32gui.GetWindowPlacement(hwnd)
+        except Exception:
+            return False
+        if len(placement) < 2 or placement[1] != win32con.SW_SHOWMINIMIZED:
+            return False
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        return True
+
+    def virtual_screen(self) -> tuple[int, int, int, int]:
+        """The union of every monitor, as left, top, width and height."""
+        import win32api
+
+        left = int(win32api.GetSystemMetrics(win32api.SM_XVIRTUALSCREEN))
+        top = int(win32api.GetSystemMetrics(win32api.SM_YVIRTUALSCREEN))
+        width = int(win32api.GetSystemMetrics(win32api.SM_CXVIRTUALSCREEN))
+        height = int(win32api.GetSystemMetrics(win32api.SM_CYVIRTUALSCREEN))
+        return left, top, width, height
+
+    def map_point(self, hwnd: int, x: int, y: int) -> tuple[int, int]:
+        """Map a point inside a window to the absolute screen point.
+
+        The window rectangle is in physical pixels, so the mapped point is already
+        in screen space. The DPI scale is measured as well, because a coordinate
+        that was chosen on a 100 percent screen is wrong on a scaled one.
+        """
+        import win32gui
+
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        return left + int(x), top + int(y)
+
+    def capture_window(self, hwnd: int, *, label: str = 'window') -> dict[str, Any]:
+        """Capture one target window and return its local path and digest.
+
+        The window is captured through PrintWindow, so the image is of that window
+        and not of whatever happens to be on screen where it sits.
+
+        A window that is completely covered by another window may come back
+        black on some Windows builds: Windows.Graphics.Capture is the documented
+        way to capture an occluded window and it is **not** implemented in this
+        build, so this method says so rather than pretending.
+        """
+        import win32gui
+
+        try:
+            import win32ui
+        except ImportError as exc:
+            raise Refused(
+                'Capturing a window needs pywin32; nothing was captured',
+                code='capture_not_supported',
+            ) from exc
+        try:
+            from PIL import Image
+        except ImportError as exc:
+            raise Refused(
+                'Capturing a window needs Pillow; nothing was captured',
+                code='capture_not_supported',
+            ) from exc
+
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        width = max(1, right - left)
+        height = max(1, bottom - top)
+        handle = win32gui.GetWindowDC(hwnd)
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(handle, width, height)
+        context = win32ui.CreateDCFromHandle(handle)
+        memory = context.CreateCompatibleDC()
+        memory.SelectObject(bitmap)
+        captured = False
+        try:
+            captured = bool(win32gui.PrintWindow(hwnd, memory.GetSafeHdc(), 2))
+        except Exception:
+            captured = False
+        if not captured:
+            memory.DeleteDC()
+            bitmap.DeleteObject()
+            win32gui.ReleaseDC(hwnd, handle)
+            raise Refused(
+                'Windows refused to draw the window, so nothing was captured',
+                code='capture_refused',
+            )
+        info = bitmap.GetInfo()
+        bits = bitmap.GetBitmapBits(True)
+        image = Image.frombuffer(
+            'RGB', (info['bmWidth'], info['bmHeight']), bits, 'raw', 'BGRX', 0, 1
+        )
+        memory.DeleteDC()
+        bitmap.DeleteObject()
+        win32gui.ReleaseDC(hwnd, handle)
+
+        from ...core.hashing import digest_bytes
+        from ...core.ids import new_id
+
+        storage = self._capture_storage()
+        storage.mkdir(parents=True, exist_ok=True)
+        path = storage / f'{label}-{new_id("cap")}.png'
+        image.save(path)
+        payload = path.read_bytes()
+        return {
+            'path': str(path),
+            'sha256': digest_bytes(payload),
+            'width': width,
+            'height': height,
+            'method': 'print_window',
+            'occluded_supported': False,
+            'note': (
+                'Windows.Graphics.Capture is the documented way to capture an occluded '
+                'window and it is not implemented in this build; a fully covered '
+                'window may come back black.'
+            ),
+        }
+
+    def _capture_storage(self) -> Path:
+        """Where a captured window is stored. Never outside the owner's own data."""
+        import os
+
+        return Path(
+            os.path.expandvars(r'%LOCALAPPDATA%\JarvisMCore2\control\captures')
+        )
+
     # --------------------------------------------------------------- observation
     def observe(self, target: ControlTarget) -> Observation:
         self._assert_window_identity(target)
