@@ -19,13 +19,18 @@ class WindowBoundary:
         self.url = None
         self.kwargs = None
         self.failure = False
+        self.interrupt = False
+        self.destroyed = False
 
     def create_window(self, title, url, **kwargs):
         self.url = url
         self.kwargs = kwargs
         assert title == 'JARVIS M-CORE 2.0'
         assert kwargs['js_api'] is None
-        return SimpleNamespace()
+        return SimpleNamespace(destroy=self.destroy)
+
+    def destroy(self):
+        self.destroyed = True
 
     def start(self, **kwargs):
         assert kwargs['gui'] == 'edgechromium'
@@ -33,6 +38,8 @@ class WindowBoundary:
         assert kwargs['debug'] is False
         if self.failure:
             raise RuntimeError(self.url)
+        if self.interrupt:
+            raise KeyboardInterrupt
         with httpx.Client(trust_env=False, follow_redirects=True) as client:
             response = client.get(self.url)
             assert response.status_code == 200
@@ -51,6 +58,7 @@ def test_native_boundary_uses_real_auth_and_stops_owned_server(app, monkeypatch,
     assert desktop.run(app, port=0) == 0
     assert app.control.sessions.current().state == 'stopped'
     assert app.voice.conversation.state.value == 'ended'
+    assert ui.destroyed is True
     assert ui.settings['ALLOW_FILE_URLS'] is False
     assert ui.settings['ALLOW_DOWNLOADS'] is False
     assert 'token=' not in capsys.readouterr().out
@@ -84,6 +92,16 @@ def test_busy_port_never_creates_auth_for_another_process(app, monkeypatch):
         with pytest.raises(Refused) as exc:
             desktop.run(app, port=other.getsockname()[1])
     assert exc.value.code == 'desktop_port_busy'
+
+
+def test_ctrl_c_destroys_window_and_stops_backend(app, monkeypatch):
+    ui = WindowBoundary()
+    ui.interrupt = True
+    monkeypatch.setattr(desktop, '_load_webview', lambda: ui)
+    assert desktop.run(app, port=0) == 0
+    assert ui.destroyed is True
+    with httpx.Client(trust_env=False, timeout=1) as client, pytest.raises(httpx.TransportError):
+        client.get(f'http://127.0.0.1:{urlsplit(ui.url).port}')
 
 
 def test_missing_hud_refuses_before_native_start(app, monkeypatch, tmp_path):

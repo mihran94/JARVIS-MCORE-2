@@ -65,6 +65,7 @@ def run(app: Any, *, port: int | None = None) -> int:
 
         worker = threading.Thread(target=serve, name='jarvis-desktop-server', daemon=True)
         worker.start()
+        window = None
         try:
             deadline = time.monotonic() + 15
             while not server.started:
@@ -78,9 +79,9 @@ def run(app: Any, *, port: int | None = None) -> int:
             webview.settings['ALLOW_DOWNLOADS'] = False
             webview.settings['ALLOW_FILE_URLS'] = False
             webview.settings['REMOTE_DEBUGGING_PORT'] = None
-            webview.create_window('JARVIS M-CORE 2.0', url, js_api=None,
-                                  width=1280, height=800, min_size=(390, 600),
-                                  background_color='#080D14', text_select=True)
+            window = webview.create_window('JARVIS M-CORE 2.0', url, js_api=None,
+                                           width=1280, height=800, min_size=(390, 600),
+                                           background_color='#080D14', text_select=True)
             print('JARVIS desktop started. Close its window or press Ctrl+C to stop.', flush=True)
             with tempfile.TemporaryDirectory(prefix='jarvis-webview-', ignore_cleanup_errors=True) as storage:
                 webview.start(gui='edgechromium', debug=False, private_mode=True,
@@ -98,6 +99,9 @@ def run(app: Any, *, port: int | None = None) -> int:
             raise Refused('Desktop window failed. Check Microsoft Edge WebView2 Runtime and desktop dependencies.',
                           code='desktop_window_failed') from None
         finally:
+            if window is not None:
+                with contextlib.suppress(Exception):
+                    window.destroy()
             with contextlib.suppress(Exception):
                 app.voice.conversation.end(reason='desktop_close')
             with contextlib.suppress(Exception):
