@@ -92,6 +92,41 @@ a blank page. The CLI remains fully usable meanwhile.
 
 ## Run (Windows CMD)
 
+### Native desktop window
+
+With a built HUD (included in the desktop ZIP), run:
+
+```bat
+setup_desktop.cmd
+start_jarvis.cmd
+```
+
+The explicit setup creates `.venv` and installs the core and optional desktop
+hash-pinned lockfiles. It requires Python 3.12+ and internet. The desktop ZIP
+includes the built HUD, so this path needs no Node.js. Source checkouts must build
+the HUD first using Node.js 22.
+
+`start_jarvis.cmd` opens the same M-CORE interface in a native Windows WebView2
+window. It owns its loopback server and redeems the usual one-time owner bootstrap
+inside that window. No URL copy, separate browser tab or custom Python/tool bridge
+is needed. Normal startup installs nothing. Close the window or press Ctrl+C in
+CMD to stop the server and end the control session. Queued work is never replayed
+by the desktop shell.
+
+Microsoft Edge WebView2 Runtime and .NET Framework 4.6.2+ are native prerequisites;
+the Python setup does not install them. See the [pywebview engine prerequisites](https://pywebview.flowrl.com/guide/web_engine)
+and [Microsoft WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+The shell forces `edgechromium`, uses private session storage, and disables
+file-URL access and downloads. It does not configure providers or desktop/audio
+dependencies. Real Windows rendering and owner voice/app workflows still need
+acceptance on the target PC.
+
+Advanced use: `run_jarvis.cmd --provider ollama-local --local-model "<installed-model>" desktop`.
+`run_jarvis.cmd desktop --port 8766` selects another owned loopback port. A busy port
+is refused rather than attaching owner authentication to an existing service.
+
+### Browser HUD
+
 For a fresh checkout, install Python 3.12+ and Node.js 22, open CMD in
 the project folder, and run the explicit setup once:
 

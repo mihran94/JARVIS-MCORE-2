@@ -96,10 +96,15 @@ def test_incomplete_environment_is_not_overwritten(setup_probe):
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Requires the real Windows CMD interpreter')
-def test_cmd_uses_local_venv_forwards_arguments_and_preserves_exit_code(tmp_path):
+@pytest.mark.parametrize(('command', 'expected'), [
+    ('run_jarvis.cmd --root "data with spaces" status', ['--root', 'data with spaces', 'status']),
+    ('start_jarvis.cmd --root "data with spaces"', ['--root', 'data with spaces', 'desktop']),
+])
+def test_cmd_uses_local_venv_forwards_arguments_and_preserves_exit_code(tmp_path, command, expected):
     root = tmp_path / 'project with spaces'
     root.mkdir()
     shutil.copyfile(REPO / 'run_jarvis.cmd', root / 'run_jarvis.cmd')
+    shutil.copyfile(REPO / 'start_jarvis.cmd', root / 'start_jarvis.cmd')
     venv.create(root / '.venv', with_pip=False)
     package = root / 'src' / 'jarvis'
     package.mkdir(parents=True)
@@ -107,10 +112,10 @@ def test_cmd_uses_local_venv_forwards_arguments_and_preserves_exit_code(tmp_path
         'import json,sys; print(json.dumps([sys.prefix,sys.argv[1:]])); sys.exit(19)', encoding='utf-8',
     )
     result = subprocess.run(
-        'cmd.exe /d /c run_jarvis.cmd --root "data with spaces" status',
+        'cmd.exe /d /c ' + command,
         cwd=root, capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode == 19, result.stderr
     prefix, args = json.loads(result.stdout)
     assert Path(prefix) == root / '.venv'
-    assert args == ['--root', 'data with spaces', 'status']
+    assert args == expected

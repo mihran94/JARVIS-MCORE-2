@@ -48,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
     sub.add_parser('setup', help='Guided setup: what is ready, what is missing, what to run next')
+    p = sub.add_parser('desktop', help='Open the M-CORE HUD in a native Windows desktop window')
+    p.add_argument('--port', type=int, default=None, help='Owned loopback backend port')
 
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
@@ -317,6 +319,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 _emit(manifest.as_dict())
                 return EXIT_OK
+            if args.command == 'desktop':
+                from .desktop import run
+
+                return run(app, port=args.port)
             if args.command == 'serve':
                 from .api.server import serve  # imported lazily: the API extra is optional
 
