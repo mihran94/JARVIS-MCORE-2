@@ -26,6 +26,9 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BLUEPRINT = PROJECT_ROOT / 'docs' / 'MASTER_BLUEPRINT.md'
+#: The blueprint v1.3 upgrade addendum. It extends the blueprint, so its rows are
+#: reconciled too. Without it a requirement that only the addendum names is invisible.
+ADDENDUM = PROJECT_ROOT / 'docs' / 'BLUEPRINT_v1_3_UPGRADE.md'
 TRACEABILITY = PROJECT_ROOT / 'docs' / 'TRACEABILITY.json'
 ACCEPTANCE = PROJECT_ROOT / 'docs' / 'ACCEPTANCE_MATRIX.md'
 OUTPUT = PROJECT_ROOT / 'docs' / 'REQUIREMENT_RECONCILIATION.md'
@@ -36,7 +39,14 @@ _REQUIREMENT_ROW = re.compile(
     re.MULTILINE,
 )
 
-#: Rows in the acceptance matrix: ``| CORE-01 Task orchestration | **Met** | evidence |``
+#: Rows in the blueprint v1.3 upgrade addendum: ``| UX-01 | P0 | behaviour | evidence |``.
+#: The addendum carries the priority in the second column, not the third.
+_ADDENDUM_ROW = re.compile(
+    r'^\|\s*([A-Z][A-Z0-9\-]{2,12})\s*\|\s*(P[0-3])\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|',
+    re.MULTILINE,
+)
+
+#: Rows in the acceptance matrix: ``| CORE-01 | Task orchestration | **Met** | evidence |``.
 #: Only real requirement prefixes count, so a supply-chain row such as ``| SBOM |`` is not
 #: mistaken for a requirement.
 _REQUIREMENT_PREFIXES = (
@@ -57,12 +67,21 @@ _REQUIREMENT_PREFIXES = (
     'OFF',
     'MOB',
     'EXT',
+    # The blueprint v1.3 upgrade addendum adds these requirement families.
+    'UX',
+    'INT',
+    'MIS',
+    'ADP',
+    'SKILL',
+    'COMP',
+    'SETUP',
+    'QUAL',
 )
 #: A real requirement id always ends in a two-digit number (``PA-01``, ``DEV-SELF-01``).
 #: Requiring that shape stops a legend row such as ``| **PARTIAL** | ... |`` from being
 #: mistaken for a requirement.
 _ACCEPTANCE_ROW = re.compile(
-    r'^\|\s*\**((?:' + '|'.join(_REQUIREMENT_PREFIXES) + r')(?:-[A-Z]+)?-\d{2})\b[^|]*\|\s*([^|]+?)\s*\|',
+    r'^\|\s*\**((?:' + '|'.join(_REQUIREMENT_PREFIXES) + r')(?:-[A-Z]+)?-\d{2})\b[^|]*\|\s*([^|]+?)\s*\|\s*\**([A-Z ]+?)\**\s*\|',
     re.MULTILINE,
 )
 
@@ -82,10 +101,34 @@ def parse_blueprint() -> dict[str, dict[str, str]]:
     return requirements
 
 
+def parse_addendum() -> dict[str, dict[str, str]]:
+    """The requirements the blueprint v1.3 upgrade addendum adds or refines.
+
+    The addendum extends the blueprint rather than replacing it, so its rows are
+    reconciled as requirements in their own right.
+    """
+    if not ADDENDUM.is_file():
+        return {}
+    requirements: dict[str, dict[str, str]] = {}
+    for match in _ADDENDUM_ROW.finditer(ADDENDUM.read_text(encoding='utf-8')):
+        requirement_id, priority, capability, acceptance = match.groups()
+        if requirement_id not in _REQUIREMENT_PREFIXES and not any(
+            requirement_id.startswith(prefix) for prefix in _REQUIREMENT_PREFIXES
+        ):
+            continue
+        requirements[requirement_id] = {
+            'capability': capability.strip(),
+            'priority': priority.strip(),
+            'acceptance': acceptance.strip(),
+        }
+    return requirements
+
+
 def parse_acceptance() -> dict[str, str]:
+    """The state each requirement carries in the acceptance matrix."""
     states: dict[str, str] = {}
     for match in _ACCEPTANCE_ROW.finditer(ACCEPTANCE.read_text(encoding='utf-8')):
-        requirement_id, state = match.groups()
+        requirement_id, _capability, state = match.groups()
         states.setdefault(requirement_id, state.strip().strip('*').strip())
     return states
 
@@ -104,6 +147,9 @@ def _missing(paths: list[str]) -> list[str]:
 
 def reconcile() -> list[dict[str, Any]]:
     blueprint = parse_blueprint()
+    # The addendum extends the blueprint, so its rows are reconciled too.
+    for requirement_id, spec in parse_addendum().items():
+        blueprint.setdefault(requirement_id, spec)
     traceability = load_traceability()
     acceptance = parse_acceptance()
 
