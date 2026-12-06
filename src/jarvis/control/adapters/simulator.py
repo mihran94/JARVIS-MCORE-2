@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from ...control.exercises import EVIDENCE_SIMULATED
 from ...control.inventory import AppInfo, CapabilityStatus
@@ -42,11 +43,37 @@ class SimWindow:
     geometry: Geometry
     dpi_scale: float = 1.0
     foreground: bool = False
+    minimized: bool = False
     locked: bool = False
     elevated: bool = False
     focused_control: str = 'Edit'
     text: str = ''
     on_screen_text: str = ''
+
+
+
+def _one_pixel_png() -> bytes:
+    """A real, minimal PNG. A simulated capture writes a real file, not a placeholder."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (
+            struct.pack('>I', len(payload))
+            + kind
+            + payload
+            + struct.pack('>I', zlib.crc32(kind + payload) & 0xFFFFFFFF)
+        )
+
+    header = struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)
+    pixels = zlib.compress(bytes(3))
+    return (
+        bytes((137, 80, 78, 71, 13, 10, 26, 10))
+        + chunk(b'IHDR', header)
+        + chunk(b'IDAT', pixels)
+        + chunk(b'IEND', b'')
+    )
+
 
 
 @dataclass
@@ -329,6 +356,136 @@ class SimulatorAdapter:
             'characters': len(text),
             'clipboard_touched': False,
         }
+
+    # ------------------------------------------------- observation and targeting
+    def get_ui_tree(self, hwnd: int, *, max_depth: int = 6, max_nodes: int = 400) -> dict[str, Any]:
+        """The accessibility tree of one simulated window.
+
+        The simulated window exposes one edit control, so an element search and a
+        document read are exercised without a desktop.
+        """
+        window = self._window_for_hwnd(hwnd)
+        budget = [max(1, int(max_nodes))]
+        node: dict[str, Any] = {
+            'name': window.title,
+            'control_type': 'Window',
+            'automation_id': window.app_id,
+            'enabled': True,
+            'rect': {
+                'left': window.geometry.left,
+                'top': window.geometry.top,
+                'width': window.geometry.width,
+                'height': window.geometry.height,
+            },
+            'children': [],
+        }
+        if budget[0] > 0 and max_depth > 0:
+            budget[0] -= 1
+            node['children'].append(
+                {
+                    'name': 'Document',
+                    'control_type': 'Edit',
+                    'automation_id': 'document',
+                    'enabled': True,
+                    'rect': {
+                        'left': window.geometry.left,
+                        'top': window.geometry.top,
+                        'width': window.geometry.width,
+                        'height': window.geometry.height,
+                    },
+                    'children': [],
+                }
+            )
+        node['truncated'] = budget[0] <= 0
+        return node
+
+    def find_element(
+        self,
+        hwnd: int,
+        *,
+        name: str | None = None,
+        control_type: str | None = None,
+        automation_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Find one element in a simulated window."""
+        if name is None and control_type is None and automation_id is None:
+            raise Refused(
+                'An element search needs a name, a control type or an automation id',
+                code='element_query_empty',
+            )
+
+        def walk(node: dict[str, Any]) -> list[dict[str, Any]]:
+            found = [node]
+            for child in node.get('children', []) or []:
+                found.extend(walk(child))
+            return found
+
+        for node in walk(self.get_ui_tree(hwnd)):
+            if name is not None and node['name'].casefold() != name.casefold():
+                continue
+            if control_type is not None and node['control_type'].casefold() != control_type.casefold():
+                continue
+            if automation_id is not None and node['automation_id'] != automation_id:
+                continue
+            return node
+        return None
+
+    def read_document_text(self, hwnd: int) -> str | None:
+        """The text of a simulated document control."""
+        window = self._window_for_hwnd(hwnd)
+        return window.text
+
+    # ------------------------------------------------------- windows and screens
+    def restore_window(self, hwnd: int) -> bool:
+        """Restore a simulated minimised window."""
+        window = self._window_for_hwnd(hwnd)
+        if not window.minimized:
+            return False
+        window.minimized = False
+        return True
+
+    def virtual_screen(self) -> tuple[int, int, int, int]:
+        """The simulated virtual desktop."""
+        return (0, 0, 1920, 1080)
+
+    def map_point(self, hwnd: int, x: int, y: int) -> tuple[int, int]:
+        """Map a point inside a simulated window to the absolute screen point."""
+        window = self._window_for_hwnd(hwnd)
+        return window.geometry.left + int(x), window.geometry.top + int(y)
+
+    def capture_window(self, hwnd: int, *, label: str = 'window') -> dict[str, Any]:
+        """Capture a simulated window into a real, tiny PNG on this machine."""
+        self._window_for_hwnd(hwnd)
+        from ...core.hashing import digest_bytes
+        from ...core.ids import new_id
+
+        storage = self._capture_storage()
+        storage.mkdir(parents=True, exist_ok=True)
+        path = storage / f'{label}-{new_id("cap")}.png'
+        payload = _one_pixel_png()
+        path.write_bytes(payload)
+        return {
+            'path': str(path),
+            'sha256': digest_bytes(payload),
+            'width': 1,
+            'height': 1,
+            'method': 'simulator',
+            'occluded_supported': False,
+            'note': 'A simulated capture. It proves the plumbing, never the screen.',
+        }
+
+    def _capture_storage(self) -> Path:
+        """Where a simulated capture is stored."""
+        import tempfile
+
+        return Path(tempfile.gettempdir()) / 'jarvis-mcore-2-simulated-captures'
+
+    def _window_for_hwnd(self, hwnd: int) -> SimWindow:
+        """The simulated window with that handle."""
+        for window in self.windows:
+            if window.hwnd == hwnd:
+                return window
+        raise UnsupportedTarget(f'no simulated window with handle {hwnd}')
 
     # ------------------------------------------------------------------ safety
     def release_all(self) -> None:
