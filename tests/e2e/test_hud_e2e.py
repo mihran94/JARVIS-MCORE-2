@@ -121,7 +121,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         reader.join(timeout=5)
 
 
-def _launch(driver):
+def _launch(driver, *, args=None):
     """Prefer Playwright's own browser; fall back to a system Chromium.
 
     A missing browser must fail loudly, not skip: a skip is not a pass.
@@ -129,23 +129,28 @@ def _launch(driver):
     candidates = [os.environ.get('JARVIS_E2E_CHROMIUM')]
     candidates += ['/usr/local/bin/chromium', '/usr/bin/chromium', '/usr/bin/chromium-browser']
     try:
-        return driver.chromium.launch()
+        return driver.chromium.launch(args=args)
     except Exception as first:  # noqa: BLE001 - fall through to the system browser
         for candidate in candidates:
             if candidate and Path(candidate).exists():
-                return driver.chromium.launch(executable_path=candidate)
+                return driver.chromium.launch(executable_path=candidate, args=args)
         raise AssertionError(f'no usable Chromium: {first}') from first
 
 
 @pytest.fixture(scope='module')
-def browser():
+def browser_driver():
     playwright = pytest.importorskip('playwright.sync_api')
     with playwright.sync_playwright() as driver:
-        instance = _launch(driver)
-        try:
-            yield instance
-        finally:
-            instance.close()
+        yield driver
+
+
+@pytest.fixture(scope='module')
+def browser(browser_driver):
+    instance = _launch(browser_driver)
+    try:
+        yield instance
+    finally:
+        instance.close()
 
 
 @pytest.fixture(scope='module')
@@ -330,3 +335,51 @@ def test_supervised_multistep_mission_uses_the_real_backend(page) -> None:
     page.set_viewport_size({'width': 1280, 'height': 720})
     if review_dir:
         row.screenshot(path=str(Path(review_dir) / 'mission-completed.png'))
+
+
+def test_compact_dock_stays_visible_on_short_viewport(page) -> None:
+    page.set_viewport_size({'width': 360, 'height': 320})
+    page.get_by_role('button', name='Compact corner').click()
+    panel = page.get_by_test_id('compact-corner')
+    details = page.get_by_test_id('compact-content')
+    assert details.evaluate('(node) => node.scrollHeight > node.clientHeight')
+    assert panel.evaluate('(node) => node.scrollWidth <= node.clientWidth')
+    for control in (page.get_by_test_id('compact-emergency-stop'), page.get_by_role('textbox', name='Command or goal')):
+        before = control.bounding_box()
+        assert before is not None and before['y'] >= 0 and before['y'] + before['height'] <= 320
+        details.evaluate('(node) => { node.scrollTop = node.scrollHeight; }')
+        assert control.bounding_box() == before
+
+
+def test_local_camera_preview_uses_only_fake_video_and_releases_it(
+    browser_driver, server: Server, session_state: dict,
+) -> None:
+    fake_camera = _launch(browser_driver, args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
+    try:
+        origin = f'http://127.0.0.1:{server.port}'
+        context = fake_camera.new_context(storage_state=session_state)
+        context.grant_permissions(['camera'], origin=origin)
+        page = context.new_page()
+        page.goto(origin)
+        start = page.get_by_role('button', name='Start camera')
+        start.wait_for()
+        camera = page.get_by_label('Local camera video')
+        assert camera.evaluate('(video) => video.srcObject === null')
+        start.click()
+        status = page.get_by_role('region', name='Local camera preview').get_by_role('status')
+        page.wait_for_function(
+            """() => {
+              const state = document.querySelector('[aria-label="Local camera preview"] [role="status"]');
+              return state && !/Starting|Waiting/.test(state.textContent || '');
+            }""",
+            timeout=10_000,
+        )
+        assert status.inner_text() == 'Camera on'
+        assert camera.evaluate(
+            '(v) => v.srcObject.getVideoTracks().length === 1 && v.srcObject.getAudioTracks().length === 0'
+        )
+        page.get_by_role('button', name='Stop camera').click()
+        page.get_by_text('Camera off', exact=True).wait_for()
+        assert camera.evaluate('(video) => video.srcObject === null')
+    finally:
+        fake_camera.close()

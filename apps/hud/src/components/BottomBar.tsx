@@ -7,6 +7,7 @@ import { ProviderSettings } from './ProviderSettings';
 interface BottomBarProps {
   stopped: boolean;
   busy: boolean;
+  stopPending?: boolean;
   canCancelTask: boolean;
   onSubmit: (text: string) => void;
   onStop: () => void;
@@ -18,6 +19,7 @@ interface BottomBarProps {
 export function BottomBar({
   stopped,
   busy,
+  stopPending = false,
   canCancelTask,
   onSubmit,
   onStop,
@@ -97,8 +99,8 @@ export function BottomBar({
           Resume execution
         </button>
       ) : (
-        <button type="button" className="btn danger" disabled={busy} onClick={onStop}>
-          Emergency stop
+        <button type="button" className="btn danger" disabled={stopPending} aria-busy={stopPending} onClick={onStop}>
+          {stopPending ? 'Stopping…' : 'Emergency stop'}
         </button>
       )}
 

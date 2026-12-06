@@ -86,6 +86,19 @@ this mock preview.
 
 ---
 
+## Optional camera preview check (local, no API key)
+
+In the same isolated preview, select **Start camera** only when ready to allow
+the local browser to use the webcam. Verify that it stays off before the click,
+never asks for microphone access, and shows **Camera on** only when video plays.
+Test permission denial, **Stop camera**, switching HUD modes, hiding the tab,
+and camera removal. A return to the tab must not restart the camera. Record
+statuses only; do not capture or share images of the camera feed. This is a local
+preview, not AI vision, recording, or a call. Camera permission and track
+lifecycle follow the [W3C Media Capture and Streams specification](https://www.w3.org/TR/mediacapture-streams/).
+
+---
+
 ## Step 2 - Microphone
 
 The HUD says **no audio is captured**, because no microphone is configured and no
@@ -171,7 +184,7 @@ in docs/LIVE_PROVIDER_SETUP.md.
 ## What to send back
 
 - The two probe reports from Step 0.
-- The four ui-review.md files and their screenshots, one folder per scale.
+- The Step 1 SHA/browser details, scale results, and Display Settings, Workspace and Compact Corner screenshots.
 - The microphone notes, once a provider is authorised.
 - The desktop-control notes, if the MFC runtime was installed.
 - The browser-workflow notes.

@@ -56,6 +56,16 @@ describe('the compact corner assistant', () => {
     expect(props.onEmergencyStop).toHaveBeenCalled();
   });
 
+  it('keeps Stop usable while a different action is busy and pins it alongside the command', () => {
+    const props = renderCorner({ busy: true });
+    const button = screen.getByRole('button', { name: 'Emergency stop' });
+    expect(screen.getByTestId('compact-dock')).toContainElement(button);
+    expect(screen.getByTestId('compact-dock')).toContainElement(screen.getByRole('textbox'));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(props.onEmergencyStop).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the mission workspace', () => {
     const props = renderCorner();
     fireEvent.click(screen.getByTestId('compact-expand'));

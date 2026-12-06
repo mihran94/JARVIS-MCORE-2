@@ -18,6 +18,7 @@ import { BottomBar, SettingsDialog } from './components/BottomBar';
 import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
+import { LocalCamera } from './components/LocalCamera';
 import { CompactCorner } from './components/CompactCorner';
 import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
 import {
@@ -59,6 +60,8 @@ export default function App() {
   const [wsOpen, setWsOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
+  const stopInFlight = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [mode, setMode] = useState<Mode>(() => readStoredMode(safeStorage()));
@@ -243,19 +246,27 @@ export default function App() {
     [guarded],
   );
 
-  const onStop = useCallback(
-    () =>
-      void guarded(async () => {
-        const report = await api.emergencyStop();
-        setNotice({
-          kind: 'error',
-          text: `Emergency stop engaged. ${(report.cancelled_tasks ?? []).length} task(s) cancelled; ${
-            (report.in_flight_tasks ?? []).length
-          } in flight and not undone.`,
-        });
-      }),
-    [guarded],
-  );
+  const onStop = useCallback(async () => {
+    if (stopInFlight.current) return;
+    stopInFlight.current = true;
+    setStopPending(true);
+    try {
+      const report = await api.emergencyStop();
+      setStatus((current) => current && { ...current, stopped: true });
+      setNotice({
+        kind: 'error',
+        text: `Emergency stop engaged. ${(report.cancelled_tasks ?? []).length} task(s) cancelled; ${
+          (report.in_flight_tasks ?? []).length
+        } in flight and not undone.`,
+      });
+      await refreshAll();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      stopInFlight.current = false;
+      setStopPending(false);
+    }
+  }, [refreshAll, reportError]);
 
   const onResume = useCallback(
     () =>
@@ -349,7 +360,7 @@ export default function App() {
 
   return (
     <>
-      <a className="skip-link" href="#command-input">
+      <a className="skip-link" href={mode === 'compact' ? '#compact-command-input' : '#command-input'}>
         Skip to command input
       </a>
 
@@ -362,6 +373,8 @@ export default function App() {
           detail={core.detail}
           stopped={status?.stopped ?? false}
           busy={busy}
+          stopPending={stopPending}
+          cameraEnabled={connected && !!session}
           task={activeTask}
           notice={notice}
           onSubmit={onSubmit}
@@ -390,6 +403,7 @@ export default function App() {
         <section className="panel center" aria-label="Core state">
           <CorePanel state={core.state} detail={core.detail} />
           <Notice notice={notice} />
+          <LocalCamera enabled={connected && !!session && !status?.stopped && !stopPending} />
           <TaskDetail
             task={selectedTask}
             busy={busy}
@@ -420,6 +434,7 @@ export default function App() {
         stopped={status?.stopped ?? false}
         busy={busy}
         canCancelTask={canCancelTask}
+        stopPending={stopPending}
         onSubmit={onSubmit}
         onStop={onStop}
         onResume={onResume}
