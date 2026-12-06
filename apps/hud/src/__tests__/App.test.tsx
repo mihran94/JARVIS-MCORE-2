@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
+import { MODE_STORAGE_KEY } from '../design/placement';
 import type { StatusResponse, SystemStats } from '../types';
 
 const SYSTEM: SystemStats = {
@@ -114,12 +115,14 @@ class FakeSocket extends EventTarget {
 }
 
 beforeEach(() => {
+  window.localStorage?.removeItem(MODE_STORAGE_KEY);
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('scrollIntoView', vi.fn());
   Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
+  window.localStorage?.removeItem(MODE_STORAGE_KEY);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
