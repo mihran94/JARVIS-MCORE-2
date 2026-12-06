@@ -34,6 +34,9 @@ _STATS_KEYWORDS = (
     'how is my pc',
     'how is my computer',
     'machine',
+    # The French word for system is also the word in 'rapport systeme', so a
+    # request for a report also matches a state check. The evaluation set
+    # measures that as a precision miss rather than hiding it.
     'systeme',
     'système',
     'etat',
@@ -114,6 +117,10 @@ _FILE_FILLERS: frozenset[str] = frozenset(
         'file', 'fichier', 'or', 'oru', 'enna', 'ennai', 'na', 'naan', 'nee',
         'create', 'write', 'make', 'creer', 'creez', 'faites', 'ecrivez',
         'venum', 'venuma', 'pannunga', 'pannum', 'ezhuthuvenum',
+        # Tamil: an article, the two ways of saying called, and the verbs that
+        # write a file, which are never a file name.
+        'ஒரு', 'என்ற', 'என்ன', 'எனப்படும்',
+        'உருவாக்கு', 'எழுது', 'செய்',
     }
 )
 
@@ -168,7 +175,17 @@ def _file_name_by_words(goal: str) -> str | None:
         return None
     if not any(verb in lowered for verb in _FILE_VERBS):
         return None
-    tokens = [match for match in re.finditer(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}', goal)]
+    # The token pattern accepts any letter, not only the Latin ones: a Tamil file
+    # name is as real a name as an English one, and the word for file in Tamil
+    # has to be visible too. The Tamil block is listed separately because its
+    # combining vowel signs are marks, not word characters, and a token that
+    # stopped inside a word would never match a file name.
+    tokens = [
+        match
+        for match in re.finditer(
+            r'[^\W_](?:[\w.\-]|[\u0b80-\u0bff]){0,63}', goal, re.UNICODE
+        )
+    ]
     if not tokens:
         return None
     file_index = next(
