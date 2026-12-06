@@ -11,15 +11,17 @@ setlocal
 cd /d "%~dp0"
 set "PYTHONPATH=%~dp0src"
 
-if exist "%~dp0.venv\Scripts\python.exe" (
-  "%~dp0.venv\Scripts\python.exe" -m jarvis %*
-  exit /b
-)
+if exist "%~dp0.venv\Scripts\python.exe" goto local_environment
 
 where py >nul 2>nul
-if errorlevel 1 (
-  python -m jarvis %*
-) else (
-  py -3 -m jarvis %*
-)
+if errorlevel 1 goto system_python
+py -3 -m jarvis %*
+exit /b %errorlevel%
+
+:local_environment
+"%~dp0.venv\Scripts\python.exe" -m jarvis %*
+exit /b %errorlevel%
+
+:system_python
+python -m jarvis %*
 exit /b %errorlevel%

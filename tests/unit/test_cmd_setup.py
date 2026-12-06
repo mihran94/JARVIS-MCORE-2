@@ -107,7 +107,7 @@ def test_cmd_uses_local_venv_forwards_arguments_and_preserves_exit_code(tmp_path
         'import json,sys; print(json.dumps([sys.prefix,sys.argv[1:]])); sys.exit(19)', encoding='utf-8',
     )
     result = subprocess.run(
-        ['cmd.exe', '/d', '/c', 'run_jarvis.cmd --root "data with spaces" status'],
+        'cmd.exe /d /c run_jarvis.cmd --root "data with spaces" status',
         cwd=root, capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode == 19, result.stderr
