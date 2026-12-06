@@ -1165,32 +1165,33 @@ class WindowsAdapter:
         width = max(1, right - left)
         height = max(1, bottom - top)
         handle = win32gui.GetWindowDC(hwnd)
-        bitmap = win32ui.CreateBitmap()
-        bitmap.CreateCompatibleBitmap(handle, width, height)
-        context = win32ui.CreateDCFromHandle(handle)
-        memory = context.CreateCompatibleDC()
-        memory.SelectObject(bitmap)
-        captured = False
-        try:
-            captured = bool(win32gui.PrintWindow(hwnd, memory.GetSafeHdc(), 2))
-        except Exception:
-            captured = False
-        if not captured:
-            memory.DeleteDC()
-            bitmap.DeleteObject()
-            win32gui.ReleaseDC(hwnd, handle)
-            raise Refused(
-                'Windows refused to draw the window, so nothing was captured',
-                code='capture_refused',
-            )
-        info = bitmap.GetInfo()
-        bits = bitmap.GetBitmapBits(True)
-        image = Image.frombuffer(
-            'RGB', (info['bmWidth'], info['bmHeight']), bits, 'raw', 'BGRX', 0, 1
-        )
-        memory.DeleteDC()
-        bitmap.DeleteObject()
-        win32gui.ReleaseDC(hwnd, handle)
+        with contextlib.ExitStack() as cleanup:
+            if not handle:
+                raise Refused('Windows refused the window DC', code='capture_refused')
+            cleanup.callback(win32gui.ReleaseDC, hwnd, handle)
+            context = win32ui.CreateDCFromHandle(handle)
+            memory = context.CreateCompatibleDC()
+            cleanup.callback(memory.DeleteDC)
+            bitmap = win32ui.CreateBitmap()
+            # PyCBitmap requires a PyCDC object, not the integer HDC.
+            bitmap.CreateCompatibleBitmap(context, width, height)
+            cleanup.callback(win32gui.DeleteObject, bitmap.GetHandle())
+            previous = memory.SelectObject(bitmap)
+            cleanup.callback(memory.SelectObject, previous)
+            try:
+                captured = self._print_window(hwnd, memory.GetSafeHdc())
+            except Exception:
+                captured = False
+            if not captured:
+                raise Refused(
+                    'Windows refused to draw the window, so nothing was captured',
+                    code='capture_refused',
+                )
+            info = bitmap.GetInfo()
+            bits = bitmap.GetBitmapBits(True)
+            image = Image.frombuffer(
+                'RGB', (info['bmWidth'], info['bmHeight']), bits, 'raw', 'BGRX', 0, 1
+            ).copy()
 
         from ...core.hashing import digest_bytes
         from ...core.ids import new_id
@@ -1213,6 +1214,16 @@ class WindowsAdapter:
                 'window may come back black.'
             ),
         }
+
+    @staticmethod
+    def _print_window(hwnd: int, hdc: int) -> bool:
+        """Use the pointer-width-safe User32 ABI, independent of pywin32 exports."""
+        from ctypes import wintypes
+
+        printer = ctypes.WinDLL('user32', use_last_error=True).PrintWindow
+        printer.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+        printer.restype = wintypes.BOOL
+        return bool(printer(hwnd, hdc, 2))
 
     def _capture_storage(self) -> Path:
         """Where a captured window is stored. Never outside the owner's own data."""

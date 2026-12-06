@@ -9,11 +9,92 @@ from __future__ import annotations
 
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
 from jarvis.control.adapters import windows
 from jarvis.core.errors import Refused
+
+
+@pytest.mark.parametrize('failure', [None, 'bitmap', 'print', 'decode', 'encode'])
+def test_capture_passes_dc_object_and_releases_resources_on_every_path(monkeypatch, tmp_path, failure):
+    events = []
+    original = object()
+
+    class MemoryDC:
+        def SelectObject(self, value):
+            events.append('restore' if value is original else 'select')
+            return original
+
+        def GetSafeHdc(self):
+            return 202
+
+        def DeleteDC(self):
+            events.append('delete_dc')
+
+    class SourceDC:
+        def CreateCompatibleDC(self):
+            return MemoryDC()
+
+    source = SourceDC()
+
+    class Bitmap:
+        def CreateCompatibleBitmap(self, dc, width, height):
+            assert dc is source, 'PyCBitmap expects a PyCDC, never a raw HDC'
+            if failure == 'bitmap':
+                raise RuntimeError('bitmap allocation failed')
+
+        def GetHandle(self):
+            return 303
+
+        def GetInfo(self):
+            return {'bmWidth': 3, 'bmHeight': 2}
+
+        def GetBitmapBits(self, signed):
+            return bytes(24)
+
+    class Image:
+        @staticmethod
+        def frombuffer(*args):
+            if failure == 'decode':
+                raise RuntimeError('image decoding failed')
+            return Image()
+
+        def copy(self):
+            return self
+
+        def save(self, path):
+            assert events[-3:] == ['delete_bitmap', 'delete_dc', 'release']
+            if failure == 'encode':
+                raise RuntimeError('image encoding failed')
+            Path(path).write_bytes(b'simulated image bytes')
+
+    gui = types.SimpleNamespace(
+        GetWindowRect=lambda hwnd: (0, 0, 3, 2),
+        GetWindowDC=lambda hwnd: 101,
+        ReleaseDC=lambda hwnd, dc: events.append('release'),
+        DeleteObject=lambda bitmap: events.append('delete_bitmap'),
+    )
+    ui = types.SimpleNamespace(CreateDCFromHandle=lambda dc: source, CreateBitmap=Bitmap)
+    monkeypatch.setitem(sys.modules, 'win32gui', gui)
+    monkeypatch.setitem(sys.modules, 'win32ui', ui)
+    monkeypatch.setitem(sys.modules, 'PIL', types.SimpleNamespace(Image=Image))
+    adapter = windows.WindowsAdapter()
+    monkeypatch.setattr(adapter, '_capture_storage', lambda: tmp_path)
+    monkeypatch.setattr(adapter, '_print_window', lambda hwnd, dc: failure != 'print')
+    if failure:
+        with pytest.raises((Refused, RuntimeError)):
+            adapter.capture_window(100)
+        assert not list(tmp_path.iterdir())
+    else:
+        report = adapter.capture_window(100)
+        assert Path(report['path']).read_bytes() == b'simulated image bytes'
+        assert report['occluded_supported'] is False
+    assert events[-1] == 'release'
+    assert events.count('delete_dc') == 1
+    if failure != 'bitmap':
+        assert events.index('restore') < events.index('delete_bitmap')
 
 
 class FakeElementInfo:
