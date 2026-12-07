@@ -131,6 +131,20 @@ def build_parser() -> argparse.ArgumentParser:
         dest='capture_label',
         help='What the kept file is called',
     )
+    p = sub.add_parser(
+        'voice',
+        help='The voice agent: the readiness report, and one typed turn',
+    )
+    voice_sub = p.add_subparsers(dest='voice_command', required=True)
+    voice_sub.add_parser('doctor', help='What the voice stack can and cannot do right now')
+    turn = voice_sub.add_parser('turn', help='Run one typed turn and print the spoken answer')
+    turn.add_argument('--text', required=True, help='What JARVIS should act on')
+    turn.add_argument(
+        '--wake',
+        default='auto',
+        choices=['auto', 'always', 'never'],
+        help='How the wake gate is decided for this turn',
+    )
     sub.add_parser(
         'evaluate',
         help='Measure the planner against the evaluation set; writes nothing',
@@ -492,6 +506,19 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == 'mission-show':
                 _emit(app.missions.get(args.mission_id).as_dict() | {'execution': app.mission_runner.info(args.mission_id)})
                 return EXIT_OK
+            if args.command == 'voice':
+                from .voice_console import voice_doctor, voice_turn
+
+                if args.voice_command == 'doctor':
+                    _emit(voice_doctor(app))
+                    return EXIT_OK
+                # The typed turn carries the real wake gate, the real language
+                # detection, the real task and the real answer. The transcript
+                # comes from the keyboard and the speaker is a fixture, so the
+                # report says exactly that.
+                report = voice_turn(app, args.text, wake=args.wake)
+                _emit(report)
+                return EXIT_REFUSED if report['status'] == 'refused' else EXIT_OK
             if args.command == 'status':
                 _emit(orchestrator.status())
                 return EXIT_OK
