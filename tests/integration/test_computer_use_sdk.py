@@ -50,6 +50,7 @@ def test_the_sdk_exposes_the_documented_operations():
         'capture_window',
         'get_ui_tree',
         'find_element',
+        'ground_element',
         'click',
         'double_click',
         'type_text',
@@ -83,6 +84,63 @@ def test_a_window_scoped_observation_needs_an_active_session(engine):
         engine.capture_window({'app_id': 'notepad'})
     with pytest.raises(Refused):
         engine.get_ui_tree({'app_id': 'notepad'})
+
+
+@pytest.fixture
+def grounded_engine(app):
+    """The SDK over a simulated window that has controls worth finding."""
+    simulator = app.control.adapter('simulator')
+    simulator.windows.clear()
+    simulator.add_window(
+        app_id='notepad',
+        title='Untitled - Notepad',
+        process_name='notepad.exe',
+        controls=[
+            {
+                'name': 'File', 'control_type': 'Menu', 'automation_id': 'menufile',
+                'rect': None,
+                'children': [
+                    {'name': 'Save', 'control_type': 'MenuItem', 'automation_id': 'mi_save', 'rect': None},
+                ],
+            },
+            {'name': 'Save', 'control_type': 'Button', 'automation_id': 'btn_save',
+             'rect': {'left': 10, 'top': 10, 'width': 80, 'height': 24}},
+            {'name': 'Print', 'control_type': 'Button', 'automation_id': 'btn_print',
+             'rect': {'left': 100, 'top': 10, 'width': 80, 'height': 24}},
+        ],
+    )
+    return ComputerUseEngine(
+        app.control, adapter_id='simulator', orchestrator=app.orchestrator
+    )
+
+
+def test_a_description_finds_the_element_the_owner_meant(grounded_engine, session):
+    """"the Save button" resolves to the button, not to the menu item."""
+    record = grounded_engine.ground_element(
+        _target(grounded_engine), description='the save button'
+    )
+    assert record['status'] == 'grounded'
+    assert record['element']['automation_id'] == 'btn_save'
+    assert record['element']['control_type'] == 'Button'
+    assert record['confidence'] > 0.0
+
+
+def test_an_ambiguous_description_reports_the_candidates(grounded_engine, session):
+    """Two buttons and no more: the engine refuses and names both."""
+    record = grounded_engine.ground_element(
+        _target(grounded_engine), description='the button'
+    )
+    assert record['status'] == 'ambiguous'
+    assert record['element'] is None
+    assert {candidate['name'] for candidate in record['candidates']} == {'Save', 'Print'}
+
+
+def test_grounding_reports_when_nothing_matched(grounded_engine, session):
+    record = grounded_engine.ground_element(
+        _target(grounded_engine), description='a purple aeroplane'
+    )
+    assert record['status'] == 'not_found'
+    assert record['element'] is None
 
 
 def test_the_windows_are_listed_and_the_focused_one_is_found(engine):
@@ -149,7 +207,7 @@ def test_a_verification_without_an_expectation_is_refused(engine, session):
 
 @pytest.mark.parametrize('operation', [
     'inspect_window', 'capture_window', 'get_ui_tree', 'find_element',
-    'wait_for_element', 'verify_result',
+    'ground_element', 'wait_for_element', 'verify_result',
 ])
 def test_observation_refuses_other_apps_before_reading(engine, session, monkeypatch, operation):
     adapter = engine.runtime.adapter('simulator')
@@ -161,7 +219,10 @@ def test_observation_refuses_other_apps_before_reading(engine, session, monkeypa
 
     monkeypatch.setattr(adapter, 'observe', forbidden)
     with pytest.raises(Refused) as exc:
-        getattr(engine, operation)(target)
+        if operation == 'ground_element':
+            engine.ground_element(target, description='the save button')
+        else:
+            getattr(engine, operation)(target)
     assert exc.value.code == 'app_not_in_session_scope'
 
 
