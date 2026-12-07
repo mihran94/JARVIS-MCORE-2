@@ -343,6 +343,27 @@ MEASURE = """
       }
     }
   }
+  const queue = [];
+  for (const li of document.querySelectorAll('.tasks li')) {
+    const goal = li.querySelector('.task-goal');
+    const badge = li.querySelector('.badge');
+    const lr = li.getBoundingClientRect();
+    const gr = goal ? goal.getBoundingClientRect() : null;
+    const br = badge ? badge.getBoundingClientRect() : null;
+    const lineHeight = goal ? parseFloat(getComputedStyle(goal).lineHeight) || 0 : 0;
+    const panel = li.closest('.panel');
+    const pr = panel ? panel.getBoundingClientRect() : null;
+    queue.push({
+      goal: goal ? String(goal.textContent || '').slice(0, 24) : '',
+      // The goal is one line: a goal that wrapped made the row taller than the
+      // panel, and the owner saw half a row and half a status badge.
+      oneLine: gr && lineHeight ? gr.height <= lineHeight * 1.5 : true,
+      // The status must always be readable in full.
+      badgeWhole: br ? (br.top >= lr.top - 1 && br.bottom <= lr.bottom + 1) : true,
+      // And it must be inside the panel the owner is looking at.
+      badgeVisible: br && pr ? (br.top >= pr.top - 1 && br.bottom <= pr.bottom + 1) : true,
+    });
+  }
   const stop = document.querySelector('footer.bottombar button.btn.danger, [data-testid="compact-emergency-stop"]');
   const stopBox = stop ? stop.getBoundingClientRect() : null;
   const input = document.querySelector('#command-input, #compact-command-input');
@@ -353,6 +374,14 @@ MEASURE = """
     scrollHeight: doc.scrollHeight,
     clipped: clipped.slice(0, 8),
     escaped: escaped.slice(0, 8),
+    queueCut: queue
+      .filter((row) => !row.oneLine)
+      .map((row) => row.goal || 'a queue entry'),
+    queueTotal: queue.length,
+    // The newest entry is the one the owner watches, so its status must be whole
+    // and inside the panel. An entry lower down may sit at the fold of a
+    // scrolling column, which is what a scroll is.
+    queueFirstVisible: queue.length ? Boolean(queue[0].badgeWhole && queue[0].badgeVisible) : true,
     stopVisible: Boolean(stopBox && stopBox.width > 0 && stopBox.height > 0),
     stopInViewport: Boolean(stopBox && stopBox.top >= 0 && stopBox.left >= 0 && stopBox.bottom <= window.innerHeight + 1),
     inputVisible: Boolean(inputBox && inputBox.width > 0 && inputBox.height > 0),
@@ -461,6 +490,24 @@ def capture(
                         "nothing clipped out of its panel"
                         if not measured["escaped"]
                         else "; ".join(measured["escaped"]),
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "every queue entry is one line",
+                        not measured["queueCut"],
+                        "every queue entry is one line"
+                        if not measured["queueCut"]
+                        else "; ".join(measured["queueCut"]),
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the newest task status is whole and visible",
+                        measured["queueFirstVisible"],
+                        "whole and visible"
+                        if measured["queueFirstVisible"]
+                        else "the newest status is cut or below the panel",
                     )
                     sheet.add(
                         label,

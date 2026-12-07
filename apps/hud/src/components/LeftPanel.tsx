@@ -154,13 +154,16 @@ function ResourceSection({ status }: { status: StatusResponse | null }) {
 export function LeftPanel({ system, status, selectedTaskId, onSelectTask }: LeftPanelProps) {
   return (
     <section className="panel left" aria-label="System and queue">
-      <SystemSection system={system} />
-      <ProviderSection providers={status?.providers ?? []} />
+      {/* The queue comes first: the tasks are what the owner watches, and with the
+          metrics above it the queue fell below the fold of a short panel, so the
+          status of a task was cut in half. */}
       <TaskQueue
         tasks={status?.tasks ?? []}
         selectedTaskId={selectedTaskId}
         onSelectTask={onSelectTask}
       />
+      <SystemSection system={system} />
+      <ProviderSection providers={status?.providers ?? []} />
       <ResourceSection status={status} />
     </section>
   );

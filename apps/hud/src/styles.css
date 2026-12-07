@@ -329,7 +329,14 @@ h3 {
 
 .task-goal {
   color: var(--text);
-  overflow-wrap: anywhere;
+  /* The queue is a summary: the goal is one line and the whole of it is in the task
+     detail panel. A goal that wrapped over three lines made the row taller than
+     the panel, so the owner saw half a row and half a status badge. */
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .task-id {
