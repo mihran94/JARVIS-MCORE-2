@@ -432,7 +432,13 @@ def run_recovery(browser: Any, backend: Backend | None, page_url: str, out_dir: 
 
 
 def _build_sha() -> str:
-    for ref in ("origin/dev/windows-job-limit-abi", "HEAD"):
+    """The revision the review was captured from.
+
+    The reviewed tree is the working tree, so the local HEAD is the honest
+    answer, and the report lists whatever was still uncommitted. An older
+    branch tip would name a tree that was never reviewed.
+    """
+    for ref in ("HEAD",):
         try:
             result = subprocess.run(
                 ["git", "rev-parse", ref],

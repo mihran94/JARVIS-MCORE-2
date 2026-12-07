@@ -887,22 +887,40 @@ def serve(app: App, *, host: str | None = None, port: int | None = None, serve_h
     token = api.state.auth.issue_bootstrap()
     url = f'http://{host}:{port}/auth/bootstrap?token={token}'
 
-    print('=' * 78)
-    print('JARVIS M-CORE 2.0 | Phase 1 safe core | provider: mock (no AI inference)')
-    print(f'Profile   : {app.profile}')
-    print(f'Config    : {app.config.source}')
-    print(f'Data root : {app.root}')
-    print(f'Workspace : {app.workspace}')
-    print(f'Listening : http://{host}:{port}  (loopback only)')
-    print('')
-    print('Open this one-time URL in a browser to start an owner session:')
-    print(f'  {url}')
-    print('')
-    print('The token is single-use and expires in 10 minutes. Never share it.')
-    print('Press Ctrl+C to stop.')
-    print('=' * 78, flush=True)
+    # The socket is bound before the banner is printed. The URL the owner is
+    # told to open is therefore already listening when they open it, and a
+    # port collision is reported here rather than after the banner.
+    import socket
 
-    import uvicorn
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind((host, port))
+            listener.listen(128)
+        except OSError as exc:
+            raise Refused(
+                f'The port {port} is not available: {exc}', code='port_unavailable'
+            ) from exc
 
-    uvicorn.run(api, host=host, port=port, log_level='warning', access_log=False)
-    return 0
+        print('=' * 78)
+        print('JARVIS M-CORE 2.0 | Phase 1 safe core | provider: mock (no AI inference)')
+        print(f'Profile   : {app.profile}')
+        print(f'Config    : {app.config.source}')
+        print(f'Data root : {app.root}')
+        print(f'Workspace : {app.workspace}')
+        print(f'Listening : http://{host}:{port}  (loopback only)')
+        print('')
+        print('Open this one-time URL in a browser to start an owner session:')
+        print(f'  {url}')
+        print('')
+        print('The token is single-use and expires in 10 minutes. Never share it.')
+        print('Press Ctrl+C to stop.')
+        print('=' * 78, flush=True)
+
+        import uvicorn
+
+        server = uvicorn.Server(uvicorn.Config(
+            api, host=host, port=port, log_level='warning', access_log=False,
+        ))
+        server.run(sockets=[listener])
+        return 0

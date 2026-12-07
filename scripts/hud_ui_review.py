@@ -265,10 +265,11 @@ def _free_port() -> int:
 def _git_commit() -> str:
     """The exact revision the HUD was built from.
 
-    The development branch is pushed by content commits, so the remote head is the
-    revision the tree came from. The local HEAD can be behind it.
+    The reviewed tree is the working tree, so the local HEAD is the honest
+    answer, and the report lists whatever was still uncommitted. An older
+    branch tip would name a tree that was never reviewed.
     """
-    for ref in ("origin/dev/windows-job-limit-abi", "HEAD"):
+    for ref in ("HEAD",):
         try:
             result = subprocess.run(
                 ["git", "rev-parse", ref],
