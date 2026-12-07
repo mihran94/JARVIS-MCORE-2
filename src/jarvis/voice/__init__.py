@@ -30,6 +30,13 @@ from .adapters import (
     OpenAIRealtimeProvider,
     build_default_providers,
 )
+from .agent import (
+    FixtureSpeaker,
+    SessionSpeaker,
+    Speaker,
+    VoiceAgent,
+    VoiceTurn,
+)
 from .audio_modes import (
     AudioMode,
     AudioProcessingPlan,
@@ -230,6 +237,11 @@ __all__ = [
     'VoiceProvider',
     'VoiceResilience',
     'VoiceService',
+    'VoiceAgent',
+    'VoiceTurn',
+    'Speaker',
+    'FixtureSpeaker',
+    'SessionSpeaker',
     'VoiceSessionSpec',
     'VoiceTransport',
     'VoiceTransportSession',
