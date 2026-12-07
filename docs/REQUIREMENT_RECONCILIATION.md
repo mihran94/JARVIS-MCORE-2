@@ -18,7 +18,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 | MEM-01 | Owner memory | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/memory/`<br>`tests/integration/test_memory_planner.py`<br>`tests/security/test_memory_isolation.py`<br>`tests/security/test_memory_poisoning.py`<br>`tests/unit/test_memory_store.py` |
 | CTRL-01 | Universal app and browser control | P1 | implemented | **IMPLEMENTED** | PARTIAL | `src/jarvis/control/`<br>`tests/security/test_control_safety.py` |
 | BROW-01 | Authorized browser task | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/adapters/browser.py`<br>`tests/security/test_control_safety.py` |
-| MCP-01 | Tool integration | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/mcp/`<br>`tests/unit/test_mcp_registry.py`<br>`tests/unit/test_mcp_gateway.py`<br>`tests/security/test_mcp_trust.py` |
+| MCP-01 | Tool integration | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/mcp/`<br>`tests/unit/test_mcp_registry.py`<br>`tests/unit/test_mcp_gateway.py`<br>`tests/security/test_mcp_trust.py`<br>`tests/integration/test_mcp_owner_cli.py` |
 | PA-01 | Personal assistant | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/scheduler/`<br>`src/jarvis/integrations/`<br>`tests/unit/test_scheduler_service.py`<br>`tests/security/test_scheduler_dedupe.py`<br>`tests/unit/test_integrations_google.py`<br>`tests/unit/test_integrations_gmail.py` |
 | DEV-01 | Developer studio | P2 | partial | **PARTIAL** | PARTIAL | `src/jarvis/devstudio/`<br>`src/jarvis/selfdev/selection.py`<br>`src/jarvis/selfdev/reviewer.py`<br>`tests/unit/test_devstudio_studio.py`<br>`tests/security/test_devstudio_forbidden_paths.py`<br>`tests/unit/test_selfdev_selection_priority.py`<br>`tests/security/test_selfdev_reviewer_refusal.py` |
 | DEV-SELF-01 | Owner-controlled autonomous self-development | P2 | implemented | **IMPLEMENTED** | PARTIAL | `src/jarvis/selfdev/`<br>`tests/security/test_selfdev_isolation.py`<br>`tests/security/test_isolation_backend.py` |
@@ -121,7 +121,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 - Blueprint acceptance: Registered test MCP server works under common policy; unknown/untrusted servers blocked.
 - Traceability status: `partial` → **PARTIAL**
 - Acceptance matrix says: PARTIAL
-- Note: A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. Outstanding: the registry starts empty, so no server is trusted and no real third-party MCP server has been accepted.
+- Note: A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. The owner can now accept a server through the CLI: the allow-list and the switch are persisted in the owner data root (mode 0600) and survive a restart, and a call runs through the typed broker, the policy gateway, the single-use approval and the audit trail. Outstanding: no third-party MCP server has ever been run on the owner machine - only the repository fixture - and App.open() still builds an empty registry, so the API and the HUD report no server.
 
 ### PA-01 — Personal assistant (P1)
 
