@@ -256,7 +256,16 @@ ADR-0004.
 
 ## Tests
 
+Use an environment with the pinned `test` dependencies, including `tzdata==2026.6`:
+backend scheduler tests require timezone data on Windows. Set `PYTHONPATH=src` so
+CLI subprocesses use the same checkout without an editable install. Desktop backend
+lifecycle tests serve test-owned HTML; this does not replace the separate built-HUD
+browser checks. Real file-symlink refusal cases run when creation is supported and
+report an explicit skip for Windows privilege 1314 or unsupported filesystem errors;
+metadata-driven refusal-before-IO regressions still run without that privilege.
+
 ```bat
+set PYTHONPATH=src
 python -m ruff check src tests scripts
 python -m pytest -q
 

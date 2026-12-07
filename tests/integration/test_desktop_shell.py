@@ -12,6 +12,19 @@ import pytest
 from jarvis import desktop
 from jarvis.core.errors import Refused
 
+HUD_FIXTURE = '<!doctype html><title>JARVIS backend lifecycle fixture</title>'
+
+
+@pytest.fixture(autouse=True)
+def isolated_hud_assets(tmp_path, monkeypatch):
+    """Exercise real auth/server lifecycle without requiring a frontend build."""
+    source = tmp_path / 'source-fixture'
+    hud = source / 'apps' / 'hud'
+    (hud / 'dist').mkdir(parents=True)
+    (hud / 'dist' / 'index.html').write_text(HUD_FIXTURE, encoding='utf-8')
+    monkeypatch.setattr('jarvis.app.source_root', lambda: source)
+    monkeypatch.setattr('jarvis.api.server.HUD_ROOT', hud)
+
 
 class WindowBoundary:
     def __init__(self):
@@ -43,6 +56,7 @@ class WindowBoundary:
         with httpx.Client(trust_env=False, follow_redirects=True) as client:
             response = client.get(self.url)
             assert response.status_code == 200
+            assert response.text == HUD_FIXTURE
             assert response.url.path == '/'
             origin = f'http://127.0.0.1:{urlsplit(self.url).port}'
             session = client.get(origin + '/api/session')

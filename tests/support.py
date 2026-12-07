@@ -7,6 +7,7 @@ buggy component might, then prove the execution-time gate still refuses.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -14,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from jarvis.app import App
 from jarvis.core.hashing import digest
@@ -40,6 +43,18 @@ def action_by_tool(task: dict[str, Any], tool_id: str) -> dict[str, Any]:
         if action['tool_id'] == tool_id:
             return action
     raise AssertionError(f'no action with tool_id {tool_id!r}')
+
+
+def make_file_symlink_or_skip(link: Path, target: Path) -> None:
+    """Keep real link coverage wherever supported; do not hide unrelated IO errors."""
+    try:
+        link.symlink_to(target)
+    except OSError as error:
+        if getattr(error, 'winerror', None) == 1314:
+            pytest.skip('file symlink creation unavailable: Windows privilege not held (WinError 1314)')
+        if error.errno in {errno.ENOSYS, errno.EOPNOTSUPP}:
+            pytest.skip(f'file symlink creation unsupported by this filesystem: errno {error.errno}')
+        raise
 
 
 def make_dir_link(link: Path, target: Path) -> bool:
