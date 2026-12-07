@@ -35,20 +35,23 @@ model.
 
 | Split | Utterances | Language detection | Intent recall | Intent exact | Refusal correctness | Plan validity |
 |---|---|---|---|---|---|---|
-| tuning | 80 | 80 (100 %) | 68 | 66 | 40 | 80 |
+| tuning | 80 | 80 (100 %) | 76, was 68 | 74, was 66 | 52, was 40 | 80 |
 | held out | 40 | 38 (95 %) | 33 | 33 | 33 | 40 |
 
-The language detection column was **52 and 21** before the detector was improved;
-it is **80 and 38** now. The other columns did not move, because the detector
-is not what plans.
+The language detection column was **52 and 21** before the detector was improved; it is
+**80 and 38** now. The intent columns moved because of the refusal rule below. The
+**held-out split did not move**, and that is the honest result: what it measures is a
+*paraphrase* the planner is meant to refuse, and a word list cannot tell a paraphrase
+from a request it knows. That is what a live model is for, and INT-01 stays PARTIAL
+because of it.
 
 Read that table honestly:
 
 * **Plan validity is 100 %.** Every action the planner proposes validates against the
   registered schema of its tool. Nothing is proposed that the broker would refuse.
-* **Intent recall on the tuning split is 85 %**, and on the held-out split 83 %. The
-  held-out rows are not much worse, because the six unplannable intents are refused
-  correctly in both splits.
+* **Intent recall on the tuning split is 95 %**, and on the held-out split 83 %. The
+  held-out rows measure the paraphrases the planner is meant to refuse, and a word
+  list cannot refuse a paraphrase it happens to recognise.
 * **Language detection is now 100 % on the tuning split and 95 % on the held-out
   one.** It was the weak part: 65 % and 53 %. The two rows it still misses are English
   sentences that use no word the English vocabulary knows ("browse through the
@@ -87,6 +90,25 @@ The detector now scores **structure** before vocabulary:
 
 The change was made on the tuning split. The held-out split was measured once,
 afterwards, and it moved from 53 % to 95 % on its own.
+
+## The rule that moved the intent columns
+
+The deterministic planner used to plan whatever it recognised and ignore the rest.
+"Send an email to ravi about the report" planned a **report**; "run the disk usage
+command in cmd" planned a **state check**. The owner would have been told a task
+was done that was not.
+
+The planner now refuses a request whole when it names something this build cannot
+do - weather, email, a browser, a reminder, a command, an upload - in the words the
+owner uses for them, in English, French, Tanglish and Tamil. The words are matched
+on word boundaries, because "called" is not "call", and the Tamil words are matched
+as whole tokens, because a Tamil word ends in a combining vowel sign and a regex
+word boundary does not see one.
+
+That is a **safety** rule, not a comprehension rule: it refuses more, it never
+guesses more. The held-out split, which measures the paraphrases the planner is
+meant to refuse, did not move - a word list cannot tell a paraphrase from a request
+it knows, and that is exactly what a live model is for.
 
 ## What the set found and what was fixed
 
