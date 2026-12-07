@@ -1,23 +1,14 @@
 # HUD UI review sheet
 
-**Build commit:** `69dc5db790664ba9594970c98ac69d6f31095024`
-**Rendered against:** http://127.0.0.1:44619/
+**Build commit:** `12bc210e0c1a7b44b78c3ae309377b3681bb2bcd`
+**Rendered against:** http://127.0.0.1:52987/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 120 passed, 0 failed, 120 total.
 
 ## Uncommitted changes at build time
 
-The tree was not clean when this review was captured:
-
-- ` M apps/hud/src/__tests__/VoicePanel.test.tsx`
-- ` M apps/hud/src/components/VoicePanel.tsx`
-- ` M apps/hud/src/types.ts`
-- ` M scripts/hud_interaction_review.py`
-- ` M src/jarvis/__main__.py`
-- ` M src/jarvis/voice_console.py`
-- ` M tests/integration/test_voice_turn_api.py`
-- ` M tests/unit/test_voice_console.py`
+The tree was clean.
 
 ## Measured results
 
