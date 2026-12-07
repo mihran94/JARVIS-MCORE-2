@@ -115,6 +115,9 @@ class App:
     #: The guided setup, computed from the live state of this installation.
     setup: Any = None
     mission_runner: Any = None
+    #: The live voice transports, so the readiness report can read their real state
+    #: instead of guessing it from the wiring.
+    voice_transports: Any = None
 
     @classmethod
     def open(
@@ -283,6 +286,7 @@ class App:
                 dev_root=data_root / 'selfdev',
             ),
             voice=voice_service,
+            voice_transports=live_transports,
             provider_settings=provider_settings,
             creative=build_creative_studio(workspace=data_root / 'creative'),
             youtube=build_youtube_studio(db=db, workspace=data_root / 'youtube'),

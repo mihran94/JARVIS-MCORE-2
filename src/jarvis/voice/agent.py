@@ -220,6 +220,8 @@ class VoiceAgent:
             return 'I did not run anything.'
         if status == 'SUCCEEDED':
             text = f'Done. {goal} is finished.'
+        elif status == 'WAITING_APPROVAL':
+            text = 'I need your approval before I do that, so I stopped there.'
         elif status == 'NEEDS_RECONCILIATION':
             text = (
                 'The task may or may not have taken effect, so I am not saying it is done. '
