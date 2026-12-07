@@ -431,6 +431,41 @@ h3 {
   border-color: rgba(255, 176, 32, 0.6);
 }
 
+/* The voice turn states: an answered turn, a turn the wake gate ignored, and a
+   turn that was refused. They are not task states, so they get their own names
+   rather than borrowing the colour of one. */
+.badge[data-s='answered'] {
+  color: var(--ok);
+  border-color: rgba(61, 220, 151, 0.45);
+}
+
+.badge[data-s='ignored'] {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.badge[data-s='refused'] {
+  color: var(--danger);
+  border-color: rgba(255, 77, 94, 0.45);
+}
+
+/* The voice panel sits on its own row above the command line. */
+.voice-strip {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  margin-bottom: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.voice-answer {
+  margin-top: 0.25rem;
+}
+
 /* An empty state is a sentence, not a box. A dashed frame around it reads as
    an error, and there is nothing wrong here: the thing is simply not set up. */
 .not-configured {
@@ -855,8 +890,10 @@ h3 {
   max-width: min(640px, 92vw);
   /* The dialog is above the command bar and the compact corner, and it keeps
      its height clear of both, so the last provider row is never hidden behind
-     the bar. */
-  max-height: min(84vh, calc(100vh - var(--bottombar-h) - 4rem));
+     the bar. The bar's own measured height is used, not its nominal one: the
+     bar grows when it wraps or when the font is larger, and a dialog sized for
+     the nominal height would then sit under it. */
+  max-height: min(84vh, calc(100vh - var(--bottombar-offset, var(--bottombar-h)) - 5rem));
   overflow-y: auto;
   z-index: 200;
 }

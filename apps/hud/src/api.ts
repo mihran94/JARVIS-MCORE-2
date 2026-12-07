@@ -26,6 +26,8 @@ import type {
   StatusResponse,
   SystemStats,
   TaskView,
+  VoiceStatus,
+  VoiceTurnRecord,
 } from './types';
 
 const CSRF_HEADER = 'X-Jarvis-CSRF';
@@ -208,6 +210,14 @@ export const api = {
 
   // --------------------------------------------------- delivered phases (read-only)
   extendedCapabilities: () => request<Record<string, unknown>>('/api/capabilities/extended'),
+
+  // ------------------------------------------------------------------- voice
+  voiceStatus: () => request<VoiceStatus>('/api/voice/status'),
+  voiceTurn: (text: string, wake = 'auto') =>
+    request<VoiceTurnRecord>('/api/voice/turn', {
+      method: 'POST',
+      body: JSON.stringify({ text, wake }),
+    }),
 
   // ------------------------------------------------------------------ selfdev
   selfDevStatus: () => request<SelfDevStatus>('/api/selfdev/status'),

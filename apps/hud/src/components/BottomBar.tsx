@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Capabilities, StatusResponse } from '../types';
 import { formatBytes } from '../derive';
 import { ProviderSettings } from './ProviderSettings';
+import { VoicePanel } from './VoicePanel';
 
 interface BottomBarProps {
   stopped: boolean;
@@ -28,6 +29,7 @@ export function BottomBar({
   onOpenSettings,
 }: BottomBarProps) {
   const [value, setValue] = useState('');
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const footerRef = useRef<HTMLElement>(null);
 
@@ -64,6 +66,12 @@ export function BottomBar({
 
   return (
     <footer className="bottombar" ref={footerRef}>
+      {/* The voice panel opens above the command line, so it never covers the
+          command bar and the footer keeps its own measured height. */}
+      {voiceOpen ? <VoicePanel /> : null}
+
+      {/* The microphone is still not configured, so the button still says so.
+          The voice panel beside it is a typed turn: it never claims a microphone. */}
       <button
         type="button"
         className="btn"
@@ -129,6 +137,20 @@ export function BottomBar({
         />
         <button type="submit" className="btn primary" disabled={busy || value.trim().length === 0}>
           Send
+        </button>
+        {/* The voice toggle lives inside the command row on purpose: one more
+            button in the bar itself pushed the last one onto a second line and
+            made the bar taller than the dialog clears it. */}
+        <button
+          type="button"
+          className={voiceOpen ? 'btn primary' : 'btn'}
+          aria-expanded={voiceOpen}
+          aria-controls="voice-panel"
+          data-testid="voice-toggle"
+          onClick={() => setVoiceOpen((open) => !open)}
+          title="The voice agent: a typed turn, the wake gate and the spoken answer"
+        >
+          Voice
         </button>
       </form>
 

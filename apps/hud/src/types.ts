@@ -456,3 +456,65 @@ export interface MobileBindStatus {
   policy?: Record<string, unknown>;
   note?: string;
 }
+// ---------------------------------------------------------------------- voice
+export interface VoiceProviderRow {
+  provider_id: string;
+  title: string;
+  credential: 'present' | 'missing';
+  owner_enabled: boolean;
+  transport_available: boolean;
+  live_audio: boolean;
+  languages: string[];
+  spending_cap: number;
+  spent: number;
+  can_incur_charges: boolean;
+  blocked_reason: string;
+  is_primary: boolean;
+}
+
+export interface VoiceTransportRow {
+  state: string;
+  detail: string;
+  authorised: boolean;
+  opened_sessions: number;
+  live_sessions: number;
+  evidence: string;
+}
+
+export interface VoiceStatus {
+  providers: VoiceProviderRow[];
+  transports: Record<string, VoiceTransportRow>;
+  devices: { backend: string; state: string; detail: string; device_count: number };
+  wake: { phrases: string[]; typed_turn: string; acoustic_detector: string; acoustic_detail: string };
+  usage: Record<string, unknown>;
+  capabilities: Record<string, unknown>;
+  live_sessions: number;
+  note: string;
+}
+
+export interface VoiceTurnRecord {
+  status: string;
+  wake_triggered: boolean;
+  wake_mode: string;
+  transcript: string;
+  transcript_source: string;
+  goal: string;
+  answer: string;
+  reply_language: string;
+  task_id: string | null;
+  task_status: string | null;
+  task_error_code: string | null;
+  actions: Array<{
+    action_id: string;
+    tool_id: string;
+    risk: string;
+    status: string;
+    action_hash: string;
+    error_detail: string | null;
+  }>;
+  spoken_chunks: number;
+  speaker: string;
+  audio_written: boolean;
+  reason: string;
+}
+
