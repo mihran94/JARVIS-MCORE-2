@@ -9,7 +9,10 @@
 
    1. It is a layer, not a redesign. The palette, the rhythm and every text
       colour still come from `design/tokens.css`. This file never sets a text
-      colour, so no colour pair the design-token test measures can move.
+      colour, so the declared pairs keep their text colours. The panel behind a
+      text does become translucent, so a ratio measured on a rendered panel
+      moves a little - the design-token test measures the declared pairs, and
+      every one of them keeps its AA target.
    2. Every colour here is a design token, or a transparent mix of one. There is
       no raw hex in this file, so a colour can never exist here and nowhere else.
    3. Every animation here is switched off by the `prefers-reduced-motion`

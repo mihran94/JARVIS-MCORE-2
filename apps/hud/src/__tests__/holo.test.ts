@@ -237,9 +237,14 @@ describe('the holographic palette', () => {
     }
   });
 
-  it('never restyles text, so no measured colour pair can move', () => {
+  it('never restyles text, so the declared text colours do not change', () => {
     // A text colour would be a bare "color:" property. "border-color:" and
     // "background-color:" are not, and are deliberately not matched here.
+    //
+    // This says nothing about the backdrop: the panels behind a text do become
+    // translucent, so a ratio measured on a rendered panel moves a little. The
+    // design-token test measures the declared pairs against their AA target,
+    // and that is where the contrast is proved.
     expect(holoCss, 'the layer must not set a text colour').not.toMatch(/(?:^|[;{ \n])color\s*:/);
   });
 });
