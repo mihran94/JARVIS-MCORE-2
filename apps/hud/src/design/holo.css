@@ -358,3 +358,23 @@ body .brand-mark {
     animation: none !important;
   }
 }
+
+/* ------------------------------------------------------------- aura frame */
+/* A luminous edge around the whole viewport: the console reads as one object
+   sitting on the grid, whatever size the window is. */
+html::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--mc-holo-cyan) 20%, transparent),
+    inset 0 0 44px -22px color-mix(in srgb, var(--mc-holo-violet) 55%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-mark {
+    animation: none !important;
+  }
+}

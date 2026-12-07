@@ -65,11 +65,16 @@ body {
      (header, main, control/self-development, footer) and the page scrolls to reach
      them. Each panel keeps its own internal scroll, so nothing is ever clipped.
      `height: auto` matters: a fixed-height flex container would let the extra row be
-     squeezed and overlap the sticky footer. */
+     squeezed and overlap the sticky footer.
+
+     The command bar is fixed, so the page keeps its height clear of it: without
+     this the last row of the scrolled page sits behind the bar and cannot be
+     read. */
   display: flex;
   flex-direction: column;
   height: auto;
   min-height: 100vh;
+  padding-bottom: var(--bottombar-h);
 }
 
 h1,
@@ -134,14 +139,23 @@ h3 {
 }
 
 /* ------------------------------------------------------------------ top */
+/* The top bar is the application's own face: in the desktop window it is the
+   first thing the owner sees, so it is glass with a luminous edge rather than a
+   flat strip. */
 .topbar {
   display: flex;
   align-items: center;
   gap: 1rem;
   flex-wrap: wrap;
-  padding: 0.6rem 1rem;
-  background: linear-gradient(180deg, #0b1420, #070c13);
-  border-bottom: 1px solid var(--line);
+  padding: 0.7rem 1rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--mc-bg-surface-raised) 76%, transparent),
+    color-mix(in srgb, var(--mc-bg-base) 92%, transparent)
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--mc-holo-cyan) 20%, var(--line));
+  box-shadow: 0 12px 28px -20px color-mix(in srgb, var(--mc-holo-cyan) 70%, transparent);
+  backdrop-filter: blur(10px);
 }
 
 .brand {
@@ -151,11 +165,13 @@ h3 {
 }
 
 .brand-mark {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #9be7ff, var(--accent) 60%, #0a3a52);
-  box-shadow: 0 0 12px rgba(55, 200, 255, 0.7);
+  box-shadow:
+    0 0 18px rgba(55, 200, 255, 0.85),
+    0 0 5px rgba(155, 231, 255, 0.95);
 }
 
 .phase-tag {
@@ -213,8 +229,10 @@ h3 {
   gap: 0.75rem;
   padding: 0.75rem;
   overflow: hidden;
-  /* A definite height so the panels scroll internally rather than growing without bound. */
-  height: 58vh;
+  /* A definite height so the panels scroll internally rather than growing without bound.
+     It is tall enough for the task detail and its approval buttons to be seen
+     without scrolling, which is the whole point of the middle column. */
+  height: 66vh;
   min-height: 320px;
   flex: 0 0 auto;
 }
@@ -226,6 +244,10 @@ h3 {
   padding: 0.9rem;
   overflow-y: auto;
   min-height: 0;
+  /* The panel fits the row it is in. A panel taller than its row is cut at the
+     top and at the bottom, and a heading cut in half reads as a broken page
+     rather than as more content below. */
+  max-height: 100%;
 }
 
 .panel.center {
@@ -387,23 +409,47 @@ h3 {
   border-color: rgba(255, 176, 32, 0.6);
 }
 
+/* An empty state is a sentence, not a box. A dashed frame around it reads as
+   an error, and there is nothing wrong here: the thing is simply not set up. */
 .not-configured {
-  border: 1px dashed var(--line);
-  border-radius: 6px;
-  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  padding: 0.15rem 0 0.15rem 0.6rem;
   color: var(--muted);
   font-size: 0.8rem;
-  background: #080d14;
+  background: transparent;
+}
+
+/* A panel whose content is longer than the panel gets a soft shade at its
+   bottom edge, so a row that ends there reads as "there is more" rather than
+   as something that broke. */
+.panel {
+  box-shadow: inset 0 -14px 14px -14px rgba(0, 0, 0, 0.75);
 }
 
 /* ------------------------------------------------------------------ core */
 .core {
   position: relative;
-  width: min(210px, 46vw);
+  width: min(184px, 42vw);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
-  margin: 0.4rem 0 0.8rem;
+  margin: 0.3rem 0 0.6rem;
+  transition: width 220ms ease;
+}
+
+/* When an action is waiting for the owner, the decoration gives up its space.
+   The approval card is what the owner came for, and it must not be below the
+   fold; the ring is the state, and the state is already written in words next
+   to it. */
+.panel.center:has(.action-card) .core {
+  width: min(108px, 32vw);
+  margin: 0.1rem 0 0.3rem;
+}
+
+.panel.center:has(.action-card) .core-ring {
+  animation-duration: 9s;
 }
 
 .core-ring {
@@ -762,6 +808,14 @@ h3 {
   padding: 0 0.75rem 0.75rem;
   flex: 1 1 auto;
   min-height: 0;
+  align-items: stretch;
+}
+
+.grid-extra > .panel {
+  /* The row is the leftover space; a panel may not be taller than the row it
+     sits in, or its heading is cut in half. */
+  max-height: 100%;
+  min-height: 0;
 }
 
 .mission-workflows {
@@ -918,6 +972,13 @@ h3 {
     overflow: visible;
   }
 
+  /* On one column the workspace comes first. The queue and the metrics are
+     secondary, and the owner should not have to scroll past them to reach the
+     task they are working on. */
+  .grid > .panel.center {
+    order: -1;
+  }
+
   .clock {
     margin-left: 0;
   }
@@ -925,7 +986,8 @@ h3 {
 
 @media (prefers-reduced-motion: reduce) {
   .core-ring,
-  .core-ring.inner {
+  .core-ring.inner,
+  .boot-mark {
     animation: none !important;
   }
 
@@ -1067,6 +1129,42 @@ h3 {
   background: var(--panel-2);
 }
 
+/* The camera preview is useful, but it is not the thing the owner came for.
+   It is a compact strip: the title, the state and the button on one line. */
+.local-camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  width: 100%;
+  max-width: 34rem;
+  margin: 0.15rem 0 0.35rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #080d14;
+  text-align: left;
+}
+
+.local-camera .camera-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1 1 auto;
+}
+
+.local-camera .camera-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.local-camera .camera-privacy {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
 .camera-head {
   display: flex;
   flex-wrap: wrap;
@@ -1122,6 +1220,14 @@ h3 {
 .command input:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+
+/* Every other control gets the same ring: a select, a link, a checkbox and a
+   text field are all things the owner uses with a keyboard. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: 4px;
 }
 
 .btn[aria-pressed='true'],
@@ -1223,3 +1329,65 @@ h3 {
   height: 6px;
   accent-color: var(--mc-accent-primary);
 }
+/* ------------------------------------------------------------------ boot */
+/* The desktop window paints before the app does, so the first frame is a
+   splash in the same hologram the console uses. It disappears the moment the
+   console is really there, so it is never a second thing on the screen. */
+#boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  background: radial-gradient(
+    120% 90% at 50% 30%,
+    var(--mc-bg-surface-raised),
+    var(--mc-bg-base) 70%
+  );
+  color: var(--mc-text-primary);
+  font-family: var(--mono);
+  transition: opacity 320ms ease;
+}
+
+body:has(.topbar) #boot-splash,
+body:has(.compact-corner) #boot-splash {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    color-mix(in srgb, var(--mc-text-primary) 78%, var(--mc-accent-primary)),
+    var(--mc-accent-primary) 60%,
+    var(--mc-bg-base)
+  );
+  box-shadow: 0 0 28px color-mix(in srgb, var(--mc-accent-primary) 70%, transparent);
+  animation: holo-boot-breathe 9s ease-in-out infinite;
+}
+
+.boot-title {
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--mc-accent-primary);
+}
+
+.boot-line {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: var(--mc-text-muted);
+}
+
+@keyframes holo-boot-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
