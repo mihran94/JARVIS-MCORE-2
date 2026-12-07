@@ -108,11 +108,12 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
             credential: {row.credential} · transport: {row.transport_available ? 'wired' : 'not wired'} ·
             live audio: {row.live_audio ? 'yes' : 'no'} · languages: {row.languages.join(', ') || 'none'}
           </div>
+          {row.free_tier_verified && <p className="notice" data-kind="ok">Verified Free tier · Gemini Chat and Voice enabled</p>}
           <div className="muted">
             spending cap: {row.spending_cap} · spent: {row.spent} · a request on this path{' '}
             {row.can_incur_charges ? 'can incur charges' : 'is free'}
           </div>
-          {row.blocked_reason ? <div className="not-configured">blocked: {row.blocked_reason}</div> : null}
+          {row.blocked_reason && !row.free_tier_verified ? <div className="not-configured">blocked: {row.blocked_reason}</div> : null}
           <div className="provider-actions">
             <button
               type="button"

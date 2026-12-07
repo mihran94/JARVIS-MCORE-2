@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { Capabilities, StatusResponse } from '../types';
-import { formatBytes } from '../derive';
-import { ProviderSettings } from './ProviderSettings';
-
 interface BottomBarProps {
   stopped: boolean;
   busy: boolean;
   stopPending?: boolean;
   canCancelTask: boolean;
+  onOpenVoice: () => void;
+  geminiReady?: boolean;
+  chatMode?: boolean;
+  onChatMode?: (enabled: boolean) => void;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onResume: () => void;
   onCancelTask: () => void;
-  onOpenSettings: () => void;
 }
 
 export function BottomBar({
@@ -21,14 +20,17 @@ export function BottomBar({
   busy,
   stopPending = false,
   canCancelTask,
+  onOpenVoice,
+  geminiReady = false,
+  chatMode = false,
+  onChatMode,
   onSubmit,
   onStop,
   onResume,
   onCancelTask,
-  onOpenSettings,
 }: BottomBarProps) {
   const [value, setValue] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const footerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -64,46 +66,6 @@ export function BottomBar({
 
   return (
     <footer className="bottombar" ref={footerRef}>
-      <button
-        type="button"
-        className="btn"
-        disabled
-        aria-disabled="true"
-        title="Microphone is not configured in Phase 1"
-      >
-        Mic: not configured
-      </button>
-      <button
-        type="button"
-        className="btn"
-        disabled
-        aria-disabled="true"
-        title="Stopping speech needs a live voice provider; nothing is being spoken"
-      >
-        Stop speaking: not configured
-      </button>
-
-      <button
-        type="button"
-        className="btn"
-        data-testid="cancel-task"
-        disabled={busy || !canCancelTask}
-        title={canCancelTask ? 'Cancel the selected task' : 'Select a task to cancel it'}
-        onClick={onCancelTask}
-      >
-        Cancel task
-      </button>
-
-      {stopped ? (
-        <button type="button" className="btn primary" disabled={busy} onClick={onResume}>
-          Resume execution
-        </button>
-      ) : (
-        <button type="button" className="btn danger" disabled={stopPending} aria-busy={stopPending} onClick={onStop}>
-          {stopPending ? 'Stopping…' : 'Emergency stop'}
-        </button>
-      )}
-
       <form
         className="command"
         autoComplete="off"
@@ -117,150 +79,68 @@ export function BottomBar({
         <label className="visually-hidden" htmlFor="command-input">
           Command or goal
         </label>
-        <input
+        <textarea
           id="command-input"
           ref={inputRef}
           name="command"
-          type="text"
+          rows={2}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+              event.preventDefault();
+              if (!busy && value.trim()) event.currentTarget.form?.requestSubmit();
+            }
+          }}
           maxLength={2000}
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          placeholder="Type a goal, e.g. check my PC and create a system report"
+          placeholder="Message JARVIS"
         />
+        {geminiReady && <select className="chat-mode" aria-label="Command mode" value={chatMode ? 'chat' : 'task'}
+          onChange={(event) => onChatMode?.(event.target.value === 'chat')}>
+          <option value="chat">Gemini Chat</option><option value="task">Task</option>
+        </select>}
+        <button type="button" className="btn voice-trigger" onClick={onOpenVoice}>Voice</button>
         <button type="submit" className="btn primary" disabled={busy || value.trim().length === 0}>
           Send
         </button>
       </form>
 
-      <button
-        type="button"
-        className="btn"
-        disabled
-        aria-disabled="true"
-        title="File staging is not configured yet; a dropped file is never read or uploaded"
-      >
-        Stage files: not configured
-      </button>
-      <button type="button" className="btn" onClick={onOpenSettings}>
-        Settings
-      </button>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
-          if (document.fullscreenElement) {
-            void document.exitFullscreen();
-          } else {
-            void document.documentElement.requestFullscreen().catch(() => undefined);
-          }
-        }}
-      >
-        Fullscreen
-      </button>
-    </footer>
-  );
-}
+      <div className="dock-tools">
+        <button
+          type="button"
+          className="btn"
+          data-testid="cancel-task"
+          disabled={busy || !canCancelTask}
+          title={canCancelTask ? 'Cancel the selected task' : 'Select a task to cancel it'}
+          onClick={onCancelTask}
+        >
+          Cancel task
+        </button>
 
-interface SettingsDialogProps {
-  open: boolean;
-  capabilities: Capabilities | null;
-  status: StatusResponse | null;
-  onClose: () => void;
-  onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
-}
-
-export function SettingsDialog({
-  open,
-  capabilities,
-  status,
-  onClose,
-  onNotice,
-}: SettingsDialogProps) {
-  if (!open) return null;
-  const limits = capabilities?.limits;
-
-  return (
-    <dialog open className="settings-dialog">
-      <h2>Settings</h2>
-      <h3>Providers, credentials and spending</h3>
-      <p className="muted">
-        A credential is stored on this machine and is never shown again. The check is local,
-        so it never calls the provider. A provider stays blocked until the credential is
-        there, the owner has enabled it and the spending cap allows it.
-      </p>
-      <ProviderSettings onNotice={onNotice} />
-
-      <dl className="metrics compact">
-        <div>
-          <dt>Phase</dt>
-          <dd>{capabilities?.phase ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Profile</dt>
-          <dd>{capabilities?.profile ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Locales</dt>
-          <dd>{capabilities?.locales.join(', ') ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Max actions / task</dt>
-          <dd>{limits?.max_actions ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Max tool calls / task</dt>
-          <dd>{limits?.max_tool_calls ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Max runtime / task</dt>
-          <dd>{limits ? `${limits.max_runtime_seconds} s` : '--'}</dd>
-        </div>
-        <div>
-          <dt>Max cost / task</dt>
-          <dd>{limits?.max_cost ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Max output</dt>
-          <dd>{limits ? formatBytes(limits.max_output_bytes) : '--'}</dd>
-        </div>
-        <div>
-          <dt>Workspace</dt>
-          <dd>{status?.workspace ?? '-'}</dd>
-        </div>
-      </dl>
-
-      <h3>Registered tools</h3>
-      <ul className="list">
-        {(capabilities?.tools ?? []).map((tool) => (
-          <li key={tool.tool_id}>
-            <div className="row-head">
-              <span>
-                {tool.tool_id} v{tool.version}
-              </span>
-              <span className="badge" data-s="RUNNING">
-                {tool.risk}
-              </span>
-            </div>
-            <div className="muted">{tool.title}</div>
-            <div className="task-id">effects: {tool.effects.join(', ')}</div>
-          </li>
-        ))}
-      </ul>
-
-      <h3>Not configured in Phase 1</h3>
-      <ul className="list">
-        {(capabilities?.not_configured ?? []).map((name) => (
-          <li key={name} className="muted">
-            {name}
-          </li>
-        ))}
-      </ul>
-
-      <div className="btn-row">
-        <button type="button" className="btn primary" onClick={onClose}>
-          Close
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            if (document.fullscreenElement) {
+              void document.exitFullscreen();
+            } else {
+              void document.documentElement.requestFullscreen().catch(() => undefined);
+            }
+          }}
+        >
+          Fullscreen
         </button>
       </div>
-    </dialog>
+
+      {stopped ? (
+        <button type="button" className="btn primary" disabled={busy} onClick={onResume}>
+          Resume execution
+        </button>
+      ) : (
+        <button type="button" className="btn danger" disabled={stopPending} aria-busy={stopPending} onClick={onStop}>
+          {stopPending ? 'Stopping…' : 'Emergency stop'}
+        </button>
+      )}
+    </footer>
   );
 }

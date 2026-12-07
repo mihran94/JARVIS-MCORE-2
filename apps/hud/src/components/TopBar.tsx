@@ -1,18 +1,18 @@
 import type { CoreState } from '../types';
 import { ALL_STATES, UNAVAILABLE_STATES, formatTime } from '../derive';
-import type { Mode } from '../design/placement';
+import { SettingsButton } from './SettingsDialog';
 
 interface TopBarProps {
+  geminiReady?: boolean;
   connected: boolean;
   wsOpen: boolean;
   provider: string | null;
   stopped: boolean;
   now: Date;
-  mode: Mode;
-  onToggleMode: () => void;
+  onOpenSettings: () => void;
 }
 
-export function TopBar({ connected, wsOpen, provider, stopped, now, mode, onToggleMode }: TopBarProps) {
+export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopped, now, onOpenSettings }: TopBarProps) {
   const connState = connected ? 'ok' : 'danger';
   const connText = connected
     ? wsOpen
@@ -25,20 +25,9 @@ export function TopBar({ connected, wsOpen, provider, stopped, now, mode, onTogg
       <div className="brand">
         <span className="brand-mark" aria-hidden="true" />
         <h1>JARVIS M-CORE 2.0</h1>
-        <span className="phase-tag">Phase 1</span>
-      </div>
-      <div className="clock" aria-live="off">
-        {now.toLocaleString(undefined, {
-          weekday: 'short',
-          year: 'numeric',
-          month: 'short',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })}
       </div>
       <div className="topbar-status">
+        {geminiReady && <span className="pill" data-state="ok">Gemini: configured (Free tier)</span>}
         <span className="pill" data-state={connState}>
           {connText}
         </span>
@@ -48,16 +37,29 @@ export function TopBar({ connected, wsOpen, provider, stopped, now, mode, onTogg
         <span className="pill" data-state={stopped ? 'danger' : 'ok'}>
           {stopped ? 'Execution: STOPPED' : 'Execution: enabled'}
         </span>
-        <button
-          type="button"
-          className="btn"
-          data-testid="mode-toggle"
-          onClick={onToggleMode}
-        >
-          {mode === 'workspace' ? 'Compact corner' : 'Mission workspace'}
-        </button>
+      </div>
+      <div className="header-tools">
+        <time className="clock" dateTime={now.toISOString()} title={now.toLocaleString()}>
+          {now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+        </time>
+        <SettingsButton onClick={onOpenSettings} />
       </div>
     </header>
+  );
+}
+
+export function CoreLens({ state }: { state: CoreState }) {
+  return (
+    <div className="core" data-state={state} role="img" aria-label={`Core state: ${state}`}>
+      <div className="core-ring" />
+      <div className="core-ring inner" />
+      <span className="core-orbit" aria-hidden="true" />
+      <svg className="core-monogram" viewBox="0 0 64 64" aria-hidden="true">
+        <path className="core-prism" d="M32 5 54 18v28L32 59 10 46V18Z" />
+        <path className="core-monogram-echo" d="M20 43V22l12 12 12-12v21" />
+        <path className="core-monogram-letter" d="M20 43V22l12 12 12-12v21" />
+      </svg>
+    </div>
   );
 }
 
@@ -68,30 +70,33 @@ interface CorePanelProps {
 
 export function CorePanel({ state, detail }: CorePanelProps) {
   return (
-    <>
-      <div className="core" data-state={state} role="img" aria-label={`Core state: ${state}`}>
-        <div className="core-ring" />
-        <div className="core-ring inner" />
-        <div className="core-label">{state.toUpperCase()}</div>
+    <div className="core-summary" data-state={state}>
+      <CoreLens state={state} />
+      <div className="core-copy">
+        <h2>Holographic Core</h2>
+        <strong className="core-label">{state.toUpperCase()}</strong>
+        <p className="core-detail">{detail}</p>
       </div>
-      <p className="core-detail">{detail}</p>
-      <ul className="state-legend">
-        {ALL_STATES.map((name) => {
-          const available = !UNAVAILABLE_STATES.has(name);
-          return (
-            <li
-              key={name}
-              data-state={name}
-              data-available={String(available)}
-              data-active={String(name === state)}
-              title={available ? '' : 'Not available in Phase 1: no microphone or live voice provider.'}
-            >
-              {name}
-            </li>
-          );
-        })}
-      </ul>
-    </>
+      <details className="disclosure core-states">
+        <summary>Core states</summary>
+        <ul className="state-legend">
+          {ALL_STATES.map((name) => {
+            const available = !UNAVAILABLE_STATES.has(name);
+            return (
+              <li
+                key={name}
+                data-state={name}
+                data-available={String(available)}
+                data-active={String(name === state)}
+                title={available ? '' : 'Live conversation is off.'}
+              >
+                {name}
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    </div>
   );
 }
 

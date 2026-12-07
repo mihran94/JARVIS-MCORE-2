@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, HudError, setCsrfToken } from './api';
 import type {
   AuditResponse,
+  CoreState,
   Capabilities,
   SessionInfo,
   StatusResponse,
@@ -14,38 +15,19 @@ import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
 import { TaskDetail } from './components/TaskDetail';
-import { BottomBar, SettingsDialog } from './components/BottomBar';
+import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
+import { VoiceDialog } from './components/VoiceDialog';
+import { BottomBar } from './components/BottomBar';
+import { SettingsDialog } from './components/SettingsDialog';
 import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
-import { LocalCamera } from './components/LocalCamera';
-import { CompactCorner } from './components/CompactCorner';
+import { LocalDevices } from './components/LocalDevices';
 import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
-import {
-  readStoredCorner,
-  readStoredMode,
-  writeStoredCorner,
-  writeStoredMode,
-  type Corner,
-  type Mode,
-} from './design/placement';
-
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
 
 const POLL_INTERVAL_MS = 5000;
 const WS_RETRY_MS = 3000;
-
-/** The task statuses that mean the mission is still live. */
-const LIVE_STATUSES = ['RECEIVED', 'PLANNED', 'WAITING_APPROVAL', 'QUEUED', 'RUNNING', 'VERIFYING'];
-
-/** Storage can be refused by the browser; the HUD still works without it. */
-function safeStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 export default function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -62,10 +44,15 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [stopPending, setStopPending] = useState(false);
   const stopInFlight = useRef(false);
+  const [geminiReady, setGeminiReady] = useState(false);
+  const [chatMode, setChatMode] = useState(true);
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const turnSequence = useRef(0);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voicePhase, setVoicePhase] = useState<CoreState | null>(null);
+  const [settingsSection, setSettingsSection] = useState<'providers' | 'workspace' | 'voice'>('providers');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const [mode, setMode] = useState<Mode>(() => readStoredMode(safeStorage()));
-  const [corner, setCorner] = useState<Corner>(() => readStoredCorner(safeStorage()));
 
   const sessionRef = useRef<SessionInfo | null>(null);
 
@@ -95,12 +82,14 @@ export default function App() {
         setCsrfToken(info.csrf_token);
         setSession(info);
       }
-      const [nextStatus, nextSystem, nextCapabilities, nextAudit] = await Promise.all([
+      const [nextStatus, nextSystem, nextCapabilities, nextAudit, nextGemini] = await Promise.all([
         api.status(),
         api.system(),
         api.capabilities(),
         api.audit(40),
+        api.geminiStatus().catch(() => ({ ready: false })),
       ]);
+      setGeminiReady(nextGemini.ready);
       setStatus(nextStatus);
       setSystem(nextSystem);
       setCapabilities(nextCapabilities);
@@ -282,15 +271,22 @@ export default function App() {
       const text = raw.trim();
       if (!text) return;
 
+      const id = ++turnSequence.current;
+      setTurns((current) => [...current.slice(-29), { id, prompt: text, reply: null }]);
+      const reply = (message: string) => {
+        setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
+      };
+
       const local = matchLocalCommand(text);
       if (local) {
+        reply(local.message);
         if (local.kind === 'focus-tasks') {
-          document.getElementById('task-list')?.scrollIntoView({ block: 'nearest' });
+          setSettingsSection('workspace'); setSettingsOpen(true);
           setNotice({ kind: 'ok', text: local.message });
           return;
         }
         if (local.kind === 'open-settings') {
-          setSettingsOpen(true);
+          setSettingsSection('providers'); setSettingsOpen(true);
           setNotice({ kind: 'ok', text: local.message });
           return;
         }
@@ -298,42 +294,42 @@ export default function App() {
           onStop();
           return;
         }
+        if (local.kind === 'mute-voice') { setVoiceOpen(false); setVoicePhase(null); }
+        if (local.kind === 'open-voice') setVoiceOpen(true);
         setNotice({ kind: 'warn', text: local.message });
         return;
       }
 
       void guarded(async () => {
-        const result = await api.createTask(text, 'en', 'text');
-        setSelectedTaskId(result.task.task_id);
-        setSelectedTask(result);
-        const pending = result.actions.filter((action) => action.status === 'proposed').length;
-        setNotice({
-          kind: pending ? 'warn' : 'ok',
-          text: pending
+        try {
+          if (geminiReady && chatMode) {
+            const response = await api.geminiTurn(text);
+            reply(response.text);
+            return;
+          }
+          const locale = /[\u0B80-\u0BFF]/.test(text) ? 'ta' : 'en';
+          const result = await api.createTask(text, locale, 'text');
+          setSelectedTaskId(result.task.task_id);
+          setSelectedTask(result);
+          const pending = result.actions.filter((action) => action.status === 'proposed').length;
+          const message = pending
             ? `Planned ${result.actions.length} action(s); ${pending} need your exact approval before anything runs.`
-            : `Planned ${result.actions.length} read-only action(s) and queued the task.`,
-        });
+            : `Planned ${result.actions.length} read-only action(s) and queued the task.`;
+          reply(message);
+          setNotice({ kind: pending ? 'warn' : 'ok', text: message });
+        } catch (error) {
+          reply(error instanceof Error ? error.message : 'Task submission failed.');
+          throw error;
+        }
       });
     },
-    [guarded, onStop],
+    [guarded, onStop, geminiReady, chatMode],
   );
 
   const core = deriveCoreState(status, connected, loaded);
-  const cameraEnabled = connected && wsOpen && session !== null
+  const devicesAvailable = connected && wsOpen && session !== null
     && session.expires_at * 1000 > now.getTime() && status?.stopped === false && !stopPending;
-
-  const toggleMode = useCallback(() => {
-    setMode((current) => {
-      const next: Mode = current === 'workspace' ? 'compact' : 'workspace';
-      writeStoredMode(safeStorage(), next);
-      return next;
-    });
-  }, []);
-
-  const changeCorner = useCallback((next: Corner) => {
-    setCorner(next);
-    writeStoredCorner(safeStorage(), next);
-  }, []);
+  const cameraEnabled = devicesAvailable && !settingsOpen && !voiceOpen;
 
   const onCancelSelected = useCallback(() => {
     if (!selectedTask) return;
@@ -344,68 +340,68 @@ export default function App() {
     selectedTask && !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(selectedTask.task.status),
   );
 
-  /** The task the compact assistant reports: the selected one, else the live one. */
-  const activeTask = useMemo(() => {
-    if (!status) return null;
-    if (selectedTask) {
-      const match = status.tasks.find((task) => task.task_id === selectedTask.task.task_id);
-      if (match) return match;
-    }
-    return (
-      status.tasks.find((task) => LIVE_STATUSES.includes(task.status)) ?? status.tasks[0] ?? null
-    );
-  }, [status, selectedTask]);
-
   const notify = useCallback((kind: 'ok' | 'warn' | 'error', text: string) => {
     setNotice({ kind, text });
   }, []);
 
   return (
     <>
-      <a className="skip-link" href={mode === 'compact' ? '#compact-command-input' : '#command-input'}>
+      <a className="skip-link" href="#command-input">
         Skip to command input
       </a>
 
-      {mode === 'compact' ? (
-        <CompactCorner
-          corner={corner}
-          onCornerChange={changeCorner}
-          onExpand={toggleMode}
-          state={core.state}
-          detail={core.detail}
-          stopped={status?.stopped ?? false}
-          busy={busy}
-          stopPending={stopPending}
-          cameraEnabled={cameraEnabled}
-          task={activeTask}
-          notice={notice}
-          onSubmit={onSubmit}
-          onEmergencyStop={onStop}
-        />
-      ) : (
-        <>
       <TopBar
+        geminiReady={geminiReady}
         connected={connected}
         wsOpen={wsOpen}
         provider={status?.provider ?? null}
         stopped={status?.stopped ?? false}
         now={now}
-        mode={mode}
-        onToggleMode={toggleMode}
+        onOpenSettings={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
       />
 
-      <main className="grid">
-        <LeftPanel
-          system={system}
-          status={status}
-          selectedTaskId={selectedTaskId}
-          onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-        />
+      <main className="grid" tabIndex={0} aria-label="JARVIS workspace">
 
-        <section className="panel center" aria-label="Core state">
-          <CorePanel state={core.state} detail={core.detail} />
+        <section className="panel center" aria-label="Chat and selected task">
+          <CorePanel state={devicesAvailable && voicePhase ? voicePhase : core.state} detail={devicesAvailable && voicePhase ? `Voice: ${voicePhase}` : core.detail} />
+          <ChatTranscript turns={turns} />
+      {voiceOpen && (
+        <VoiceDialog
+          enabled={devicesAvailable && !settingsOpen}
+          onPhase={setVoicePhase}
+          geminiReady={geminiReady}
+          onReply={(prompt, reply) => {
+            const id = ++turnSequence.current;
+            setTurns((current) => [...current.slice(-29), { id, prompt, reply }]);
+          }}
+          stopped={status?.stopped ?? false}
+          stopPending={stopPending}
+          onClose={() => setVoiceOpen(false)}
+          onSettings={() => { setSettingsSection('voice'); setSettingsOpen(true); }}
+          onStop={onStop}
+        />
+      )}
+
+
           <Notice notice={notice} />
-          <LocalCamera enabled={cameraEnabled} />
+        </section>
+
+        <div className="hud-side">
+          <section className="panel dashboard-summary" aria-label="System and tools">
+            <h2>Command center</h2>
+            <p>CPU: {system?.cpu_percent == null ? 'Unavailable' : `${system.cpu_percent}%`} · RAM: {system?.ram_percent == null ? 'Unavailable' : `${system.ram_percent}%`}</p>
+            <p>Weather: not connected</p>
+            <div className="btn-row">
+              <button className="btn" onClick={() => { setSettingsSection('workspace'); setSettingsOpen(true); }}>Computer Use &amp; self-development</button>
+            </div>
+          </section>
+          <section className="panel mission-panel" aria-label="Mission Control">
+          <label className="current-work">Current work
+            <select aria-label="Current work" value={selectedTaskId ?? ''} onChange={(event) => setSelectedTaskId(event.target.value || null)}>
+              <option value="">Select a task</option>
+              {status?.tasks.map(task => <option key={task.task_id} value={task.task_id}>{task.goal} · {task.status}</option>)}
+            </select>
+          </label>
           <TaskDetail
             task={selectedTask}
             busy={busy}
@@ -414,45 +410,60 @@ export default function App() {
             onRun={onRun}
             onCancel={onCancel}
           />
-        </section>
-
-        <RightPanel
-          audit={audit?.events ?? []}
-          task={selectedTask}
-          busy={busy}
-          onApprove={onApprove}
-          onDeny={onDeny}
-        />
+          </section>
+          <LocalDevices enabled={cameraEnabled} workspace />
+          <RightPanel
+            audit={audit?.events ?? []}
+            task={selectedTask}
+            busy={busy}
+            onApprove={onApprove}
+            onDeny={onDeny}
+          />
+        </div>
       </main>
 
-      <div className="grid-extra">
-        <ControlPanel onNotice={notify} />
-        <SelfDevPanel onNotice={notify} />
-        <CapabilitiesPanel onNotice={notify} />
-        <MissionWorkflowsPanel ownerId={session?.owner_id ?? null} connected={connected} />
-      </div>
+
 
       <BottomBar
         stopped={status?.stopped ?? false}
         busy={busy}
         canCancelTask={canCancelTask}
+        geminiReady={geminiReady}
+        chatMode={chatMode}
+        onChatMode={setChatMode}
+        onOpenVoice={() => setVoiceOpen(true)}
         stopPending={stopPending}
         onSubmit={onSubmit}
         onStop={onStop}
         onResume={onResume}
         onCancelTask={onCancelSelected}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
-        </>
-      )}
 
-      <SettingsDialog
-        open={settingsOpen}
-        capabilities={capabilities}
-        status={status}
-        onClose={() => setSettingsOpen(false)}
-        onNotice={notify}
-      />
+      {settingsOpen && (
+        <SettingsDialog
+          capabilities={capabilities}
+          status={status}
+          stopPending={stopPending}
+          onClose={() => setSettingsOpen(false)}
+          onStop={onStop}
+          initialSection={settingsSection}
+          devicesEnabled={devicesAvailable}
+        >
+      <section className="grid-extra" tabIndex={0} aria-label="Workspace tools">
+        <LeftPanel
+          system={system}
+          status={status}
+          selectedTaskId={selectedTaskId}
+          onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+        />
+
+        <ControlPanel onNotice={notify} />
+        <SelfDevPanel onNotice={notify} />
+        <CapabilitiesPanel onNotice={notify} />
+        <MissionWorkflowsPanel ownerId={session?.owner_id ?? null} connected={connected} />
+      </section>
+        </SettingsDialog>
+      )}
 
       <span className="visually-hidden" data-testid="session-owner">
         {session?.owner_id ?? 'no session'}

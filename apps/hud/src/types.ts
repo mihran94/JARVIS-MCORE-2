@@ -271,6 +271,7 @@ export interface ProviderSettings {
   spent: number;
   /** True when a request on this path can be billed. */
   can_incur_charges: boolean;
+  free_tier_verified?: boolean;
   /** Why the provider cannot be used, in the owner's words. Empty when it can. */
   blocked_reason: string;
   is_primary: boolean;

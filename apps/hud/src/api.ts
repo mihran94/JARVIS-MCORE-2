@@ -92,7 +92,27 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export interface GeminiReply {
+  text: string;
+  input_text: string;
+  audio: string;
+  mime_type: string;
+  provider: string;
+  tier: string;
+  capture_closed: boolean;
+}
+
 export const api = {
+  geminiStatus: () => request<{ready: boolean; reason?: string; phase?: 'listening' | 'thinking' | 'idle'; turn_id?: string}>('/api/gemini/status'),
+  geminiTurn: (text: string, deviceId?: string, turnId?: string) => request<GeminiReply>('/api/gemini/turn', {
+    method: 'POST', body: JSON.stringify({text, device_id: deviceId ?? null, turn_id: turnId ?? null}),
+  }),
+  cancelGemini: (turnId: string) => request('/api/gemini/cancel', {method: 'POST', body: JSON.stringify({turn_id: turnId})}),
+
+  audioDevices: () => request<{devices: {device_id: string; name: string}[]; preferred_input: string | null}>('/api/voice/devices'),
+  checkMicrophone: (deviceId: string) => request<{passed: boolean; ended_closed: boolean}>('/api/voice/microphone/check', {
+    method: 'POST', body: JSON.stringify({device_id: deviceId}),
+  }),
   missions: () => request<{ missions: Mission[] }>('/api/missions'),
   createMission: (goal: string, checkpoints: string[]) =>
     request<Mission>('/api/missions', {

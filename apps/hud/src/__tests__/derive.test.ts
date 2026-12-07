@@ -151,9 +151,10 @@ describe('matchLocalCommand', () => {
     expect(matchLocalCommand('stop all tasks')?.kind).toBe('stop-all');
   });
 
-  it('reports microphone and barge-in as unavailable rather than acting', () => {
-    expect(matchLocalCommand('mute microphone')?.kind).toBe('unavailable');
-    expect(matchLocalCommand('interrupt')?.kind).toBe('unavailable');
+  it('routes mute to closure and unmute to controls requiring a new click', () => {
+    expect(matchLocalCommand('mute microphone')?.kind).toBe('mute-voice');
+    expect(matchLocalCommand('interrupt')?.kind).toBe('mute-voice');
+    expect(matchLocalCommand('unmute microphone')?.kind).toBe('open-voice');
   });
 
   it('treats anything else as a goal', () => {

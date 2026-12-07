@@ -20,6 +20,9 @@ function renderCorner(overrides: Record<string, unknown> = {}) {
     corner: 'bottom-right' as const,
     onCornerChange: vi.fn(),
     onExpand: vi.fn(),
+    onOpenSettings: vi.fn(),
+    onOpenVoice: vi.fn(),
+    turns: [],
     state: 'working' as const,
     detail: 'Executing an approved task through the tool broker.',
     stopped: false,
@@ -46,7 +49,9 @@ describe('the compact corner assistant', () => {
   it('says that no audio is captured instead of implying it is listening', () => {
     renderCorner();
     expect(screen.getByText(/No audio captured/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Local devices' }));
+    fireEvent.click(screen.getByText('Unavailable controls'));
+    expect(screen.getByRole('button', { name: 'Live voice: off' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Stop speaking: not configured' })).toBeDisabled();
   });
 
