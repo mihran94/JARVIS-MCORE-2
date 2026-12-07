@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `935945082c00be2059aa7d506ea99e54e4642a7d`
-**Rendered against:** http://127.0.0.1:40739/
+**Build commit:** `6be1bfb033b4221f1f205f8613824687cc6203f0`
+**Rendered against:** http://127.0.0.1:34729/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 110 passed, 0 failed, 110 total.
@@ -10,11 +10,7 @@
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/index.html`
-- ` M apps/hud/src/design/holo.css`
 - ` M apps/hud/src/styles.css`
-- ` M scripts/hud_interaction_review.py`
-- ` M scripts/hud_ui_review.py`
 
 ## Measured results
 

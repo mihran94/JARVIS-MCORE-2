@@ -1,20 +1,17 @@
 # HUD interaction review
 
-**Build SHA:** `935945082c00be2059aa7d506ea99e54e4642a7d`
-**Backend:** http://127.0.0.1:59485/
+**Build SHA:** `6be1bfb033b4221f1f205f8613824687cc6203f0`
+**Backend:** http://127.0.0.1:50661/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 24 passed, 0 failed, 24 total.
+**Checks:** 25 passed, 0 failed, 25 total.
 
 ## Uncommitted changes at build time
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/index.html`
-- ` M apps/hud/src/design/holo.css`
 - ` M apps/hud/src/styles.css`
 - ` M scripts/hud_interaction_review.py`
-- ` M scripts/hud_ui_review.py`
 
 ## Results
 
@@ -36,12 +33,13 @@ The tree was not clean when this review was captured:
 | a very long multilingual goal is rendered whole | PASS | the goal is in the queue and the item overflows: False | [long-multilingual-goal.png](long-multilingual-goal.png) |
 | a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 248 against clientWidth 248 |  |
 | the settings panel shows the masked provider status | PASS | the primary provider shows its credential presence, its cap and why it is blocked | [settings-providers.png](settings-providers.png) |
+| the settings dialog fits the window and clears the command bar | PASS | the dialog sits at 58..662 in a viewport of 720 |  |
 | the credential field is masked | PASS | the credential field is a password field |  |
 | the compact corner shows the same task state as the workspace | PASS | the compact panel shows "எனது கணினியின் நிலையை சரிபார்த்து ஒரு அறிக்கையை ", which is in the workspace queue | [compact-multilingual.png](compact-multilingual.png) |
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 59485 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 50661 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
