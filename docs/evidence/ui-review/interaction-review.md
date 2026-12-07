@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `6be1bfb033b4221f1f205f8613824687cc6203f0`
-**Backend:** http://127.0.0.1:50661/
+**Build SHA:** `e53fc386aba93a6e8bf1ca2d4f36778b7a799fc1`
+**Backend:** http://127.0.0.1:55981/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 25 passed, 0 failed, 25 total.
@@ -11,7 +11,7 @@
 The tree was not clean when this review was captured:
 
 - ` M apps/hud/src/styles.css`
-- ` M scripts/hud_interaction_review.py`
+- ` M scripts/hud_ui_review.py`
 
 ## Results
 
@@ -39,7 +39,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 50661 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 55981 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
