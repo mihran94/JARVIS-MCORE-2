@@ -14,6 +14,7 @@ from jarvis.office import (
     read_document,
     summarize_document,
 )
+from support import make_file_symlink_or_skip
 
 NOTES = """# Quarterly Review
 
@@ -72,7 +73,7 @@ def test_a_symbolic_link_is_refused(workspace: Path, tmp_path: Path) -> None:
     target = tmp_path / 'target.md'
     target.write_text(NOTES, encoding='utf-8')
     link = workspace / 'link.md'
-    link.symlink_to(target)
+    make_file_symlink_or_skip(link, target)
 
     with pytest.raises(UnsafePath):
         read_document(link, root=workspace)
@@ -140,3 +141,14 @@ def test_the_office_factory_is_read_only_by_default(workspace: Path) -> None:
 def test_the_extractive_summary_handles_empty_text() -> None:
     assert extractive_summary('', max_sentences=3) == []
     assert extractive_summary('Only one sentence.', max_sentences=3) == ['Only one sentence.']
+
+
+def test_a_reported_document_symlink_is_refused_before_reading(workspace, monkeypatch):
+    link = workspace / 'link.md'
+    original = Path.is_symlink
+    monkeypatch.setattr(Path, 'is_symlink', lambda path: path == link or original(path))
+    def forbidden(*args, **kwargs):
+        pytest.fail('A document reported as a symlink must never be read')
+    monkeypatch.setattr(Path, 'read_bytes', forbidden)
+    with pytest.raises(UnsafePath):
+        read_document(link, root=workspace)

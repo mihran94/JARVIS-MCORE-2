@@ -6,6 +6,8 @@
  */
 
 import type {
+  MobileBindAuthorisation,
+  MobileBindStatus,
   ApiError,
   Mission,
   Workflow,
@@ -185,6 +187,19 @@ export const api = {
   pauseControlSession: () => request<ControlSession | { state: string }>('/api/control/session/pause', { method: 'POST' }),
   resumeControlSession: () => request<ControlSession | { state: string }>('/api/control/session/resume', { method: 'POST' }),
   controlEmergencyStop: () => request<Record<string, unknown>>('/api/control/emergency-stop', { method: 'POST' }),
+
+  // ------------------------------------------------------------------ mobile
+  mobileBindStatus: () => request<MobileBindStatus>('/api/mobile/bind'),
+  authoriseMobileBind: (body: { host: string; reason: string; ttl_seconds?: number }) =>
+    request<MobileBindAuthorisation>('/api/mobile/bind/authorise', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  revokeMobileBind: (body: { host: string }) =>
+    request<MobileBindAuthorisation>('/api/mobile/bind/revoke', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // --------------------------------------------------- delivered phases (read-only)
   extendedCapabilities: () => request<Record<string, unknown>>('/api/capabilities/extended'),

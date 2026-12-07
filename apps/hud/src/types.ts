@@ -438,3 +438,21 @@ export interface Workflow {
   awaiting_decision: boolean;
   changes: { added: string[]; removed: string[] };
 }
+
+// --------------------------------------------------------------------- mobile
+export interface MobileBindAuthorisation {
+  bind_host: string;
+  owner_id: string;
+  reason: string;
+  authorised_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
+
+export interface MobileBindStatus {
+  loopback_only_by_default: boolean;
+  authorisation: MobileBindAuthorisation | null;
+  recorded_authorisations: MobileBindAuthorisation[];
+  policy?: Record<string, unknown>;
+  note?: string;
+}

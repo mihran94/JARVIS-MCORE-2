@@ -6,6 +6,8 @@ to say no, has to forget, or has to keep a secret out of a message.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -22,6 +24,7 @@ from jarvis.integrations.transports import (
     build_integration_registry,
 )
 from jarvis.integrations.transports.scopes import validate_scopes
+from support import make_file_symlink_or_skip
 
 NOW = 1_700_000_000.0
 ACCOUNT = 'owner@example.com'
@@ -333,7 +336,7 @@ def test_the_credential_file_refuses_a_symlink(tmp_path):
     real = tmp_path / 'real.json'
     real.write_text('{}', encoding='utf-8')
     link = tmp_path / 'link.json'
-    link.symlink_to(real)
+    make_file_symlink_or_skip(link, real)
     store = JsonCredentialStore(link)
 
     with pytest.raises(UnsafePath):
@@ -388,3 +391,17 @@ def test_the_registry_reports_the_google_integrations_as_unauthorised():
     report = registry.capability_report()
     assert report['capabilities']['google_calendar']['status'] == IntegrationStatus.NOT_AUTHORISED.value
     assert report['counts']['not_authorised'] == 4
+
+
+@pytest.mark.parametrize('operation', ['load', 'save', 'forget'])
+def test_reported_credential_symlink_never_reads_or_writes(tmp_path, monkeypatch, operation):
+    path = tmp_path / 'link.json'
+    store = JsonCredentialStore(path)
+    original = Path.is_symlink
+    monkeypatch.setattr(Path, 'is_symlink', lambda candidate: candidate == path or original(candidate))
+    def forbidden(*args, **kwargs):
+        pytest.fail('Credential IO must not happen after symlink metadata is reported')
+    monkeypatch.setattr(store, '_read', forbidden)
+    monkeypatch.setattr(store, '_write', forbidden)
+    with pytest.raises(UnsafePath):
+        getattr(store, operation)(StoredToken(account=ACCOUNT, access_token='fixture') if operation == 'save' else ACCOUNT)

@@ -433,3 +433,51 @@ reported as unusable and none could ever be approved; and the paid-permission ru
 applied inside the plan instead of at approval time, so a paid alternative could never
 be approved even with the permission. Both are fixed, and both are covered by
 `tests/unit/test_dot_fallback_status.py`.
+
+
+## Owner memory in the plan, the bind authorisation, and the measured plan set, 2026-12-06
+
+**The owner's memory reaches the planner, and may only inform it.** The memory service
+could already build a bounded, redacted prompt context, but the orchestrator never asked
+for it, so a recalled fact never reached a plan. It does now: the context is built by the
+memory service, is bounded by a hard byte ceiling, carries the trust of every part beside
+it, and keeps quarantined records out. It reaches the planner as **data**: the risk, the
+scope and the destination of every proposal still come from the registered tool, and the
+policy layer never reads the context. The audit records how many records were included and
+how many excluded, never their content. A memory failure never breaks the plan.
+`tests/integration/test_memory_injection.py` (6 tests) proves it against a controlled
+loopback model. **Missing:** the fixture model proves the injection, not a live provider's
+use of it, so MEM-01 stays PARTIAL.
+
+**The bind authorisation has an entry point, on the desktop only.** `GET /api/mobile/bind`
+reports the bind policy and every recorded authorisation. `POST /api/mobile/bind/authorise`
+records one authorisation for one address, with a mandatory reason and an expiry, behind the
+owner session and the CSRF token. `POST /api/mobile/bind/revoke` revokes it. The
+capabilities panel shows the current authorisation, every recorded one with its revoke
+control, and the address and reason fields. The companion API still has **no route** for
+it, so neither a phone nor a browser can widen the reach of the loopback API. A loopback
+address is refused, because it needs no authorisation. The authorisation is audited and it
+expires. `tests/integration/test_mobile_bind_authorisation.py` (7 tests) and
+`apps/hud/src/__tests__/CapabilitiesPanel.test.tsx` (3 tests).
+
+**The plan is measured now, not asserted.** The blueprint asks for an initial evaluation
+set of ten intents, three paraphrases and four languages - 120 utterances - with some of
+them held out from tuning, and for language detection, intent correctness, plan validity
+and task success to be measured apart. That set exists: the split is fixed by the
+paraphrase index, so the forty held-out rows can never be used to tune anything, and the
+runner reports the two splits separately. What the deterministic planner scores is recorded
+in `docs/PLAN_EVALUATION.md`: **100 % plan validity**, **85 %** intent recall on the tuning
+split and **83 %** on the held-out one, and language detection at **65 %** and **53 %**.
+The set found two real defects and both are fixed: a French keyword collision, and Tamil
+file names that were invisible to the file-name reader, so a Tamil file name could not be
+created at all. The keyword-mapper false positives are left as they are: they are measured
+and recorded, because they are the reason INT-01 needs a live model.
+
+**CI on the published commits.** Runs `47698287998` (the pull request run for PR #7),
+`47698283038` and `47698278043` on the same branch: the secret scan, the HUD job and all
+four backend legs are **green**. Ubuntu py3.12 and py3.13: **2399 passed, 21 skipped, 0
+failed**. Windows py3.12 and py3.13: **2395 passed, 25 skipped, 0 failed**. On this build
+machine the same tree gives **2406 passed, 7 failed, 7 skipped**: the seven failures are
+this container's isolation limits (the namespace probe passes but the bootstrap cannot
+exec inside the new root), and the same suites pass on the hosted runners. A skip is never
+counted as a pass, and a mock is never called a live integration.

@@ -56,6 +56,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('provider', nargs='?', default=None)
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
+    sub.add_parser(
+        'evaluate',
+        help='Measure the planner against the evaluation set; writes nothing',
+    )
     sub.add_parser('recover', help='Startup scan; never re-dispatches an interrupted task')
     sub.add_parser('stop', help='Emergency stop: immediate, no confirmation')
     sub.add_parser('resume', help='Reopen planning after an emergency stop')
@@ -464,6 +468,19 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_OK if report['ready'] else EXIT_REFUSED
             if args.command == 'capabilities':
                 _emit(orchestrator.capabilities())
+                return EXIT_OK
+
+            if args.command == 'evaluate':
+                from .evaluation import evaluate as run_evaluation
+                from .providers.mock import MockProvider
+
+                _emit(
+                    run_evaluation(
+                        provider=MockProvider(app.registry),
+                        registry=app.registry,
+                        workspace=app.workspace,
+                    ).as_dict()
+                )
                 return EXIT_OK
             if args.command == 'recover':
                 _emit(orchestrator.recover())
