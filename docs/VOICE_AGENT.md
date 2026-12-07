@@ -43,6 +43,67 @@ its reason are recorded on the turn.
 | **FixtureSpeaker** | replays a recorded answer | the path end to end, and never a voice. It reports `is_live = False`. |
 | **SessionSpeaker** | the provider's own open session | the answer is what the provider already said in that turn. Nothing is put on the wire again. |
 
+## The console: the door to the agent
+
+The agent existed and nothing could reach it: no command, no route, no panel.
+The console is that door, and it is deliberately narrow.
+
+| surface | what it is | what it proves |
+|---|---|---|
+| `jarvis voice doctor` | the readiness of the voice stack | what is present and what is missing. It opens no socket and calls no vendor. |
+| `jarvis voice turn --text "..."` | one typed turn | the wake gate, the language, the task and the answer. The transcript is typed. |
+| `GET /api/voice/status` | the same readiness, for the HUD | the same report, behind the owner session. |
+| `POST /api/voice/turn` | the same turn, for the HUD | the same turn, behind the owner session and the CSRF header. |
+| the HUD **Voice** button | the panel that opens above the command line | the readiness, the turn and the answer, next to the command bar. |
+
+Three rules the console keeps:
+
+* **The transcript is typed.** A typed turn never opens a microphone and never
+  claims one; the report carries `transcript_source: typed`.
+* **The speaker is a fixture.** A turn carries `speaker: fixture` and
+  `audio_written: false`. No audio file is written anywhere.
+* **The task takes the ordinary path.** The goal goes to the orchestrator, so
+  the policy gateway, the approval service, the broker and the audit log all
+  apply. An action that needs an approval waits with its exact hash, and the
+  console never approves for the owner.
+
+The wake gate is the owner's. The phrase in the text wakes it - `Hey Jarvis`,
+or `ஹே ஜார்விஸ்` - and `--wake always` and `--wake never` override it,
+which is how the gate is proved rather than assumed. A Tamil word ends in a
+combining vowel sign, so the phrase is matched as a whole string and never with
+a word boundary.
+
+Two real runs on this machine, with the mock planner and no provider:
+
+    $ jarvis voice turn --text "list the windows on this machine"
+    {
+      "status": "ignored",
+      "wake_triggered": false,
+      "task_id": null,
+      "answer": "",
+      "reason": "the wake word was not heard, so the turn was not acted on"
+    }
+
+    $ jarvis voice turn --text "Hey Jarvis, list the windows on this machine"
+    {
+      "status": "answered",
+      "wake_triggered": true,
+      "goal": "list the windows on this machine",
+      "answer": "Done. list the windows on this machine is finished.",
+      "task_status": "SUCCEEDED",
+      "speaker": "fixture",
+      "audio_written": false
+    }
+
+The first turn planned nothing, ran nothing and spoke nothing. The second one
+planned, ran the read-only action through the ordinary path and spoke an answer
+built from the task's own result.
+
+The readiness report says the same thing about the live side, because it is the
+same truth: the credential is missing, the owner switch is off, the spending cap
+is zero, the microphone backend is absent, the acoustic wake detector has no
+recorded template, and the live session count is zero.
+
 ## What it does not do
 
 * It does not bypass the approval path. The task runs the way every other task

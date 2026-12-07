@@ -125,6 +125,22 @@ recorded observation evidence through the task verifier. Mock-native identity an
 simulated model-to-control tests cover these guards; no owner Windows input was run.
 
 
+## The voice console, 2026-12-07
+
+The voice agent could not be reached: there was no command, no route and no
+panel, so the spoken turn existed only as a class. The console is now the door
+to it.
+
+| surface | state | evidence |
+|---|---|---|
+| `jarvis voice doctor` | **VERIFIED** | The readiness of the voice stack, with no socket and no vendor call. `tests/unit/test_voice_console.py` |
+| `jarvis voice turn --text` | **VERIFIED** | The wake gate, the language, the task through the ordinary path, and the spoken answer. `tests/unit/test_voice_console.py` |
+| `GET /api/voice/status` | **VERIFIED** | Behind the owner session; 401 without one. `tests/integration/test_voice_turn_api.py` |
+| `POST /api/voice/turn` | **VERIFIED** | Behind the owner session and the CSRF header; 403 without the header, 422 on an empty turn, refused under the emergency stop. `tests/integration/test_voice_turn_api.py` |
+| the HUD **Voice** panel | **VERIFIED** | The readiness, the turn and the answer above the command line. `apps/hud/src/__tests__/VoicePanel.test.tsx` |
+| a live spoken turn | **NOT TESTED** | No credential, no owner switch, a zero cap and no microphone backend. The transcript is typed and the speaker is a fixture, so no turn has ever been heard or spoken. |
+
+
 ## Supervised multi-step mission execution, 2026-12-05
 
 Owner-reviewed checkpoint plans can now advance through the real task broker with

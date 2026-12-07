@@ -707,3 +707,61 @@ this machine the capture is a simulated picture, and a real one needs the
 owner's Windows session - pywin32 and Pillow for the window capture, and mss for
 the whole screen. **Windows.Graphics.Capture is still not implemented**, so a
 fully covered window may come back black, and the capture says so.
+
+## The voice console, 2026-12-07
+
+**The agent could speak, and nobody could ask it to.** The voice package had a
+wake detector, a planner, a policy for the reply language and a speaker, and the
+`VoiceAgent` could carry one turn from the wake word to the spoken answer. But
+there was no door: no command, no route, no panel. The owner could not ask for a
+spoken turn without writing Python, and the HUD showed a dead "Mic: not
+configured" button and nothing else.
+
+The console is that door, and it is narrow on purpose:
+
+* **`jarvis voice doctor`** prints the readiness of the voice stack - every
+  provider with its credential presence, the owner switch, the cap and why it is
+  blocked; every transport with its real state, its opened sessions and its live
+  sessions; the device backend; and the wake phrases. It opens no socket and
+  calls no vendor, because a check that can cost money is not a check.
+* **`jarvis voice turn --text "..."`** runs one turn: the wake gate, the
+  language detection, the plan, the task through the ordinary path, and the
+  spoken answer.
+* **`GET /api/voice/status` and `POST /api/voice/turn`** are the same two
+  things for the HUD, behind the owner session and the CSRF header.
+* **The HUD** has a **Voice** button that opens a panel above the command line,
+  with the readiness, the turn and the answer. The dead microphone button stays
+  where it was, because the microphone still is not configured.
+
+Three rules the console keeps, and the tests hold each one:
+
+* **The transcript is typed.** A typed turn never opens a microphone, so it never
+  claims one: the report carries `transcript_source: typed`, the microphone
+  backend reports no device, and the panel says "Microphone: not configured, so
+  this turn is typed".
+* **The speaker is a fixture.** A turn carries `speaker: fixture` and
+  `audio_written: false`, and no audio is written anywhere. The panel says "No
+  audio is produced here".
+* **The task takes the ordinary path.** The goal goes to the orchestrator, so
+  the policy gateway, the approval service, the broker and the audit log all
+  apply. An action that needs an approval waits with its exact hash, and the
+  agent says "I need your approval before I do that, so I stopped there." The
+  console never approves for the owner.
+
+The wake gate is the owner's, and the override is how it is proved rather than
+assumed: the phrase in the text wakes it (`Hey Jarvis`, or `ஹே ஜார்விஸ்`, the
+Tamil spelling matched as a whole string because a Tamil word ends in a combining
+vowel sign), and `--wake always` and `--wake never` force the gate either way.
+A turn without the wake phrase plans nothing, runs nothing and speaks nothing -
+proved by a test that counts the tasks afterwards and expects zero.
+
+Two real runs, with the mock planner and no provider: without the phrase the
+turn was ignored, and with it the read-only action ran through the ordinary path
+and the answer came from the task's own result - "Done. list the windows on this
+machine is finished."
+
+Seventeen new backend tests and four new HUD tests. The honest limit is
+unchanged: no turn has ever been heard or spoken. The transcript is typed, the
+speaker is a fixture, the microphone backend is absent, the acoustic wake
+detector has no recorded template, and a live session still needs the owner's
+credential, the owner's switch and a spending cap above zero.
