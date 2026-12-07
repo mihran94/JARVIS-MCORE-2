@@ -472,3 +472,43 @@ interaction review: **23 checks, 0 failures** against the real server.
 Still outstanding, unchanged: the owner's credential and a live vendor session,
 the microphone, the owner's Windows desktop, the Windows display scaling and the
 owner's own screen review.
+## An adversarial audit of this work, and what it found, 2026-12-07
+
+The work above was audited by an agent whose only job was to break it. It found
+seven real defects, three of which broke an invariant this delivery claims to
+hold. All seven are fixed, and each fix has a test that fails without it.
+
+* **A refused element was grounded.** "the button that is not Save" answered with
+  Save. A description can now refuse an element by name, and the refused element
+  is never a candidate.
+* **A count past the end was grounded anyway.** With one button in the window,
+  "the second button" answered with that button. The grounding now refuses when
+  the window does not hold the element the owner counted.
+* **The loopback guard was a name list, not an address check.** It caught
+  `127.0.0.1` and missed `[::1]`, `127.0.0.2`, `127.1` and `127.0.0.1.nip.io`, so a
+  session that never left the machine could be counted as a vendor session. The
+  guard now reads the address: the whole loopback range, the private ranges, the
+  IPv6 loopback and unique-local ranges, the local names, and a name whose first
+  label is an address in disguise.
+* **A client without proxy support would have used the proxy.** The fallback now
+  refuses instead, because a live voice session must never carry the credential
+  through a proxy.
+* **The claim about the HUD was too strong.** The layer never sets a text colour,
+  but the panel behind a text becomes translucent, so a ratio measured on a
+  rendered panel moves a little. An independent measurement found 21 of 33
+  rendered pairs moving, two of them down. No pair crosses the AA target, and the
+  declared pairs keep theirs; the claim now says exactly that.
+* **An English word ended in a Tamil suffix.** "hindu" and "kindu" were
+  Tanglish, because the case-suffix list carried "-ndu". The list is shorter now
+  and the false positive is gone; the measured numbers did not move.
+* **A comment lied about the French vocabulary.** It said the short function words
+  were left out on purpose while forty of them had been added. The comment now
+  says what is true.
+
+The audit also confirmed what holds: two alike elements are refused with both
+named, a disabled element is never a candidate, a degenerate description refuses
+cleanly, the credential appears in no URL, log, exception or record, all five
+gates refuse before a socket is opened, the proxy really is switched off, the
+bootstrap URL answers the moment it is printed, a port collision is refused
+cleanly, every animation is off under `prefers-reduced-motion`, and the detector
+returns no language when it has no signal.
