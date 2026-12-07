@@ -187,6 +187,57 @@ def test_a_loopback_session_is_never_counted_as_a_live_vendor_session(fixture_se
     assert status.opened_sessions == 1
 
 
+def test_no_loopback_endpoint_is_ever_counted_as_a_live_vendor_session(fixture_server):
+    """The whole loopback range, and the names that hide an address."""
+    endpoints = (
+        'ws://127.0.0.1:8080/live',
+        'ws://127.0.0.2:8080/live',
+        'ws://127.1:8080/live',
+        'ws://[::1]:8080/live',
+        'ws://2130706433:8080/live',
+        'ws://127.0.0.1.nip.io:8080/live',
+        'ws://localhost:8080/live',
+        'ws://10.0.0.1:8080/live',
+    )
+    for endpoint in endpoints:
+        transport = GeminiLiveTransport(
+            credentials=_store(),
+            config=GeminiLiveConfig(
+                live_authorised=True, endpoint=endpoint, allow_insecure_endpoint=True,
+            ),
+        )
+        assert transport.endpoint_is_loopback() is True, endpoint
+        transport.record_live_session()
+        status = transport.status()
+        assert status.state is TransportState.TRANSPORT_READY, endpoint
+        assert status.live_sessions == 0, endpoint
+
+
+def test_a_vendor_endpoint_is_not_taken_for_a_loopback_one():
+    transport = GeminiLiveTransport(
+        credentials=_store(), config=GeminiLiveConfig(live_authorised=True),
+    )
+    assert transport.endpoint_is_loopback() is False
+    transport.record_live_session()
+    assert transport.status().state is TransportState.LIVE_TESTED
+    assert transport.status().live_sessions == 1
+
+
+def test_the_client_refuses_rather_than_carry_the_credential_through_a_proxy():
+    """A client that cannot switch the proxy off must not be used."""
+    from jarvis.voice.transports.base import ModuleConnector
+
+    def old_client(url, **kwargs):
+        raise TypeError("connect() got an unexpected keyword argument 'proxy'")
+
+    connector = ModuleConnector(old_client)
+    with pytest.raises(Refused) as exc:
+        connector.connect(
+            'wss://example.invalid/live', headers={}, open_timeout=1.0, close_timeout=1.0,
+        )
+    assert 'proxy' in str(exc.value)
+
+
 def test_without_a_credential_no_socket_is_opened(fixture_server):
     transport = GeminiLiveTransport(
         credentials=InMemoryCredentialStore({}),

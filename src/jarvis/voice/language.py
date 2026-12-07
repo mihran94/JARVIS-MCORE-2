@@ -55,10 +55,19 @@ TANGLISH_STRUCTURAL = frozenset(
 )
 
 #: The case suffixes that mark a word as Tamil in shape.
-TANGLISH_SUFFIXES = ('kku', 'ndu', 'ndhu', 'venum', 'venuma')
+#:
+#: The list is short on purpose. A suffix that English words also end with would
+#: mark English words as Tanglish: "hindu" and "kindu" end in "-ndu", so
+#: "-ndu" is not a marker here. The suffix that really does mark a Tamil word
+#: is "-kku", the case ending of *ravikku*.
+TANGLISH_SUFFIXES = ('kku', 'venum', 'venuma')
 
-#: Distinctive French words. Short function words are left out on purpose: they also
-#: occur in English and would make the detector guess.
+#: French words.
+#:
+#: The distinctive ones are the strongest signal, and the function words that
+#: follow are the ones English does not use: *le*, *du*, *il*, *chez*. The ones
+#: that English shares - *son*, *on*, *plus*, *la* - are deliberately absent,
+#: because a word that both languages use would make the detector guess.
 FRENCH_MARKERS = frozenset(
     {
         'bonjour', 'salut', 'merci', 'systeme', 'creer', 'cree', 'fichier', 'rapport',
