@@ -512,3 +512,69 @@ gates refuse before a socket is opened, the proxy really is switched off, the
 bootstrap URL answers the moment it is printed, a port collision is refused
 cleanly, every animation is off under `prefers-reduced-motion`, and the detector
 returns no language when it has no signal.
+## A task that cannot be done is refused whole, and a price with a source, 2026-12-07
+
+**A request this build cannot do is now refused whole.** The deterministic planner
+planned whatever it recognised and ignored the rest: "send an email to ravi about
+the report" planned a **report**, and "run the disk usage command in cmd" planned
+a **state check**. The owner would have been told a task was done that was not.
+
+The planner refuses a request whole when it names weather, email, a browser, a
+reminder, a command or an upload, in the words the owner uses for them, in English,
+French, Tanglish and Tamil. The words are matched on word boundaries, because
+"called" is not "call", and the Tamil words are matched as whole tokens, because a
+Tamil word ends in a combining vowel sign and a regex word boundary does not see one.
+
+It is a **safety** rule, not a comprehension rule: it refuses more, it never guesses
+more. The tuning split moved from 85 % to **95 %** intent recall and from 66 % to
+**74 %** intent exactness, and every one of its refusal rows is now refused. The
+**held-out split did not move**, and that is the honest result: what it measures is a
+*paraphrase* the planner is meant to refuse, and a word list cannot tell a paraphrase
+from a request it knows. That is what a live model is for, and INT-01 stays PARTIAL.
+
+**A cost figure now says where it came from.** The creative studio carried invented
+numbers - 0.04 for an image, 0.20 for a video, 0.01 for a voiceover, 0.05 for a music
+bed, 0.02 for a sound effect - with nothing saying where they came from. They are now
+the vendors' published prices, each carrying the vendor, the model, the unit the
+vendor publishes it in, the page it was read from and the date it was read. Two of them
+changed what a request means: the video price is per **generated video**, not per
+second, and the voice, music and sound effect prices are counted in the work they
+produce, so the charge follows the text, the duration or the characters the owner
+asked for. The image price did not change - 0.04 was there before and it happens to
+be Imagen 4's published price, but it was a guess until now. `docs/VENDOR_PRICING_RESEARCH.md`
+holds the research, including the three vendors that publish **no price** and the two
+places where the vendor's own pages disagree with each other.
+
+One claim was wrong and is corrected: the project carried a **ten minute** connection
+lifetime for the Gemini Live transport. No vendor publishes that. Google, the one
+vendor that documents a limit, publishes **fifteen minutes for audio only and two
+minutes for audio with video**.
+
+**A task was cut in half in the HUD, and is not any more.** The task queue sat below
+the system metrics, so in a short panel it fell below the fold and the owner saw half
+a row and half a status badge. The queue is now the first thing in the column, each
+entry is one line with the goal truncated and the full goal in the detail panel, and
+the layout review **measures** it: a queue entry that is not one line, or a status
+that is not whole and visible, fails the review. The layout review is now 90 checks
+over five viewports in two modes, and the interaction review 23 against the real
+server; both are green.
+
+**The owner can now accept an MCP server.** The MCP package was complete - the
+allow-list, the owner enablement, JSON-RPC over stdio against a real subprocess
+server, the schema validation, the credential-argument refusal, the R3 denial and the
+decision object - but the registry started empty and no server could ever be
+accepted. There is now a `jarvis mcp` command set: `list`, `add`, `enable`,
+`disable`, `remove` and `call`. A server is stored beside the credentials in an
+owner-private file, starts **disabled**, and the registry is rebuilt from that file
+at every start, so a server the owner allowed and enabled is still there after a
+restart. A call is a typed action that goes through the policy gateway, the
+exact hash-bound single-use approval, the broker and the audit trail - there is no
+side door. A credential-shaped argument is refused before the action is written, a
+tool whose description tries to instruct the assistant is refused at registration and
+never callable, and an R3 call is refused by the policy engine.
+
+The proof is a **real MCP server in a real subprocess** - the repository's own
+fixture, speaking the same JSON-RPC over stdio, with no network - and its log shows
+that no refused call ever reached it. What is still missing is the part only the
+owner can do: **no third-party MCP server has ever been run on the owner's machine**,
+and accepting an unvetted program is the owner's decision.
