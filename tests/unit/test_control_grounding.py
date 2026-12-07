@@ -149,6 +149,24 @@ def test_a_disabled_element_is_not_grounded():
     assert result.element is None or result.element['automation_id'] != 'btn_save'
 
 
+def test_a_refused_element_is_never_grounded():
+    """"the button that is not Save" must not answer with Save."""
+    result = ground(_notepad_tree(), 'the button that is not Save')
+    assert result.element is None
+    assert result.status == STATUS_NOT_FOUND
+    assert all(
+        candidate.automation_id != 'btn_save' for candidate in result.candidates
+    )
+
+
+def test_an_ordinal_that_counts_past_the_end_refuses():
+    tree = _node('Dialog', 'Window', 'dlg', children=[_node('OK', 'Button', 'btn_ok')])
+    result = ground(tree, 'the second button')
+    assert result.status == STATUS_NOT_FOUND
+    assert result.element is None
+    assert 'counted' in result.reason
+
+
 def test_the_score_never_leaves_the_documented_range():
     result = ground(_notepad_tree(), 'the save button')
     assert result.confidence <= 1.0

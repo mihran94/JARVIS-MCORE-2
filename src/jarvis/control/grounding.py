@@ -222,6 +222,11 @@ RELATIONS: tuple[str, ...] = (
     'next to', 'below', 'above', 'left of', 'right of', 'beside', 'near',
 )
 
+#: Words that exclude an element from the description. "The button that is not
+#: Save" names one element by refusing another, and a grounding that returned
+#: the refused element would be exactly the guess this module refuses to make.
+NEGATIONS: tuple[str, ...] = ('not', 'isnt', 'except', 'excluding', 'other than')
+
 
 @dataclass(frozen=True)
 class Description:
@@ -233,6 +238,8 @@ class Description:
     container: str | None = None
     relation: tuple[str, str] | None = None
     ordinal: int | None = None
+    #: The element the description refuses, when it refuses one.
+    excluded: str = ''
 
 
 @dataclass(frozen=True)
@@ -304,6 +311,15 @@ def parse_description(description: str) -> Description:
             container = tail.strip()
             text = head.strip()
 
+    excluded = ''
+    for marker in NEGATIONS:
+        padded = f' {text} '
+        if f' {marker} ' in padded:
+            head, _, tail = padded.partition(f' {marker} ')
+            excluded = tail.strip()
+            text = head.strip()
+            break
+
     ordinal: int | None = None
     kept: list[str] = []
     for token in text.split():
@@ -314,16 +330,22 @@ def parse_description(description: str) -> Description:
     text = ' '.join(kept)
 
     role: str | None = None
+    role_tokens: set[str] = set()
     for words, alternatives in sorted(ROLE_WORDS.items(), key=lambda item: -len(item[0])):
         for alternative in sorted(alternatives, key=len, reverse=True):
             tokens = alternative.split()
             if all(token in text.split() for token in tokens):
                 role = words
+                role_tokens = set(tokens)
                 for token in tokens:
                     text = text.replace(token, ' ')
                 break
         if role is not None:
             break
+    if excluded:
+        excluded = ' '.join(
+            token for token in excluded.split() if token not in role_tokens
+        ).strip()
 
     phrase = ' '.join(
         token for token in text.split() if token not in FILLERS
@@ -339,6 +361,7 @@ def parse_description(description: str) -> Description:
         container=container,
         relation=relation,
         ordinal=ordinal,
+        excluded=excluded,
     )
 
 
@@ -551,6 +574,11 @@ def ground(tree: dict[str, Any], description: str) -> Grounding:
         if not node.get('enabled', True):
             # A disabled element cannot be acted on, so it is never a candidate.
             continue
+        if parsed.excluded and _contains(
+            _visible_tokens(node), parsed.excluded.split()
+        ):
+            # The description refuses this element by name.
+            continue
         score, reasons = _score(
             node,
             parsed,
@@ -605,6 +633,21 @@ def ground(tree: dict[str, Any], description: str) -> Grounding:
     if parsed.ordinal is not None:
         group = [item for item in scored if item[0] >= best_score - 0.05]
         index = parsed.ordinal - 1 if parsed.ordinal > 0 else len(group) - 1
+        if not 0 <= index < len(group):
+            return Grounding(
+                status=STATUS_NOT_FOUND,
+                description=parsed.raw,
+                element=None,
+                confidence=confidence,
+                candidates=tuple(
+                    candidate(score, node, path, reasons)
+                    for score, node, path, reasons in scored[:MAX_CANDIDATES]
+                    if score > 0.0
+                ),
+                reason=(
+                    'the window does not hold the element the owner counted'
+                ),
+            )
         if 0 <= index < len(group):
             score, node, path, reasons = group[index]
             return Grounding(
