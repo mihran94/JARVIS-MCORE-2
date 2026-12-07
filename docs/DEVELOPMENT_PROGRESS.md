@@ -643,3 +643,15 @@ interaction review **24**, both against the real server and both green. What is
 still the owner's is the part this machine cannot do: the real UI on the
 owner's own screen, at 100, 125, 150 and 200 % display scaling, in a Windows
 browser.
+**Two more layout faults, found by looking at the screens rather than the code.**
+The settings dialog sat at the same z-index as the fixed command bar and ignored its
+height, so the last provider row was hidden behind the bar. The dialog is now above
+the bar and the compact corner, keeps its height clear of both, and the interaction
+review fails when it does not.
+
+The three panels of the bottom row were at three different heights, because the
+pinned control panel ignored the row it was in. The row now has a definite height,
+the panels are all the same height, and the layout review fails when they are not.
+
+The layout review is now **120 checks** over five viewports in two modes and the
+interaction review **25**, both against the real server and both green.

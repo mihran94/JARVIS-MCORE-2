@@ -1,16 +1,17 @@
 # HUD UI review sheet
 
-**Build commit:** `6be1bfb033b4221f1f205f8613824687cc6203f0`
-**Rendered against:** http://127.0.0.1:34729/
+**Build commit:** `e53fc386aba93a6e8bf1ca2d4f36778b7a799fc1`
+**Rendered against:** http://127.0.0.1:56633/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 110 passed, 0 failed, 110 total.
+**Checks:** 120 passed, 0 failed, 120 total.
 
 ## Uncommitted changes at build time
 
 The tree was not clean when this review was captured:
 
 - ` M apps/hud/src/styles.css`
+- ` M scripts/hud_ui_review.py`
 
 ## Measured results
 
@@ -24,6 +25,7 @@ The tree was not clean when this review was captured:
 | 1280x720 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1280x720 | workspace | every queue entry is one line | PASS | every queue entry is one line |
 | 1280x720 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 1280x720 | workspace | the panels in a row are the same height | PASS | the row is even |
 | 1280x720 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
 | 1280x720 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1280x720 | workspace | the page raised no script error | PASS | no error |
@@ -35,6 +37,7 @@ The tree was not clean when this review was captured:
 | 1280x720 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1280x720 | compact | every queue entry is one line | PASS | every queue entry is one line |
 | 1280x720 | compact | the newest task status is whole and visible | PASS | whole and visible |
+| 1280x720 | compact | the panels in a row are the same height | PASS | the row is even |
 | 1280x720 | compact | the task detail is inside the visible panel | PASS | the detail is visible |
 | 1280x720 | compact | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1280x720 | compact | the page raised no script error | PASS | no error |
@@ -46,6 +49,7 @@ The tree was not clean when this review was captured:
 | 1366x768 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1366x768 | workspace | every queue entry is one line | PASS | every queue entry is one line |
 | 1366x768 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 1366x768 | workspace | the panels in a row are the same height | PASS | the row is even |
 | 1366x768 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
 | 1366x768 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1366x768 | workspace | the page raised no script error | PASS | no error |
@@ -57,6 +61,7 @@ The tree was not clean when this review was captured:
 | 1366x768 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1366x768 | compact | every queue entry is one line | PASS | every queue entry is one line |
 | 1366x768 | compact | the newest task status is whole and visible | PASS | whole and visible |
+| 1366x768 | compact | the panels in a row are the same height | PASS | the row is even |
 | 1366x768 | compact | the task detail is inside the visible panel | PASS | the detail is visible |
 | 1366x768 | compact | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1366x768 | compact | the page raised no script error | PASS | no error |
@@ -68,6 +73,7 @@ The tree was not clean when this review was captured:
 | 1920x1080 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1920x1080 | workspace | every queue entry is one line | PASS | every queue entry is one line |
 | 1920x1080 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 1920x1080 | workspace | the panels in a row are the same height | PASS | the row is even |
 | 1920x1080 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
 | 1920x1080 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1920x1080 | workspace | the page raised no script error | PASS | no error |
@@ -79,6 +85,7 @@ The tree was not clean when this review was captured:
 | 1920x1080 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1920x1080 | compact | every queue entry is one line | PASS | every queue entry is one line |
 | 1920x1080 | compact | the newest task status is whole and visible | PASS | whole and visible |
+| 1920x1080 | compact | the panels in a row are the same height | PASS | the row is even |
 | 1920x1080 | compact | the task detail is inside the visible panel | PASS | the detail is visible |
 | 1920x1080 | compact | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1920x1080 | compact | the page raised no script error | PASS | no error |
@@ -90,6 +97,7 @@ The tree was not clean when this review was captured:
 | 2560x1440 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 2560x1440 | workspace | every queue entry is one line | PASS | every queue entry is one line |
 | 2560x1440 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 2560x1440 | workspace | the panels in a row are the same height | PASS | the row is even |
 | 2560x1440 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
 | 2560x1440 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 2560x1440 | workspace | the page raised no script error | PASS | no error |
@@ -101,6 +109,7 @@ The tree was not clean when this review was captured:
 | 2560x1440 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 2560x1440 | compact | every queue entry is one line | PASS | every queue entry is one line |
 | 2560x1440 | compact | the newest task status is whole and visible | PASS | whole and visible |
+| 2560x1440 | compact | the panels in a row are the same height | PASS | the row is even |
 | 2560x1440 | compact | the task detail is inside the visible panel | PASS | the detail is visible |
 | 2560x1440 | compact | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 2560x1440 | compact | the page raised no script error | PASS | no error |
@@ -112,6 +121,7 @@ The tree was not clean when this review was captured:
 | 390x844 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 390x844 | workspace | every queue entry is one line | PASS | every queue entry is one line |
 | 390x844 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 390x844 | workspace | the panels in a row are the same height | PASS | the row is even |
 | 390x844 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
 | 390x844 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 390x844 | workspace | the page raised no script error | PASS | no error |
@@ -123,6 +133,7 @@ The tree was not clean when this review was captured:
 | 390x844 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 390x844 | compact | every queue entry is one line | PASS | every queue entry is one line |
 | 390x844 | compact | the newest task status is whole and visible | PASS | whole and visible |
+| 390x844 | compact | the panels in a row are the same height | PASS | the row is even |
 | 390x844 | compact | the task detail is inside the visible panel | PASS | the detail is visible |
 | 390x844 | compact | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 390x844 | compact | the page raised no script error | PASS | no error |
