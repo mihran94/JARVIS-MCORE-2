@@ -20,8 +20,9 @@ is never a voice.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from .models import AudioChunk
 from .policy import decide_reply_language
@@ -35,16 +36,17 @@ STATUS_IGNORED = 'ignored'
 STATUS_REFUSED = 'refused'
 
 
-@dataclass(frozen=True)
-class VoiceTurn:
+class VoiceTurn(BaseModel):
     """What one spoken turn did."""
+
+    model_config = ConfigDict(extra='forbid', frozen=True)
 
     status: str
     wake_triggered: bool
     transcript: str
     goal: str
     answer: str
-    spoken: tuple[AudioChunk, ...] = field(default_factory=tuple)
+    spoken: tuple[AudioChunk, ...] = Field(default_factory=tuple)
     task_id: str | None = None
     reply_language: str = 'en'
     reason: str = ''
