@@ -14,7 +14,15 @@ import json
 import pytest
 
 from jarvis.core.errors import ValidationFailed
-from jarvis.voice_console import detect_wake, voice_doctor, voice_turn
+from jarvis.voice.agent import SessionSpeaker
+from jarvis.voice_console import (
+    _transcript_chunks,
+    build_agent,
+    detect_wake,
+    turn_report,
+    voice_doctor,
+    voice_turn,
+)
 
 
 def test_a_turn_without_the_wake_phrase_plans_nothing(app):
@@ -55,6 +63,18 @@ def test_a_turn_never_claims_audio(app):
     assert report['speaker'] == 'fixture'
     assert report['audio_written'] is False
     assert report['transcript_source'] == 'typed'
+
+
+def test_the_report_names_the_speaker_it_used(app):
+    """The name follows the speaker, so a live one is never called a fixture."""
+    speaker = SessionSpeaker()
+    agent = build_agent(app, speaker=speaker, locale='en')
+    turn = agent.handle(
+        _transcript_chunks('Hey Jarvis, list the windows on this machine'),
+        wake_triggered=True,
+    )
+    report = turn_report(turn, None, wake_mode='auto', transcript_source='typed', speaker=speaker)
+    assert report['speaker'] == 'live'
 
 
 def test_the_emergency_stop_refuses_the_turn(app):

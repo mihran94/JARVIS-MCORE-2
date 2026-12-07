@@ -142,10 +142,23 @@ def run_goal(app: Any, goal: str, *, locale: str = 'en') -> Any:
     return task
 
 
-def turn_report(turn: VoiceTurn, task: Any, *, wake_mode: str, transcript_source: str) -> dict[str, Any]:
-    """The record of one turn, for the terminal, the API and the HUD."""
+def turn_report(
+    turn: VoiceTurn,
+    task: Any,
+    *,
+    wake_mode: str,
+    transcript_source: str,
+    speaker: Any = None,
+) -> dict[str, Any]:
+    """The record of one turn, for the terminal, the API and the HUD.
+
+    The speaker is named from the speaker itself, never from what this module
+    hopes it is: a fixture says 'fixture' and a live one says 'live'. A report
+    that hard-coded the name would lie the moment a live speaker was wired in.
+    """
     view = task_view(task)
     spoken = len(turn.spoken)
+    is_live = bool(getattr(speaker, 'is_live', False))
     return {
         'status': turn.status,
         'wake_triggered': turn.wake_triggered,
@@ -160,7 +173,7 @@ def turn_report(turn: VoiceTurn, task: Any, *, wake_mode: str, transcript_source
         'task_error_code': view.get('error_code'),
         'actions': view.get('actions', []),
         'spoken_chunks': spoken,
-        'speaker': 'fixture',
+        'speaker': 'live' if is_live else 'fixture',
         'audio_written': False,
         'reason': turn.reason,
     }
@@ -181,7 +194,10 @@ def voice_turn(app: Any, text: str, *, wake: str = 'auto') -> dict[str, Any]:
     detection = app.voice.detect(text)
     locale = detection.language if detection.language in TASK_LOCALES else 'en'
 
-    agent = build_agent(app, locale=locale)
+    # The fixture is the only speaker the console owns. A live speaker is a
+    # provider session that carried the answer, and the console never opens one.
+    speaker = FixtureSpeaker()
+    agent = build_agent(app, speaker=speaker, locale=locale)
     wake_triggered = detect_wake(text, wake)
     turn = agent.handle(
         _transcript_chunks(text),
@@ -191,7 +207,7 @@ def voice_turn(app: Any, text: str, *, wake: str = 'auto') -> dict[str, Any]:
     task = None
     if turn.task_id:
         task = app.orchestrator.get_task(turn.task_id)
-    return turn_report(turn, task, wake_mode=wake, transcript_source='typed')
+    return turn_report(turn, task, wake_mode=wake, transcript_source='typed', speaker=speaker)
 
 
 def voice_doctor(app: Any) -> dict[str, Any]:
