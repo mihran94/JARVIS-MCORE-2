@@ -1,5 +1,89 @@
 # Test evidence | Phase 1
 
+## Session 2026-12-07: the owner-mediated Dot handoff
+
+**Repository:** `mihran94/JARVIS-MCORE-2`, branch `codex/mark-lvii-native-integration`, work
+uncommitted in the working tree.
+**Host:** the owner's Windows PC (Windows 10 19045 x64, Python 3.12, `Romance Standard
+Time`).
+
+### What was measured
+
+| Check | Result | Evidence |
+|---|---|---|
+| The link rules | **PASS** | 20 tests in `tests/unit/test_dot_destination.py`: only `https`, only `chatgpt.com` or `chat.openai.com`, only the standard port, no credentials, no query, no fragment, exactly one `/c/<id>` conversation, and a refusal code for every rejection. A rejected link is never rewritten |
+| The flow makes no connection to the chat service | **PASS** | `tests/security/test_dot_collaboration.py` installs a socket guard and proves that the whole flow opens no non-loopback connection. The package contains no HTTP client for the chat service at all |
+| The draft is sanitised and names what it left out | **PASS** | A credential shape, an absolute Windows path and an absolute POSIX path are removed, the removals are listed in `redactions`, and the excluded fields are named: mission goal, checkpoint titles, details, notes, output, prompts and file paths |
+| The draft is never sent | **PASS** | `sent`, `dispatched` and `approval_granted` are false, and `fetched`, `parsed` and `page_read` are false |
+| A pasted credential is refused and never echoed | **PASS** | The reply does not appear in the response at all, so the credential cannot be copied on into a worktree, a log or a report |
+| An injection or an out-of-scope patch is rejected | **PASS** | The review reports the reasons and applies nothing |
+| The exact diff is shown, including the new files | **PASS** | The reviewed change adds `docs/added.md` and the diff shows it. `git diff` alone would have hidden it, which is why `devstudio/gitcmd.untracked_files` now uses `git status --porcelain -uall` |
+| The proposed tests are proposed, never run | **PASS** | `auto_run` is false on the review and on every proposed test |
+| The approval is bound to the exact diff | **PASS** | A different hash is refused with `dot_run_hash_mismatch`; a run without an owner approval is refused with `dot_run_not_approved` |
+| A timeout is not retried and not replayed | **PASS** | `retried` and `replayed` are false in the outcome, and the open step records `attempts: 1` |
+| Emergency stop cancels | **PASS** | Every step refuses with `emergency_stop_active` while the stop is active |
+| The sandbox refuses an unverified run | **PASS** | The run returns `executed: false`, `isolation_ok: false`, `exit_code: 1` and *"execution refused: verified OS-level filesystem, process and network isolation is unavailable"*. The refusal is reported as a refusal |
+| The fallback plan follows the owner's own configuration | **PASS** | 12 tests in `tests/unit/test_dot_fallback_status.py`: an enabled provider with a stored credential is configured, a provider the owner did not enable is not, a zero spending cap blocks the local readiness, an unseen quota stays `unknown`, a credential is only ever seen as *present*, and an unknown provider is not configured |
+| A paid provider needs its own permission | **PASS** | `fallback_paid_permission_required` without the permission, and the approval succeeds with it. **This was a defect in this delivery and was fixed**: the permission was applied inside the plan instead of at approval time, so a paid alternative could never be approved |
+| The fallback plan can approve a configured alternative | **PASS** | `fallback_not_usable` for an unconfigured provider, and a recorded approval with `applied: false` and `requires_restart: true` for a configured one. **This was a defect in this delivery and was fixed**: the plan did not read the owner's configuration at all, so every alternative was unusable |
+| A reported limit stops the run | **PASS** | `stopped: true`, `limit_reported: true` and `quota_unknown: true`. Nothing is retried elsewhere |
+| The API routes behave like the service | **PASS** | 12 tests in `tests/integration/test_dot_api.py`: 401 without a session, 403 without the CSRF header, 422 for an unknown field, a draft that was never sent, one link handed over and never read, a credential refused without being echoed, and a plan that keeps an unknown quota unknown |
+| The CLI drives the whole flow | **PASS** | `tests/integration/test_dot_handoff.py`: preview, open, reply, run, fallback and approve, each through `python -m jarvis` |
+| The repository lint | **PASS** | `python -m ruff check src tests scripts` - exit 0 |
+| The repository secret scan | **PASS** | `python scripts/secret_scan.py` - clean. **This was a defect in this delivery and was fixed**: the synthetic key in the Dot security test was 32 characters long and tripped the repository's own high-signal `sk-` pattern. The fixture now uses 24 characters, which the self-development scanner still detects and the repository scanner does not |
+| The live chat, a real reply and a real provider switch | **NOT RUN** | The flow was exercised with fixtures and a stub browser opener. No chat was opened, no reply was received, no vendor was contacted |
+| A reviewed change actually running in the sandbox | **NOT RUN** | The default isolation backend is the unverified one, so the run is refused. This is the pre-existing gate, not a defect of this work: `docs/KNOWN_ISSUES.md`, issue 27 |
+| A supported private authenticated integration | **NOT RUN, and none exists** | The documented Conversations API manages only conversations the API created, and the consumer internal endpoint would be scraping. See `docs/DOT_PRIVATE_INTEGRATION.md` |
+
+### The demonstration
+
+```bat
+python scripts/dot_demo.py        -> exit 0
+```
+
+The demo builds a throwaway repository in a temporary directory, uses a stub opener
+instead of a browser, and shows the five steps of the flow:
+
+1. the sanitised draft, with `sent: false`, `dispatched: false` and the excluded fields;
+2. the one link handed to the owner's browser - `attempts: 1`, `page_read: false`,
+   `sent: false` - with the stub recording exactly one URL;
+3. the pasted reply reviewed as untrusted advice: the exact diff of `docs/added.md`, the
+   changed files, a **proposed** test with `auto_run: false`, the branch, the base commit
+   and the rollback plan;
+4. the owner-approved run, **refused** by the sandbox with `executed: false` and
+   `isolation_ok: false`;
+5. the fallback plan, with the exact destination and the exact sanitised request for
+   every alternative, `limit_reported: true`, `stopped: true` and `quota_unknown: true`.
+
+It opens no browser, contacts no provider, spends nothing and listens on nothing.
+
+### The commands
+
+```bat
+python -m ruff check src tests scripts
+python -m pytest -q tests/unit/test_dot_destination.py tests/unit/test_dot_fallback_status.py \
+    tests/security/test_dot_collaboration.py tests/integration/test_dot_api.py \
+    tests/integration/test_dot_handoff.py
+python scripts/dot_demo.py
+```
+
+### The environment on this host
+
+Two failures in this repository's suite are caused by this machine, not by the code, and
+they are recorded here rather than explained away:
+
+* **13 failures need a pinned dependency or a Windows privilege.** `tzdata==2026.6` is a
+  pinned dependency of the `scheduler` extra, and Windows has no system timezone
+  database; the package is not installed in this interpreter, so the twelve scheduler
+  tests fail with the project's own *"Unknown timezone: 'UTC' ... the tzdata package is
+  required"* refusal. One more test needs the Windows *"Create symbolic links"*
+  privilege (`WinError 1314`). Nothing was installed here, because this task forbade
+  it. The repository's own `tests/conftest.py` installs the package **only** on a CI
+  runner and never on a developer's machine.
+* The full suite therefore ends with those thirteen failures, and nothing else.
+
+---
+
 ## Session 2026-12-05: the Windows sandbox diagnosis and the HUD design system
 
 **Repository:** `mihran94/JARVIS-MCORE-2`, branch `dev/windows-job-limit-abi`, PR #2.

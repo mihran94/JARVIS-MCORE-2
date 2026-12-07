@@ -247,6 +247,56 @@ ever been consulted.
 *Impact:* the mechanism is proven against a fixture, not against a real external effect.
 *Owner action:* the same decision as issue 24 - authorise one provider and a cap.
 
+## The owner-mediated Dot handoff
+
+### 27. A reviewed change cannot be executed on this machine, because the sandbox refuses
+
+The Dot handoff prepares a reviewed change in a throwaway worktree and offers the owner
+an approved run. The run is refused, and the refusal is the correct answer rather than a
+defect of this work: `selfdev.sandbox.run_in_sandbox` uses the default null isolation
+backend, so it does not start a subprocess and returns `executed: false`,
+`isolation_ok: false`, `isolation_reason: "no isolation backend is configured"` and the
+message *"execution refused: verified OS-level filesystem, process and network
+isolation is unavailable"*.
+
+*Impact:* the handoff reaches the review stage and stops there. The exact diff, the
+proposed tests, the approval hash and the rollback plan are all real; the execution is
+not. Issue 1 above is the same gate and the same pre-existing cause.
+*Owner action:* none beyond the isolation work already tracked there. The Windows
+backend is proven on a hosted runner, so a host with a verified backend can run the
+reviewed tests without any change to this flow.
+
+### 28. The live chat, the real reply and the real fallback are not accepted
+
+No Dot conversation was opened, no reply was received from a real chat, and no provider
+was contacted or switched. The flow was exercised with fixtures and a stub browser
+opener, and the fallback plan was built from the owner's local configuration and mock
+fixtures.
+
+*Impact:* the handoff is proven against controlled facts, not against a real
+conversation. The link rules, the sanitisation, the refusal of a credential-bearing
+reply, the exact diff, the approval binding and the stop behaviour are all covered by
+tests; what is not covered is the owner's own browser session and a real vendor.
+*Owner action:* run the flow once with a real private chat - preview the draft, open
+the one link, send it by hand, paste the reply back, and approve the reviewed change.
+
+### 29. This host is missing a pinned dependency, and that is why twelve scheduler tests fail here
+
+`tzdata==2026.6` is a pinned dependency of the `scheduler` extra
+(`pyproject.toml`, `requirements.lock`), because Windows has no system timezone
+database. It is **not installed in this host's interpreter**, so every test that
+resolves a timezone fails with the project's own refusal: *"Unknown timezone: 'UTC'. If
+this is Windows, the tzdata package is required; install the pinned dependencies."*
+Nothing was installed here, because this task forbade it.
+
+*Impact:* twelve failures in `tests/unit/test_scheduler_briefing.py` and
+`tests/unit/test_scheduler_service.py` are a host-environment gap, not a defect in the
+code. The same is true of one failure in
+`tests/security/test_integrations_transport_authz.py::test_the_credential_file_refuses_a_symlink`,
+which needs the Windows *"Create symbolic links"* privilege (`WinError 1314`).
+*Owner action:* install the pinned dependencies, as the project's own message says, and
+these thirteen failures go away. They do not appear in CI, which installs the lockfile.
+
 ## Resolved this session
 
 * **The Windows sandbox now demonstrates every isolation property.** The sandbox is built

@@ -88,6 +88,42 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('handoff-report', help='Print minimal recorded mission status for owner review')
     p.add_argument('mission_id')
 
+    p = sub.add_parser('dot-preview', help='Prepare a sanitised draft for one owner-supplied private chat')
+    p.add_argument('--link', required=True, help='The owner-supplied private Dot chat link')
+    p.add_argument('--mission', default=None, help='Mission id whose recorded status is summarised')
+    p.add_argument('--goal', default='', help='The owner-authored goal for the draft')
+
+    p = sub.add_parser('dot-open', help='Open the one owner-supplied private chat link in the owner browser')
+    p.add_argument('--link', required=True)
+    p.add_argument('--dry-run', action='store_true',
+                   help='Validate the link and show the destination without opening anything')
+
+    p = sub.add_parser('dot-reply', help='Review an owner-pasted reply; shows a diff and proposes tests')
+    p.add_argument('--task', required=True, help='Task id; the reviewed change is prepared under it')
+    p.add_argument('--allowed', action='append', default=None, help='A path prefix the patch may touch')
+    p.add_argument('--project-root', default=None, help='The repository the reviewed change is prepared against')
+    p.add_argument('--dev-root', default=None, help='Where the throwaway worktree is created')
+
+    p = sub.add_parser('dot-run', help='Run the owner-approved tests in the sandbox, exactly once')
+    p.add_argument('--task', required=True)
+    p.add_argument('--approval', required=True, help='The approval hash bound to the reviewed diff')
+    p.add_argument('--run-command', default=None, help='Override the proposed command')
+    p.add_argument('--dev-root', default=None, help='Where the reviewed change was prepared')
+
+    p = sub.add_parser('dot-fallback', help='Show the configured provider alternatives the owner may choose from')
+    p.add_argument('--current', default='mock')
+    p.add_argument('--reason', default='the clarification was not answered')
+    p.add_argument('--limit-reported', action='store_true',
+                   help='The provider reported a limit through a supported connection')
+    p.add_argument('--request', default='', help='The request that would be sent, shown sanitised')
+    p.add_argument('--out', default=None, help='Write the plan here so it can be approved later')
+
+    p = sub.add_parser('dot-approve', help='Record the owner approval of one provider alternative')
+    p.add_argument('--plan', required=True, help='The fallback plan the owner reviewed')
+    p.add_argument('--provider', required=True)
+    p.add_argument('--approval', required=True)
+    p.add_argument('--paid-permission', action='store_true')
+
     p = sub.add_parser('audit', help='Recent audit events and chain verification')
     p.add_argument('--limit', type=int, default=50)
 
@@ -175,6 +211,118 @@ def _credential_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _dot_command(args: argparse.Namespace) -> int:
+    """The owner-mediated Dot handoff, driven from the terminal.
+
+    These steps never open the live database, never contact the chat service and never
+    spend anything. The owner opens the one link they supplied, pastes the draft,
+    presses Send in the chat and copies the reply back; JARVIS reviews the reply and
+    prepares a change in a throwaway worktree for review.
+    """
+    from .app import source_root
+    from .dot import DotHandoffService, InboundReview
+
+    service = DotHandoffService()
+    dev_root = Path(args.dev_root) if getattr(args, 'dev_root', None) else args.root / 'selfdev'
+
+    if args.command == 'dot-open':
+        if args.dry_run:
+            from .dot import validate_destination
+
+            destination = validate_destination(args.link)
+            _emit({
+                'destination': destination.model_dump(mode='json'),
+                'opened': False,
+                'attempts': 0,
+                'detail': 'dry run: the link was validated and nothing was opened',
+                'page_read': False,
+                'sent': False,
+            })
+            return EXIT_OK
+        outcome = service.open_destination(link=args.link)
+        _emit(outcome.model_dump(mode='json'))
+        return EXIT_OK if outcome.opened else EXIT_REFUSED
+
+    if args.command == 'dot-reply':
+        text = sys.stdin.buffer.read().decode('utf-8', 'replace')
+        project_root = Path(args.project_root) if args.project_root else source_root()
+        review = service.review(
+            text=text,
+            handoff_id=args.task,
+            allowed_paths=list(args.allowed or []),
+            project_root=project_root,
+            dev_root=dev_root,
+            task_id=args.task,
+        )
+        if review.worktree:
+            report_path = dev_root / args.task / 'reports' / 'review.json'
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(
+                json.dumps(review.model_dump(mode='json'), indent=2, ensure_ascii=True, default=str),
+                encoding='utf-8',
+            )
+        _emit(review.model_dump(mode='json'))
+        return EXIT_OK
+
+    if args.command == 'dot-run':
+        report_path = dev_root / args.task / 'reports' / 'review.json'
+        if not report_path.is_file():
+            print(f'Refused [dot_run_no_review]: there is no reviewed change at {report_path}', file=sys.stderr)
+            return EXIT_REFUSED
+        review = InboundReview.model_validate(json.loads(report_path.read_text(encoding='utf-8')))
+        outcome = service.run_tests(
+            review=review,
+            owner_approved=True,
+            approval_hash=args.approval,
+            command=args.run_command,
+        )
+        _emit(outcome.model_dump(mode='json'))
+        return EXIT_OK if outcome.exit_code == 0 else EXIT_REFUSED
+
+    if args.command == 'dot-fallback':
+        from .dot.status import local_status
+
+        plan = service.fallback(
+            reason=args.reason,
+            current_provider_id=args.current,
+            request_text=args.request,
+            limit_reported=args.limit_reported,
+            # The owner's own local configuration, read from the data root. No vendor is
+            # contacted, so an unseen quota stays unknown.
+            status_lookup=local_status(args.root),
+        )
+        if args.out:
+            path = Path(args.out)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps(plan.model_dump(mode='json'), indent=2, ensure_ascii=True, default=str),
+                encoding='utf-8',
+            )
+        _emit(plan.model_dump(mode='json'))
+        return EXIT_OK
+
+    if args.command == 'dot-approve':
+        plan_path = Path(args.plan)
+        if not plan_path.is_file():
+            print(f'Refused [fallback_no_plan]: there is no reviewed plan at {plan_path}', file=sys.stderr)
+            return EXIT_REFUSED
+        from .dot import FallbackPlan
+
+        plan = FallbackPlan.model_validate(json.loads(plan_path.read_text(encoding='utf-8')))
+        approval = service.approve_fallback(
+            plan,
+            args.provider,
+            owner_approved=True,
+            approval_hash=args.approval,
+            paid_permission=args.paid_permission,
+        )
+        _emit(approval.model_dump(mode='json'))
+        return EXIT_OK
+
+    print(f'Unknown Dot command: {args.command}', file=sys.stderr)
+    return EXIT_REFUSED
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -186,6 +334,23 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
         except JarvisError as exc:
             print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+
+    if args.command == 'dot-open' or args.command in (
+        'dot-reply',
+        'dot-run',
+        'dot-fallback',
+        'dot-approve',
+    ):
+        # Never opens the live database: a handoff step must not depend on a running
+        # state, and it must not write into the owner's installation.
+        try:
+            return _dot_command(args)
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
             return EXIT_REFUSED
 
     if args.command == 'credential':
@@ -247,6 +412,34 @@ def main(argv: list[str] | None = None) -> int:
 
                 mission = app.missions.get(args.mission_id)
                 _emit(mission_report(mission, managed=app.mission_runner.info(args.mission_id) is not None))
+                return EXIT_OK
+
+            if args.command == 'dot-preview':
+                from .dot import DotHandoffService
+                from .missions.handoff import mission_report
+
+                if args.mission:
+                    mission = app.missions.get(args.mission)
+                    report = mission_report(
+                        mission,
+                        managed=app.mission_runner.info(args.mission) is not None,
+                    )
+                else:
+                    report = {
+                        'mission_id': '-',
+                        'plan_version': 0,
+                        'mission_status': 'none',
+                        'execution_mode': 'tracking_only',
+                        'checkpoints': [],
+                    }
+                service = DotHandoffService(stopped=app.repos.is_stopped)
+                draft = service.preview(
+                    link=args.link,
+                    goal=args.goal,
+                    report=report,
+                    handoff_id=args.mission or 'dot-handoff',
+                )
+                _emit(draft.model_dump(mode='json'))
                 return EXIT_OK
 
             if args.command == 'mission-advance':

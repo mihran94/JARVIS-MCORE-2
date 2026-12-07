@@ -359,3 +359,77 @@ Still outstanding, unchanged: every live provider, the owner's Windows desktop, 
 voice acceptance, the Google grant, the phone pairing, the Windows display scaling and
 the owner's own screen review. The owner actions are listed in
 `docs/ACCEPTANCE_MATRIX.md` and `docs/PC_UPDATE_PREPARATION.md`.
+
+---
+
+## The owner-mediated Dot handoff, 2026-12-07
+
+The first JARVIS-Dot handoff is built, and it is built so that the **owner is in the
+loop at every step**. JARVIS validates one private chat link, hands it to the owner's
+own browser, shows a sanitised draft, and stops. The owner pastes the draft and presses
+Send in the chat; the owner copies the reply back and pastes it in. JARVIS never reads
+the conversation, never sends anything and never contacts the chat service.
+
+**One link, one conversation.** `src/jarvis/dot/destination.py` accepts a link only when
+it is `https`, on `chatgpt.com` or `chat.openai.com`, on the standard port, with no
+credentials, no query and no fragment, and with a path of exactly `/c/<conversation id>`.
+Everything else is refused with a reason and is never rewritten. The record carries
+`fetched: false`, `parsed: false`, `page_read: false` and `sent: false`, so a record of
+the flow cannot be read as a delivery.
+
+**The draft is sanitised and it names what it left out.** It is assembled from the
+owner's own goal and the recorded status that `missions.handoff.mission_report()`
+already returns, which leaves out the mission goal, checkpoint titles, details, notes,
+output, prompts and paths. Credential shapes, absolute paths and private file names are
+removed from the owner's text, and every removal is reported.
+
+**What comes back is untrusted.** A pasted reply that carries a credential is refused
+**and never echoed**, so the credential cannot be copied on into a worktree, a log or a
+report. A patch is sanitised, applied only to a throwaway worktree outside the source
+tree, and shown as an exact diff, including the untracked files that `git diff` alone
+hides. The tests that come with it are **proposed**: `auto_run` is false and the engine
+never runs them on the owner's behalf.
+
+**One approved run, in the sandbox, and no retry.** The owner approves by quoting the
+SHA-256 of the diff, so an approval cannot be moved to another change. The run happens
+once; a timeout ends the attempt and is reported with `retried: false` and
+`replayed: false`. Emergency stop refuses at every step with `emergency_stop_active`.
+
+**The fallback is a plan the owner approves.** When a clarification goes unanswered or a
+provider reports a limit, the plan lists the alternatives this installation actually
+has, each with its exact destination and the exact sanitised request. A quota this
+client cannot see stays `unknown`; a limit that was reported stops the run, and no
+limit is evaded, nothing is retried elsewhere and no consumer chat is written to. A
+paid provider needs its own permission on top of the approval, the approval is bound to
+the SHA-256 of the preview, and the switch is recorded rather than applied
+(`applied: false`, `requires_restart: true`).
+
+**The private integration was investigated separately, and the answer is no.** The
+documented OpenAI Conversations API manages only conversations the API itself created
+(`conv_*` ids) and offers no way to read or import a consumer chat. The undocumented
+consumer endpoint that third-party guides describe would be scraping and would need
+the owner's session token. **No supported private authenticated direct integration
+exists for this project; none is claimed and none is activated.** See
+`docs/DOT_PRIVATE_INTEGRATION.md` and `docs/ADR/ADR-0010-owner-mediated-dot-handoff.md`.
+
+**Where it runs.** `src/jarvis/dot/` (destination, draft, inbound, fallback, status,
+service), the `dot-preview`, `dot-open`, `dot-reply`, `dot-run`, `dot-fallback` and
+`dot-approve` CLI commands, and the `POST /api/dot/preview|open|reply|fallback` routes
+behind the existing Host, Origin, session-cookie and CSRF middleware. The non-app
+commands never open the live database. `scripts/dot_demo.py` demonstrates the whole
+flow with mock fixtures and a stub opener: no browser, no provider, no paid call, no
+listener.
+
+**Two fixes to existing code were needed.** `devstudio/gitcmd.py::untracked_files` now
+uses `git status --porcelain -uall`, because the old form collapsed a new directory
+into a single entry and would have hidden files from the exact diff. And the Dot
+integration tests now set `PYTHONPATH` for their subprocess, because a subprocess does
+not inherit the pytest `pythonpath` setting; that also repaired 14 pre-existing local
+failures in that file.
+
+**Two defects in this delivery were found and fixed before it was reported.** The
+fallback plan was not reading the owner's own configuration, so every alternative was
+reported as unusable and none could ever be approved; and the paid-permission rule was
+applied inside the plan instead of at approval time, so a paid alternative could never
+be approved even with the permission. Both are fixed, and both are covered by
+`tests/unit/test_dot_fallback_status.py`.

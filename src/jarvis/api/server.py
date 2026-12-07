@@ -30,6 +30,10 @@ from .schemas import (
     ApproveActionRequest,
     ControlActionRequest,
     ControlSessionRequest,
+    DotFallbackRequest,
+    DotOpenRequest,
+    DotPreviewRequest,
+    DotReplyRequest,
     MissionAdvanceRequest,
     MissionCheckpointRequest,
     MissionReasonRequest,
@@ -525,6 +529,82 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         report = app.orchestrator.emergency_stop()
         hub.publish({'type': 'status_changed', 'stopped': True, 'time': now()})
         return report
+
+    # ---------------------------------------------------------------------- dot
+    # The owner-mediated handoff. JARVIS never talks to the chat service: the link is
+    # validated, handed to the owner's own browser and shown as a sanitised draft, and
+    # the owner pastes that draft and presses Send in the chat. Nothing here fetches a
+    # conversation, scrapes a page, sends anything or spends anything.
+    @api.post('/api/dot/preview')
+    def dot_preview(body: DotPreviewRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+        from ..missions.handoff import mission_report
+
+        if body.mission_id:
+            mission = app.missions.get(body.mission_id)
+            report = mission_report(
+                mission,
+                managed=app.mission_runner.info(body.mission_id) is not None,
+            )
+        else:
+            report = {
+                'mission_id': '-',
+                'plan_version': 0,
+                'mission_status': 'none',
+                'execution_mode': 'tracking_only',
+                'checkpoints': [],
+            }
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        draft = service.preview(
+            link=body.link,
+            goal=body.goal,
+            report=report,
+            handoff_id=body.mission_id or 'dot-handoff',
+        )
+        return draft.model_dump(mode='json')
+
+    @api.post('/api/dot/open')
+    def dot_open(body: DotOpenRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        return service.open_destination(link=body.link).model_dump(mode='json')
+
+    @api.post('/api/dot/reply')
+    def dot_reply(body: DotReplyRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        review = service.review(
+            text=body.text,
+            handoff_id=body.handoff_id,
+            allowed_paths=list(body.allowed_paths),
+            project_root=app.selfdev.project_root if body.task_id else None,
+            dev_root=app.selfdev.dev_root if body.task_id else None,
+            task_id=body.task_id,
+        )
+        return review.model_dump(mode='json')
+
+    @api.post('/api/dot/fallback')
+    def dot_fallback(body: DotFallbackRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        plan = service.fallback(
+            reason=body.reason,
+            current_provider_id=body.current_provider_id,
+            request_text=body.request_text,
+            limit_reported=body.limit_reported,
+        )
+        return plan.model_dump(mode='json')
+
+    # ------------------------------------------------- phase 2 / 5 / 6 status
+    # Read-only capability reports. Every one of them is honest about what is authorised,
+    # what is fixture-backed and what is deliberately disabled. None of them performs an
+    # effect, so none of them needs the CSRF header.
+    @api.get('/api/voice/capabilities')
+    def voice_capabilities() -> dict[str, Any]:
+        return app.voice.capability_report()
 
     @api.post('/api/emergency-resume')
     def emergency_resume() -> dict[str, Any]:
