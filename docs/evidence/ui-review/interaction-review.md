@@ -1,23 +1,20 @@
 # HUD interaction review
 
-**Build SHA:** `7597063c5ae6f14e5c53e656efc53999cc37ba3b`
-**Backend:** http://127.0.0.1:36815/
+**Build SHA:** `935945082c00be2059aa7d506ea99e54e4642a7d`
+**Backend:** http://127.0.0.1:59485/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 23 passed, 0 failed, 23 total.
+**Checks:** 24 passed, 0 failed, 24 total.
 
 ## Uncommitted changes at build time
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/components/LeftPanel.tsx`
+- ` M apps/hud/index.html`
+- ` M apps/hud/src/design/holo.css`
 - ` M apps/hud/src/styles.css`
+- ` M scripts/hud_interaction_review.py`
 - ` M scripts/hud_ui_review.py`
-- ` M src/jarvis/__main__.py`
-- ` M src/jarvis/mcp/__init__.py`
-- `?? src/jarvis/mcp/call.py`
-- `?? src/jarvis/mcp/owner.py`
-- `?? tests/fixtures/`
 
 ## Results
 
@@ -26,6 +23,7 @@ The tree was not clean when this review was captured:
 | the HUD loads against the real backend | PASS | the provider is reported as mock, which is the real backend value |  |
 | the page raised no script error | PASS | no error |  |
 | an approval is offered for a consequential action | PASS | 2 approval button(s) rendered |  |
+| the approval button is visible without scrolling | PASS | the button sits at 456..496 in a panel of 59..513 |  |
 | the exact approval is accepted and bound to its action | PASS | the action moved to approved; the approval is single-use and bound to the action hash | [approval-approved.png](approval-approved.png) |
 | the approved action executes and is verified | PASS | the task reached SUCCEEDED and the backend recorded the evidence | [approval-executed.png](approval-executed.png) |
 | the approval is single-use and bound to its action hash | PASS | the detail shows the approval record and the action hash it is bound to |  |
@@ -43,7 +41,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 36815 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 59485 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 

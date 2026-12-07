@@ -605,3 +605,41 @@ application that was never run on the owner's machine.
 
 What is still missing is the owner's part: **no real site has been visited** and
 **no application has been exercised on the owner's machine**.
+
+## The console measures itself, and the window paints as a hologram, 2026-12-07
+
+**The task the owner came for was below the fold.** The centre column is the
+workspace, but the decorative ring took two hundred pixels of it, so the task
+detail - and with it the **Approve this exact action** button - sat under the
+edge of the panel. Playwright clicked it anyway, because a browser scrolls to
+reach a button; the owner would not have.
+
+The review now measures it: the task detail must be inside the visible middle
+column, and the **approval button must be visible without scrolling**. The check
+failed when it was added, and it is the reason the ring now gives up its space
+when there is an action to decide, the camera preview is a compact strip, and the
+middle column is taller. The decoration yields to the decision.
+
+**On a narrow screen the workspace comes first.** One column put the queue and
+the system metrics above the workspace, so a phone showed a page of readings and
+no console at all. The workspace is now first on one column, and the review
+fails if it is not.
+
+**The window paints as a hologram.** The desktop window showed a blank page
+until the console loaded. It now paints a themed splash - the same mark, the
+same type, the same grid - and the splash goes away the moment the console is
+really there. The top bar is glass with a luminous edge, the viewport carries a
+soft aura edge, and the brand mark glows.
+
+**The panel that holds the work fits the row it is in.** A panel taller than its
+row was cut at the top and at the bottom, and a heading cut in half reads as a
+broken page. The panels now fit their row and scroll inside it, the page keeps
+its height clear of the fixed command bar, and an empty state reads as a
+sentence rather than as a warning box. Every control carries the same focus
+ring, not only the buttons.
+
+The layout review is now **110 checks** over five viewports in two modes and the
+interaction review **24**, both against the real server and both green. What is
+still the owner's is the part this machine cannot do: the real UI on the
+owner's own screen, at 100, 125, 150 and 200 % display scaling, in a Windows
+browser.
