@@ -17,7 +17,9 @@ This transport implements the wire shape published by Google for the Live API:
   (audio format: raw little endian 16 bit PCM, input 16 kHz, output always 24 kHz)
 * "Session management with Live API"
   https://ai.google.dev/gemini-api/docs/live-api/session-management
-  (the ten minute connection lifetime, the GoAway message, session resumption)
+  (the GoAway message, session resumption, and the connection lifetime, which
+  the vendor now publishes as fifteen minutes for audio only and two minutes for
+  audio with video)
 * "Gemini Live API reference" (Vertex AI and Gemini Enterprise)
   https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/multimodal-live
   (the server message set, including the top level inputTranscription and
