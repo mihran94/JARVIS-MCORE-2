@@ -30,6 +30,9 @@ from .schemas import (
     ApproveActionRequest,
     ControlActionRequest,
     ControlSessionRequest,
+    GeminiCancelRequest,
+    GeminiTurnRequest,
+    MicrophoneCheckRequest,
     MissionAdvanceRequest,
     MissionCheckpointRequest,
     MissionReasonRequest,
@@ -210,6 +213,24 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         return app.orchestrator.status()
 
     # ------------------------------------------------------------- providers
+    from ..providers.gemini_free_tier import FreeTierGemini
+    free_gemini = FreeTierGemini(app)
+
+    @api.get('/api/gemini/status')
+    def gemini_status() -> dict:
+        return free_gemini.status()
+
+    @api.post('/api/gemini/turn')
+    def gemini_turn(body: GeminiTurnRequest) -> dict:
+        if not body.text.strip() and body.device_id is None:
+            raise ValidationFailed('Enter a message or select a microphone.')
+        return free_gemini.turn(body.text.strip(), body.device_id, body.turn_id)
+
+    @api.post('/api/gemini/cancel')
+    def gemini_cancel(body: GeminiCancelRequest) -> dict:
+        free_gemini.cancel(body.turn_id)
+        return {'closed': True}
+
     @api.get('/api/providers')
     def providers() -> dict[str, Any]:
         """The masked provider view: presence, switches, ceilings, reasons.
@@ -218,6 +239,9 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         looking at it can never cost anything.
         """
         rows = [row.as_dict() for row in app.provider_settings.all()]
+        for row in rows:
+            if row['provider_id'] == 'gemini_live':
+                row['free_tier_verified'] = free_gemini.status().get('ready', False)
         return {
             'providers': rows,
             'live_requests_possible': any(
@@ -525,6 +549,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/emergency-stop')
     def emergency_stop() -> dict[str, Any]:
         report = app.orchestrator.emergency_stop()
+        free_gemini.cancel()
         hub.publish({'type': 'status_changed', 'stopped': True, 'time': now()})
         return report
 
@@ -701,6 +726,22 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/voice/capabilities')
     def voice_capabilities() -> dict[str, Any]:
         return app.voice.capability_report()
+
+    @api.get('/api/voice/devices')
+    def voice_devices() -> dict[str, Any]:
+        from ..voice.models import AudioDeviceKind
+
+        preferred = app.voice.devices.preferred(AudioDeviceKind.INPUT)
+        return {
+            'devices': [d.model_dump(mode='json') for d in app.voice.devices.devices(AudioDeviceKind.INPUT)],
+            'preferred_input': preferred.device_id if preferred else None,
+        }
+
+    @api.post('/api/voice/microphone/check')
+    def microphone_check(body: MicrophoneCheckRequest) -> dict[str, Any]:
+        from ..voice.local_check import check_microphone
+
+        return check_microphone(app.voice.devices, body.device_id, stopped=app.repos.is_stopped)
 
     @api.get('/api/creative/status')
     def creative_status() -> dict[str, Any]:

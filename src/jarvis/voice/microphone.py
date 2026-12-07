@@ -233,6 +233,11 @@ class SoundDeviceCapture:
         self._index = 0
         self._closed = False
 
+    @property
+    def closed(self) -> bool:
+        """True only when both the capture and the underlying hardware stream closed."""
+        return self._closed and bool(self._stream.closed)
+
     def read_frame(self) -> AudioFrame | None:
         """Read one frame from the device."""
         if self._closed:

@@ -18,6 +18,7 @@ from .approvals.service import ApprovalService
 from .audit.log import AuditLog
 from .config import PROFILE_MODES, Config
 from .control.runtime import ControlRuntime, build_default_runtime
+from .core.audio_config import audio_devices
 from .core.credential_file import FileCredentialStore
 from .core.errors import Refused
 from .core.paths import checked_directory, default_root
@@ -233,6 +234,7 @@ class App:
         voice_service = VoiceService.create(
             recorder=audit,
             credentials=credentials,
+            devices=audio_devices(data_root / 'audio.json'),
             transports={'gemini_live': open_gemini},
         )
         provider_settings = ProviderSettingsService(

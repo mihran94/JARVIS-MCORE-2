@@ -104,7 +104,7 @@ export function describeChain(chain: { intact: boolean; broken_at: number | null
  */
 export interface LocalCommand {
   pattern: RegExp;
-  kind: 'focus-tasks' | 'open-settings' | 'stop-all' | 'unavailable';
+  kind: 'focus-tasks' | 'open-settings' | 'stop-all' | 'mute-voice' | 'open-voice';
   message: string;
 }
 
@@ -112,7 +112,7 @@ export const LOCAL_COMMANDS: readonly LocalCommand[] = [
   {
     pattern: /^(jarvis,?\s*)?show\s+tasks$/i,
     kind: 'focus-tasks',
-    message: 'Task queue is in the left panel.',
+    message: 'Task queue opened in Workspace.',
   },
   {
     pattern: /^(jarvis,?\s*)?show\s+settings$/i,
@@ -125,9 +125,14 @@ export const LOCAL_COMMANDS: readonly LocalCommand[] = [
     message: 'Emergency stop engaged.',
   },
   {
-    pattern: /^(jarvis,?\s*)?(mute\s+microphone|unmute\s+microphone|interrupt)$/i,
-    kind: 'unavailable',
-    message: 'Microphone, mute and barge-in are not configured in Phase 1. No audio is captured.',
+    pattern: /^(jarvis,?\s*)?(mute\s+microphone|interrupt)$/i,
+    kind: 'mute-voice',
+    message: 'Voice closed. Stop requested; buffered output discarded.',
+  },
+  {
+    pattern: /^(jarvis,?\s*)?unmute\s+microphone$/i,
+    kind: 'open-voice',
+    message: 'Voice controls opened. Click Talk to start a fresh turn.',
   },
 ];
 
