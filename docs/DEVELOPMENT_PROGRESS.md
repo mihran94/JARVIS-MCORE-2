@@ -674,3 +674,36 @@ answer and says in its own state that it is not a voice. `docs/VOICE_AGENT.md`.
 memory and the disk carry a level bar in the layer's own colours, and the
 weather panel is a readout with a glyph and the honest state: no source is
 connected, so no forecast is shown, and it says what would change that.
+## A screenshot the owner keeps, 2026-12-07
+
+**There was no way to take one.** The screen adapter could capture a region and
+the Windows adapter could capture a window, but neither was reachable: there was
+no tool, no route and no command. The agent could not ask for a picture of the
+screen, and the owner could not get one.
+
+There is now a path, and it ends in a file the owner keeps:
+
+* **`control.capture`** - a typed tool. It is a read: it needs an approved control
+  session that covers the application, exactly like any other observation, so no
+  unrelated window is ever photographed. The adapter writes the image into its
+  own storage, because the adapter is what knows how to capture; the file is then
+  moved into the owner's approved workspace, inside the permitted root, and the
+  evidence row records its digest. **The owner never chooses a path** - the file
+  is named and placed for them.
+* **`POST /api/control/capture`** - the API route the HUD and the agent use. When
+  the session's grant covers the capture the action is already approved, so the
+  capture runs without a second question; when it does not, the task waits for
+  the owner's approval like any other action.
+* **`jarvis capture --app <id>`** - the command, so the owner can take one without
+  the HUD at all.
+* **The HUD** has a **Capture window** button beside the other control actions.
+
+Four tests prove it against the simulator: the image is a real PNG, it lands in
+the owner workspace, it is inside the permitted root, and a capture without a
+session or of an application outside the session is refused.
+
+The honest limit is unchanged: a capture proves the plumbing and the pixels. On
+this machine the capture is a simulated picture, and a real one needs the
+owner's Windows session - pywin32 and Pillow for the window capture, and mss for
+the whole screen. **Windows.Graphics.Capture is still not implemented**, so a
+fully covered window may come back black, and the capture says so.
