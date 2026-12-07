@@ -92,7 +92,14 @@ def test_the_server_list_file_is_owner_private(capsys, root: Path):
 
     path = root / SERVER_LIST_FILE
     assert path.is_file()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if sys.platform == 'win32':
+        # Windows does not honour POSIX mode bits: the protection there is the access
+        # control list the file inherits from the owner's private data directory. What
+        # must hold on every platform is that the owner can still rewrite the file.
+        assert mode & stat.S_IWUSR, f'the owner cannot rewrite the server list: {oct(mode)}'
+        return
+    assert mode == 0o600, f'the server list file is {oct(mode)}, not owner-only'
 
 
 def test_a_duplicate_server_id_is_refused(capsys, root: Path):

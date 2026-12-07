@@ -50,7 +50,15 @@ def test_the_store_keeps_the_switch_across_a_reload(store: McpServerStore):
 def test_the_store_file_is_owner_private(store: McpServerStore):
     McpOwnerService(store).add('demo', COMMAND)
 
-    assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
+    mode = stat.S_IMODE(store.path.stat().st_mode)
+    if sys.platform == 'win32':
+        # Windows does not honour POSIX mode bits: the protection there is the access
+        # control list the file inherits from the owner's private data directory, and
+        # the store never widens it. What must hold on every platform is that the
+        # owner can still rewrite the file, so a server can be removed.
+        assert mode & stat.S_IWUSR, f'the owner cannot rewrite the server list: {oct(mode)}'
+        return
+    assert mode == 0o600, f'the server list file is {oct(mode)}, not owner-only'
 
 
 def test_a_damaged_file_reads_as_an_empty_list(store: McpServerStore):
