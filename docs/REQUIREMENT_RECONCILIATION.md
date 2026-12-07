@@ -17,7 +17,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 | UI-01 | M-CORE HUD | P0 | implemented | **IMPLEMENTED** | PARTIAL | `apps/hud/src/`<br>`apps/hud/src/__tests__/`<br>`tests/e2e/test_hud_e2e.py` |
 | MEM-01 | Owner memory | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/memory/`<br>`tests/integration/test_memory_planner.py`<br>`tests/security/test_memory_isolation.py`<br>`tests/security/test_memory_poisoning.py`<br>`tests/unit/test_memory_store.py` |
 | CTRL-01 | Universal app and browser control | P1 | implemented | **IMPLEMENTED** | PARTIAL | `src/jarvis/control/`<br>`tests/security/test_control_safety.py` |
-| BROW-01 | Authorized browser task | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/adapters/browser.py`<br>`tests/security/test_control_safety.py` |
+| BROW-01 | Authorized browser task | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/adapters/browser.py`<br>`src/jarvis/control/tools.py`<br>`tests/security/test_control_safety.py`<br>`tests/integration/test_control_browser_workflow.py` |
 | MCP-01 | Tool integration | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/mcp/`<br>`tests/unit/test_mcp_registry.py`<br>`tests/unit/test_mcp_gateway.py`<br>`tests/security/test_mcp_trust.py`<br>`tests/integration/test_mcp_owner_cli.py` |
 | PA-01 | Personal assistant | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/scheduler/`<br>`src/jarvis/integrations/`<br>`tests/unit/test_scheduler_service.py`<br>`tests/security/test_scheduler_dedupe.py`<br>`tests/unit/test_integrations_google.py`<br>`tests/unit/test_integrations_gmail.py` |
 | DEV-01 | Developer studio | P2 | partial | **PARTIAL** | PARTIAL | `src/jarvis/devstudio/`<br>`src/jarvis/selfdev/selection.py`<br>`src/jarvis/selfdev/reviewer.py`<br>`tests/unit/test_devstudio_studio.py`<br>`tests/security/test_devstudio_forbidden_paths.py`<br>`tests/unit/test_selfdev_selection_priority.py`<br>`tests/security/test_selfdev_reviewer_refusal.py` |
@@ -33,7 +33,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 | MIS-01 | Durable mission checkpoints, partial results and safe resume | P0 | partial | **PARTIAL** | PARTIAL | `src/jarvis/missions/service.py`<br>`src/jarvis/missions/runner.py`<br>`src/jarvis/tasks/orchestrator.py`<br>`tests/integration/test_missions.py`<br>`tests/integration/test_mission_execution.py`<br>`tests/integration/test_uncertain_effect.py` |
 | ADP-01 | Versioned adapter contracts and capability discovery | P1 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/adapters/contract.py`<br>`src/jarvis/adapters/registry.py`<br>`src/jarvis/adapters/describe.py`<br>`tests/unit/test_adapter_contract.py` |
 | SKILL-01 | Reviewable reusable workflows learned from successful missions | P1 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/memory/workflows.py`<br>`src/jarvis/memory/service.py`<br>`tests/integration/test_workflow_lifecycle.py` |
-| COMP-01 | Evidence-backed application compatibility register | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/compatibility.py`<br>`src/jarvis/control/exercises.py`<br>`src/jarvis/control/inventory.py`<br>`tests/unit/test_control_compatibility.py` |
+| COMP-01 | Evidence-backed application compatibility register | P1 | partial | **PARTIAL** | PARTIAL | `src/jarvis/control/compatibility.py`<br>`src/jarvis/control/exercises.py`<br>`src/jarvis/control/inventory.py`<br>`src/jarvis/control/exercise_runner.py`<br>`src/jarvis/control/applications.py`<br>`tests/unit/test_control_compatibility.py`<br>`tests/unit/test_control_exercise_runner.py`<br>`tests/integration/test_control_exercise_ledger.py` |
 | SETUP-01 | Guided local configuration and actionable diagnostics | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/setup/guide.py`<br>`src/jarvis/setup/desktop.py`<br>`tests/unit/test_setup_guide.py` |
 | QUAL-01 | Release decisions based on verified missions | P0 | implemented | **IMPLEMENTED** | VERIFIED | `src/jarvis/missions/service.py`<br>`src/jarvis/missions/models.py`<br>`tests/integration/test_missions.py` |
 
@@ -114,7 +114,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 - Blueprint acceptance: One allowed site workflow completes with verified result and explicit approval for external submissions.
 - Traceability status: `partial` → **PARTIAL**
 - Acceptance matrix says: PARTIAL
-- Note: The DOM adapter exists. An authorised real site workflow still needs owner approval.
+- Note: The DOM adapter, the origin allow-list and the engine selection exist. The browser path is now proved end to end against a local page the test serves itself: navigate, type, submit after the owner exact approval, read back, and an unapproved origin refused before the page is ever requested. Missing: no real site has been visited, and the owner own browser has never been driven, so the run is recorded as an isolated-browser exercise.
 
 ### MCP-01 — Tool integration (P1)
 
@@ -226,7 +226,7 @@ does not exist is reported as **UNVERIFIED**, never trusted.
 - Blueprint acceptance: App/adapter version, tested actions, date, limits and evidence
 - Traceability status: `partial` → **PARTIAL**
 - Acceptance matrix says: PARTIAL
-- Note: The register publishes, for every known application, the app version, the adapter and its contract and implementation version, the actions that were really exercised, the date, the limits and the evidence behind the status. Missing: no application has been exercised on the owner desktop, so no row may claim supported; the honest status stays not tested until a live run exists.
+- Note: The register publishes, for every known application, the app version, the adapter and its contract and implementation version, the actions and the declared workflows that were really exercised, the date, the limits and the evidence behind the status. The declared workflows are now run against the deterministic simulator and recorded in the ledger, so the register carries real rows. Missing: no application has been exercised on the owner desktop, so no row may claim supported; a simulated run proves the plumbing, never the application, and every such row stays not tested.
 
 ### SETUP-01 — Guided local configuration and actionable diagnostics (P0)
 

@@ -578,3 +578,30 @@ fixture, speaking the same JSON-RPC over stdio, with no network - and its log sh
 that no refused call ever reached it. What is still missing is the part only the
 owner can do: **no third-party MCP server has ever been run on the owner's machine**,
 and accepting an unvetted program is the owner's decision.
+## The browser path is proved, and the ledger is not empty, 2026-12-07
+
+**A browser workflow now runs end to end against a local page.** The gap was that
+one real site workflow with an explicit approval had never happened. The test serves
+a small form on the loopback interface and drives it through the ordinary typed
+browser tools: navigate, type, submit, read. The submission is R2, so it waits for
+the owner's **exact** approval - the page receives nothing before that, and a run
+before the approval raises rather than proceeding. The read-back is compared with
+what the page reported.
+
+The other half of the proof is the refusal: a navigation to an origin the owner
+never approved is refused **even after the owner approves that very action**, and
+the unapproved server records **zero requests** - it is never contacted.
+
+**The exercise ledger is not empty any more.** The declared application workflows
+are run against the deterministic simulator through the same guarded path - session
+scope, fresh observation, action budget - and each run is recorded. 29 of the 31
+declared workflows are exercised; the two whose tool is a service tool are reported
+as not exercised, with the reason, rather than claimed. The register now carries
+fifteen rows with the application, the adapter and its version, the actions and the
+workflows really exercised, the date, the evidence kind and the limits - and **no
+row says `supported`**. The simulated evidence never upgrades a status, so
+`EXERCISED_APPS` stays empty and the register still refuses to promote an
+application that was never run on the owner's machine.
+
+What is still missing is the owner's part: **no real site has been visited** and
+**no application has been exercised on the owner's machine**.
