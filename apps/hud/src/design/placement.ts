@@ -10,7 +10,7 @@
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /** The corners the owner can pick from, in the order they are offered. */
-export const CORNERS: readonly Corner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
+export const CORNERS: readonly Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 /** The initial preference. */
 export const DEFAULT_CORNER: Corner = 'bottom-right';

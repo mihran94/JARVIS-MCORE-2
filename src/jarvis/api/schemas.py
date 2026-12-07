@@ -171,3 +171,21 @@ class MobileBindRevokeRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     host: str = Field(min_length=1, max_length=255)
+
+
+class MicrophoneCheckRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    device_id: str = Field(min_length=1, max_length=128)
+
+
+class GeminiTurnRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    turn_id: str | None = Field(default=None, min_length=1, max_length=64)
+    text: str = Field(default='', max_length=4000)
+    device_id: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class GeminiCancelRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    turn_id: str = Field(min_length=1, max_length=64)

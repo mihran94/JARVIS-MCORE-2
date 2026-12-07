@@ -119,6 +119,9 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('scrollIntoView', vi.fn());
   Element.prototype.scrollIntoView = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+
 });
 
 afterEach(() => {
@@ -136,10 +139,12 @@ describe('App', () => {
 
     expect(await screen.findByText(/Provider: mock \(no AI inference\)/)).toBeInTheDocument();
     expect(screen.getByText('Execution: enabled')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
     expect(screen.getByText(/23\.2 % of 8 logical/)).toBeInTheDocument();
     expect(screen.getByText(/47\.6 % of 31\.9 GiB/)).toBeInTheDocument();
     expect(screen.getByText(/Quadro M1000M \(2\.0 GiB\)/)).toBeInTheDocument();
-    expect(screen.getByText('lite')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'System and queue' })).getByText('lite')).toBeInTheDocument();
     expect(screen.getByText(/below Hybrid: physical cores 4 < 8/)).toBeInTheDocument();
     expect(screen.getByText('intact (3 checked)')).toBeInTheDocument();
   });
@@ -179,10 +184,10 @@ describe('App', () => {
     stubFetch();
     render(<App />);
     await screen.findByText('IDLE');
-    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Stop speaking: not configured' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Live voice: off' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop speaking: not configured' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel task' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Stage files: not configured' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Stage files: not configured' })).not.toBeInTheDocument();
     expect(screen.getByText(/No external data source is connected in Phase 1/)).toBeInTheDocument();
   });
 
@@ -208,7 +213,7 @@ describe('App', () => {
   });
 });
 
-  it.each(['workspace', 'compact'])('releases the %s camera on socket loss and stays off on reconnect', async (mode) => {
+  it('releases the camera on socket loss and stays off on reconnect', async () => {
     const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
     const getUserMedia = vi.fn().mockResolvedValue({
       getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [],
@@ -221,7 +226,6 @@ describe('App', () => {
     const view = render(<App />);
     try {
       await waitFor(() => expect(screen.getByTestId('session-owner')).toHaveTextContent('local-owner'));
-      if (mode === 'compact') fireEvent.click(screen.getByRole('button', { name: 'Compact corner' }));
       const start = () => screen.getByRole('button', { name: 'Start camera' });
       expect(start()).toBeDisabled();
       act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
@@ -249,18 +253,19 @@ describe('App', () => {
     }
   });
 
-  it('switches between the mission workspace and the compact corner', async () => {
+  it('uses one workspace even when a legacy compact preference is stored', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => 'compact', removeItem: vi.fn() });
     stubFetch();
     render(<App />);
     await screen.findByText('IDLE');
-    await screen.findByText('No missions yet.');
-    fireEvent.click(screen.getByTestId('mode-toggle'));
-    expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
-    expect(document.querySelector('footer.bottombar')).toBeNull();
-    fireEvent.click(screen.getByTestId('compact-expand'));
-    await screen.findByText('No missions yet.');
+    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
+    expect(screen.queryByTestId('mode-toggle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mic: not configured' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Voice$/ }));
+    expect(screen.getByRole('region', { name: 'Voice controls' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Voice controls' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Close$/ }));
+    expect(screen.queryByRole('region', { name: 'Voice controls' })).not.toBeInTheDocument();
   });
 
 describe('disconnect, reconnect and long content', () => {
@@ -274,6 +279,8 @@ describe('disconnect, reconnect and long content', () => {
     render(<App />);
     expect(await screen.findByText('DISCONNECTED')).toBeInTheDocument();
     // A missing fact is reported as missing, never as a number.
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
     expect(screen.getByText('No system data yet.')).toBeInTheDocument();
     expect(screen.queryByText(/of 8 logical/)).not.toBeInTheDocument();
   });
@@ -297,6 +304,8 @@ describe('disconnect, reconnect and long content', () => {
     // The safety-net poll is the path that recovers without a reload.
     await waitFor(() => expect(screen.getByText('IDLE')).toBeInTheDocument(), { timeout: 9000 });
     expect(screen.getByText(/Backend: online/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
     expect(screen.getByText(/23\.2 % of 8 logical/)).toBeInTheDocument();
   }, 15000);
 
@@ -319,6 +328,8 @@ describe('disconnect, reconnect and long content', () => {
     render(<App />);
     // Thirty queued tasks mean the core is thinking, not idle.
     await screen.findByText('THINKING');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
     const queue = document.querySelector('.list.tasks');
     expect(queue?.querySelectorAll('li').length).toBe(30);
     expect(screen.getByText(`${long} #0`)).toBeInTheDocument();
