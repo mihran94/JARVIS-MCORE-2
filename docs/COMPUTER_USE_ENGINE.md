@@ -31,10 +31,10 @@ over the control engine that was already in the tree.
 
 ## The SDK
 
-seventeen operations over the existing engine: list_windows, get_active_window,
-inspect_window, capture_window, get_ui_tree, find_element, click, double_click,
-type_text, press_keys, scroll, drag, launch_app, focus_window, wait_for_element,
-verify_result, stop_execution.
+eighteen operations over the existing engine: list_windows, get_active_window,
+inspect_window, capture_window, get_ui_tree, find_element, ground_element, click,
+double_click, type_text, press_keys, scroll, drag, launch_app, focus_window,
+wait_for_element, verify_result, stop_execution.
 
 The rules it keeps:
 
@@ -53,6 +53,36 @@ The rules it keeps:
   approval and the result says awaiting_approval;
 * an action is never retried by the SDK, and a failing lifecycle hook cannot change
   an outcome.
+
+## Grounding: a description becomes one element
+
+`find_element` looks an element up by its exact name, its control type or its
+automation id. That is a lookup, not an understanding: "the Save button", "the
+field next to Cancel" and the Tamil equivalent all describe elements that have
+no such name.
+
+`ground_element` reads the accessibility tree the adapter already produced and
+scores every element against the description. It never guesses:
+
+* the name matching exactly, the name containing the phrase, a **term** the name
+  answers to (*save*, *file name*, *சேமி*), the **kind** of the element (button,
+  field, menu item, checkbox), the **container** it sits in ("the Save button in
+  the toolbar"), the **neighbour** it sits beside ("the field next to Cancel",
+  measured from the rectangles the adapter reports), and an **ordinal** ("the
+  second button") are each evidence, and the reasons are reported with the
+  result;
+* when two elements match the description equally well, the grounding **refuses**
+  and reports the candidates, so the owner chooses. A grounding that guesses is
+  worse than a grounding that refuses, because a wrong element becomes a wrong
+  click;
+* a **disabled** element is never a candidate: it cannot be acted on;
+* it is an observation. It reads the tree and it never sends input.
+
+The vocabulary is small on purpose: it covers the controls this build has met and
+the four languages this build speaks. Anything outside it is reported as not
+found rather than stretched into a match. `src/jarvis/control/grounding.py`,
+`tests/unit/test_control_grounding.py` and the SDK tests prove it against the
+simulated desktop; a real Windows run is still the owner's to do.
 
 ## What is deliberately not implemented
 
@@ -73,8 +103,12 @@ The rules it keeps:
 
 ## The tests
 
-* tests/integration/test_computer_use_sdk.py - the seventeen operations, the
+* tests/integration/test_computer_use_sdk.py - the eighteen operations, the
   session rule, the approval rule, the hooks and the stop.
+* tests/unit/test_control_grounding.py - the description is broken into the parts
+  that can be matched, an exact name is grounded, two alike elements are refused,
+  a neighbour is found by where it sits, a container narrows the search, a Tamil
+  description grounds the same element, and a disabled element is never a candidate.
 * tests/unit/test_control_applications.py - every workflow names a tool that exists,
   the consequential ones need an approval, and nothing claims support.
 * tests/unit/test_sendinput.py - the native structures and the refusal for a point

@@ -43,8 +43,8 @@ where the zero-cost work happens.
 A free-tier listing is not proof that this account can only use the free tier.
 Do not raise a cap to try a supposedly free call. The service refuses remote
 sessions with a missing, zero, non-finite or over-cap estimate before connection.
-Normal CMD/HUD startup does not currently wire the live transport, and none of these
-fixture checks establish a usable live session or account eligibility.
+The startup **does** wire the live transports now - see section 5 - and none of
+these fixture checks establish a usable live session or account eligibility.
 
 ## 3. The configuration, and where it is shown
 
@@ -82,7 +82,38 @@ From the command line, with the input hidden:
 The doctor command reports the same thing: which providers hold a credential, without
 revealing one.
 
-## 5. What happens after the credential is present
+## 5. What is wired, and what is proved
+
+The startup wires **two** live transports: the Gemini Live transport and the
+OpenAI realtime transport. Both are built with the shared credential store, and
+both recheck the three gates **at dispatch**, including a direct adapter call
+that never went through `VoiceService.open_session`: the credential must be
+present, the owner must have enabled the provider, and the spending cap must be
+above zero.
+
+The websocket client is told **never to use a proxy**. A proxy inherited from the
+owner's environment would see the credential and the whole session, so the
+client is called with the proxy switched off.
+
+**The live path is now exercised end to end over a real socket.** The fixture is
+a real websocket server on the loopback interface that speaks the vendors'
+documented wire shapes, and the client is the real client, so the whole path
+runs: the setup message goes out with the documented shape, an audio frame goes
+in, the transcription comes back, and the budget is checked before the socket is
+opened. `tests/integration/test_voice_live_wiring.py` proves it for both
+providers, and proves that a missing credential, a missing authorisation flag
+and an insecure endpoint each refuse before a socket is opened.
+
+**A loopback session is never reported as a live vendor session.** The transport
+counts a live session only when the endpoint is the provider's own, so a local
+protocol fixture proves the wire and never the provider: the state stays
+`transport_ready` and `live_tested` stays false. That is the honest state, and
+only a real vendor handshake can change it.
+
+What is still missing is the owner's side of it: the credential, the switch, a
+non-zero cap, and one real vendor session on the owner's machine.
+
+## 6. What happens after the credential is present
 
 Nothing, until three more things are true: the **owner has enabled** the provider, a
 **transport is wired** for it, and the **spending cap** allows the request. When all

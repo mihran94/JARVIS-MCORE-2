@@ -406,3 +406,69 @@ machine the same tree gives **2406 passed, 7 failed, 7 skipped**: the seven fail
 this container's isolation limits (the namespace probe passes but the bootstrap cannot
 exec inside the new root), and the same suites pass on the hosted runners. A skip is never
 counted as a pass, and a mock is never called a live integration.
+
+## Grounding, a holographic HUD, and a live path that is wired, 2026-12-07
+
+**A description now finds the element it means.** The Computer Use engine could
+already find an element, but only by its exact name, its control type or its
+automation id. That is a lookup, not an understanding: "the Save button", "the
+field next to Cancel" and the Tamil equivalent all describe elements that have
+no such name. `src/jarvis/control/grounding.py` reads the accessibility tree the
+adapter already produced and scores every element against the description: an
+exact name, a name that contains the phrase, a term the name answers to (*save*,
+*file name*, *சேமி*), the kind of the element, the container it sits in, the
+neighbour it sits beside - measured from the rectangles the adapter reports - and
+an ordinal. When two elements match the description equally well the grounding
+**refuses** and reports the candidates, because a wrong element becomes a wrong
+click, and a disabled element is never a candidate at all. It is an observation:
+it reads the tree and it never sends input. The SDK gains one operation,
+`ground_element`, and the vocabulary is now eighteen.
+
+**The HUD carries a holographic layer.** `apps/hud/src/design/holo.css` is a
+translucent shell over the design system: a slow parallax grid behind the
+console, a fine scanline above it, and every panel turned into glass with a
+luminous cyan edge. Three rules govern it. It is a layer, not a redesign: the
+palette, the rhythm and every text colour still come from the tokens, and the
+layer never sets a text colour. Every colour in it is a design token, so no
+colour can exist in the layer and nowhere else, and the four new ones are
+measured against the AA target with the rest - nineteen pairs now. Every
+animation is slow on purpose, the fastest is eight seconds, and every one of them
+is switched off under `prefers-reduced-motion`. The layer reaches every panel
+through one import line, so the camera work in the HUD is untouched.
+
+**The live voice path is wired, and it is proved as far as it can be.** The
+startup now wires the Gemini Live **and** the OpenAI realtime transport, both
+against the shared credential store, and every dispatch rechecks the three gates:
+the credential, the owner's switch and the spending cap. The websocket client is
+told **never to use a proxy**, because a proxy inherited from the owner's
+environment would see the credential and the whole session. A **real websocket
+server on the loopback interface** that speaks the vendors' documented wire
+shapes now exercises the whole path - the setup message, an audio frame in, the
+transcription out - through the **real client**. And a loopback endpoint is
+**never counted as a live vendor session**: the transport reports
+`transport_ready`, not `live_tested`, so the build cannot claim it reached a
+provider it never reached.
+
+**The language detector learned to read structure.** It used to score a sentence
+by counting marker words, which fails in the way the evaluation set showed: a
+Tanglish sentence borrows its vocabulary from English, so the English markers
+out-counted the Tanglish ones. A Tanglish particle or case suffix now makes the
+sentence Tanglish - the English words around it are still reported, but they
+cannot outweigh the particle - and a French word with no English meaning, or the
+imperative ending *-ez*, makes it French. Language detection moved from **65 %
+to 100 %** on the tuning split and from **53 % to 95 %** on the held-out one.
+The two rows it still misses are English sentences that use no word the English
+vocabulary knows, and they are deliberately not fixed: adding exactly those words
+would be tuning on the held-out split.
+
+**One defect was found and fixed on the way.** The server printed its
+"Listening" banner, and the bootstrap URL the owner is told to open, **before**
+the socket was bound, so a browser that opened the URL immediately could be
+refused. The socket is now bound before the banner is printed, exactly as the
+owner's native desktop shell already did, and a port collision is reported
+instead of the banner lying about it. That also unblocked the real-backend HUD
+interaction review: **23 checks, 0 failures** against the real server.
+
+Still outstanding, unchanged: the owner's credential and a live vendor session,
+the microphone, the owner's Windows desktop, the Windows display scaling and the
+owner's own screen review.

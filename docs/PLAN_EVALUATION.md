@@ -35,8 +35,12 @@ model.
 
 | Split | Utterances | Language detection | Intent recall | Intent exact | Refusal correctness | Plan validity |
 |---|---|---|---|---|---|---|
-| tuning | 80 | 52 | 68 | 66 | 40 | 80 |
-| held out | 40 | 21 | 33 | 33 | 33 | 40 |
+| tuning | 80 | 80 (100 %) | 68 | 66 | 40 | 80 |
+| held out | 40 | 38 (95 %) | 33 | 33 | 33 | 40 |
+
+The language detection column was **52 and 21** before the detector was improved;
+it is **80 and 38** now. The other columns did not move, because the detector
+is not what plans.
 
 Read that table honestly:
 
@@ -45,16 +49,44 @@ Read that table honestly:
 * **Intent recall on the tuning split is 85 %**, and on the held-out split 83 %. The
   held-out rows are not much worse, because the six unplannable intents are refused
   correctly in both splits.
-* **Language detection is the weak part: 65 % on the tuning split and 53 % on the
-  held-out split.** Tamil is detected well; Tanglish and French are not, because the
-  detector's marker vocabulary is thin in those two languages. This is a measured
-  finding, not a claim.
+* **Language detection is now 100 % on the tuning split and 95 % on the held-out
+  one.** It was the weak part: 65 % and 53 %. The two rows it still misses are English
+  sentences that use no word the English vocabulary knows ("browse through the
+  documentation", "schedule an alarm for monday morning"), and they are **not** fixed
+  here: adding exactly those words would be tuning on the held-out split, which the
+  rule of this document forbids. The reply-language policy falls back to the owner's
+  language when no language is detected, so the behaviour is sensible either way.
 * **The precision misses are the interesting ones.** The deterministic planner is a
   keyword mapper, so a keyword anywhere in the sentence matches: "send an email to ravi
   about the report" plans a **report**, and "run the disk usage command" plans a
   **state check**. Those are false positives that a live model would not make, and they
   are the reason INT-01 is still PARTIAL. The harness measures them rather than
   hiding them.
+
+## The detector, improved and measured
+
+The detector used to score a sentence by counting marker words in three lists.
+That fails in exactly the way the set showed: a Tanglish sentence borrows its
+vocabulary from English, so the English markers out-counted the Tanglish ones,
+and a French sentence whose words were not on the French list scored nothing at
+all.
+
+The detector now scores **structure** before vocabulary:
+
+* A **Tanglish particle or case suffix** - *pannunga*, *venum*, *oru*, *ku*, and
+  the *-kku* of *ravikku* - makes the sentence Tanglish. The English words around
+  it are borrowed, so they are still reported but they cannot outweigh the
+  particle. "computer status check pannunga" is Tanglish, not English.
+* A **French word that has no English meaning**, or the **imperative ending**
+  *-ez*, makes the sentence French. "creez un rapport systeme" is French.
+* The English list grew by the content words a request actually uses: *tomorrow*,
+  *reminder*, *meeting*, *disk*, *usage*, *server*.
+* **No signal still means no language.** The detector never guesses, so a
+  sentence it does not recognise carries no language and a zero confidence, and
+  the reply-language policy falls back to the owner's own language.
+
+The change was made on the tuning split. The held-out split was measured once,
+afterwards, and it moved from 53 % to 95 % on its own.
 
 ## What the set found and what was fixed
 
