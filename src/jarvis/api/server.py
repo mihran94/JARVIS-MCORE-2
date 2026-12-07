@@ -645,6 +645,30 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         hub.publish({'type': 'control_action', 'task_id': task['task']['task_id'], 'time': now()})
         return task
 
+    @api.post('/api/control/capture', status_code=201)
+    def control_capture(body: ControlActionRequest) -> dict[str, Any]:
+        """Capture one window and keep the image in the owner workspace.
+
+        The capture is a read: it needs an approved control session that covers
+        the application, exactly like any other observation. When the session's
+        grant covers it the action is already approved, so the capture runs
+        without a second question; when it does not, the task waits for the
+        owner's approval like any other action.
+        """
+        try:
+            task = app.orchestrator.submit_typed_action(
+                tool_id='control.capture',
+                typed_args=body.typed_args,
+                source='control',
+            )
+        except (Refused, ValidationFailed) as exc:
+            return _error(getattr(exc, 'code', 'control_refused'), str(exc), 403)
+        actions = task.get('actions') or []
+        if actions and actions[0].get('status') == 'approved':
+            task = app.orchestrator.run(task['task']['task_id'])
+        hub.publish({'type': 'control_capture', 'task_id': task['task']['task_id'], 'time': now()})
+        return task
+
     @api.post('/api/control/emergency-stop')
     def control_emergency_stop() -> dict[str, Any]:
         report = app.control.emergency_stop(actor='owner')

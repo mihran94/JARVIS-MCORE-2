@@ -171,7 +171,7 @@ class App:
 
         repos = Repositories(db)
         audit = AuditLog(db)
-        control = build_default_runtime(storage=data_root / 'control')
+        control = build_default_runtime(storage=data_root / 'control', workspace=workspace)
         registry = build_registry(control)
         policy = PolicyEngine(registry, permitted_root=workspace)
         approvals = ApprovalService(repos, audit)

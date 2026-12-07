@@ -115,6 +115,22 @@ def build_parser() -> argparse.ArgumentParser:
         dest='apps',
         help='Only this application id; may be repeated',
     )
+    p = sub.add_parser(
+        'capture',
+        help='Capture one application window and keep the image in the owner workspace',
+    )
+    p.add_argument(
+        '--app',
+        default='',
+        dest='capture_app',
+        help='The application id to capture; the first window is used when it is empty',
+    )
+    p.add_argument(
+        '--label',
+        default='capture',
+        dest='capture_label',
+        help='What the kept file is called',
+    )
     sub.add_parser(
         'evaluate',
         help='Measure the planner against the evaluation set; writes nothing',
@@ -514,6 +530,73 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
                 return EXIT_OK
+
+            if args.command == 'capture':
+                from .control.models import ControlTarget
+
+                # The owner is at the keyboard, so the capture runs in a short
+                # session that covers the application and nothing else. The image
+                # lands in the owner workspace and the path is printed.
+                adapter = app.control.adapter()
+                targets = [target for target in adapter.list_targets()]
+                if not targets:
+                    _emit({'captured': False, 'reason': 'there is no window to capture'})
+                    return EXIT_REFUSED
+                wanted = str(args.capture_app or '').strip()
+                chosen = None
+                for target in targets:
+                    if not wanted or target.app_id == wanted:
+                        chosen = target
+                        break
+                if chosen is None:
+                    _emit(
+                        {
+                            'captured': False,
+                            'reason': f'no window of {wanted!r} is visible',
+                            'available': sorted({target.app_id for target in targets}),
+                        }
+                    )
+                    return EXIT_REFUSED
+                app.control.sessions.start(
+                    allowed_apps=(chosen.app_id,),
+                    allowed_categories=('window',),
+                    ttl_seconds=60,
+                )
+                try:
+                    task = app.orchestrator.submit_typed_action(
+                        tool_id='control.capture',
+                        typed_args={
+                            'target': ControlTarget(**chosen.model_dump()).model_dump(mode='json'),
+                            'label': str(args.capture_label or 'capture'),
+                            'adapter_id': adapter.adapter_id,
+                        },
+                        source='cli',
+                    )
+                    action = (task.get('actions') or [{}])[0]
+                    if action.get('status') == 'proposed':
+                        app.orchestrator.approve_action(action['action_id'], action['action_hash'])
+                    task = app.orchestrator.run(task['task']['task_id'])
+                finally:
+                    app.control.sessions.stop(reason='capture_done')
+                rows = [
+                    row for row in (task['actions'][0].get('evidence') or [])
+                    if row.get('kind') == 'control_capture'
+                ]
+                _emit(
+                    {
+                        'captured': task['actions'][0]['status'] == 'succeeded',
+                        'status': task['actions'][0]['status'],
+                        'name': rows[0].get('ref') if rows else None,
+                        'sha256': rows[0].get('checksum') if rows else None,
+                        'detail': task['actions'][0].get('error_detail'),
+                        'note': (
+                            'The image is kept in the owner workspace. A capture proves the '
+                            'plumbing and the pixels; it never proves what the owner saw on the '
+                            'real screen.'
+                        ),
+                    }
+                )
+                return EXIT_OK if task['actions'][0]['status'] == 'succeeded' else EXIT_REFUSED
 
             if args.command == 'evaluate':
                 from .evaluation import evaluate as run_evaluation

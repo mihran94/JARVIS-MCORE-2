@@ -15,6 +15,7 @@ Any failure releases the adapter's held keys and buttons.
 from __future__ import annotations
 
 import contextlib
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ class ControlRuntime:
         adapters: dict[str, DesktopAdapter] | None = None,
         default_adapter: str = 'simulator',
         storage: Path | None = None,
+        workspace: Path | None = None,
         command_runner: Any = None,
         download_transport: Any = None,
         exercise_ledger: ExerciseLedger | None = None,
@@ -50,6 +52,10 @@ class ControlRuntime:
         if default_adapter not in self._adapters:
             self._adapters[default_adapter] = SimulatorAdapter()
         self.storage = Path(storage) if storage else None
+        # The owner's approved workspace. A capture belongs inside it: the policy
+        # engine's permitted root covers it, so the audit trail can point at the
+        # file and the owner can find it.
+        self.workspace = Path(workspace) if workspace else self.storage
         # The ledger is what makes the compatibility matrix honest: an application
         # is only 'supported' when an adapter was really exercised against it.
         self.exercises = exercise_ledger or ExerciseLedger(
@@ -100,6 +106,42 @@ class ControlRuntime:
         from .compatibility import capability_report
 
         return capability_report(self)
+
+    def store_capture(self, record: dict[str, Any], *, label: str = 'capture') -> dict[str, Any]:
+        """Keep a capture in the approved workspace and describe it.
+
+        The adapter writes the image into its own storage, because the adapter
+        knows how to capture. The file belongs to the owner, so it is moved into
+        the approved workspace, inside the permitted root, and the digest is
+        recomputed from the bytes that are actually kept.
+        """
+        source = Path(str(record.get('path') or ''))
+        if not source.is_file():
+            raise Refused('The capture produced no file to keep', code='capture_missing')
+        if self.workspace is None:
+            return dict(record)
+        from ..core.hashing import digest_bytes
+        from ..core.paths import assert_within
+
+        directory = self.workspace / 'captures'
+        directory.mkdir(parents=True, exist_ok=True)
+        # The adapter already named the file; the label only names it when the
+        # adapter did not.
+        name = source.name if source.name else 'capture.png'
+        destination = assert_within(self.workspace, directory / name)
+        shutil.move(str(source), str(destination))
+        payload = destination.read_bytes()
+        return {
+            'path': str(destination),
+            'name': destination.name,
+            'sha256': digest_bytes(payload),
+            'bytes': len(payload),
+            'width': record.get('width'),
+            'height': record.get('height'),
+            'method': record.get('method'),
+            'occluded_supported': bool(record.get('occluded_supported', False)),
+            'note': str(record.get('note') or ''),
+        }
 
     def record_exercise(self, action: ControlAction, adapter: DesktopAdapter) -> None:
         """Record that an adapter was really exercised against an application.
@@ -223,7 +265,9 @@ class ControlService:
         }
 
 
-def build_default_runtime(*, storage: Path | None = None) -> ControlRuntime:
+def build_default_runtime(
+    *, storage: Path | None = None, workspace: Path | None = None
+) -> ControlRuntime:
     """Runtime with the simulator always available and the real adapters when present.
 
     The default adapter is always the simulator. A plan can never silently select the
@@ -236,7 +280,7 @@ def build_default_runtime(*, storage: Path | None = None) -> ControlRuntime:
     HUD's approval chips. It is a simulation only: it proves the plumbing, and it is
     never a substitute for an owner-observed run against the real application.
     """
-    runtime = ControlRuntime(storage=storage)
+    runtime = ControlRuntime(storage=storage, workspace=workspace)
     simulator = SimulatorAdapter()
     simulator.add_window(
         app_id='notepad',
