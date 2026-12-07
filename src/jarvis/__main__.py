@@ -54,6 +54,54 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
     p.add_argument('provider', nargs='?', default=None)
+
+    p = sub.add_parser('mcp', help='Owner control of the trusted MCP servers')
+    mcp_sub = p.add_subparsers(dest='mcp_command', required=True)
+    mcp_sub.add_parser('list', help='The allow-listed servers, their state and their tools')
+    p = mcp_sub.add_parser('add', help='Allow a server; it is stored disabled')
+    p.add_argument('server_id')
+    p.add_argument(
+        '--command',
+        required=True,
+        dest='server_command',
+        help='Absolute path to the server executable',
+    )
+    p.add_argument(
+        '--arg',
+        action='append',
+        default=[],
+        dest='server_args',
+        help='One fixed argument for the server; may be repeated',
+    )
+    p.add_argument(
+        '--risk',
+        default='R1',
+        choices=['R0', 'R1', 'R2', 'R3'],
+        help='The risk the owner declares for this server; R3 is always refused',
+    )
+    p.add_argument('--description', default='', help='A short note for the owner')
+    for name, summary in (
+        ('enable', 'Switch an allow-listed server on'),
+        ('disable', 'Switch an allow-listed server off'),
+        ('remove', 'Take a server off the allow-list'),
+    ):
+        p = mcp_sub.add_parser(name, help=summary)
+        p.add_argument('server_id')
+    p = mcp_sub.add_parser('call', help='Call one tool of an enabled server')
+    p.add_argument('server_id')
+    p.add_argument('tool_name')
+    p.add_argument(
+        '--arg',
+        action='append',
+        default=[],
+        dest='tool_args',
+        help='A tool argument as key=value; may be repeated',
+    )
+    p.add_argument(
+        '--approve',
+        default=None,
+        help='The exact action hash of the pending call, as shown by the refused call',
+    )
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
     sub.add_parser(
@@ -179,6 +227,149 @@ def _credential_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _parse_tool_arguments(pairs: list[str]) -> dict[str, str]:
+    """The tool arguments of one call, given as key=value.
+
+    The value is never echoed: a refused argument reports its name only, so a value
+    that should not have been typed cannot leak into a terminal, a log or a record.
+    """
+    from .core.errors import ValidationFailed
+
+    arguments: dict[str, str] = {}
+    for pair in pairs:
+        name, separator, value = pair.partition('=')
+        if not separator or not name.strip():
+            raise ValidationFailed(
+                'A tool argument must be given as key=value', code='mcp_argument_not_pair'
+            )
+        arguments[name.strip()] = value
+    return arguments
+
+
+def _mcp_command(args: argparse.Namespace) -> int:
+    """The owner's control over the trusted MCP servers.
+
+    The list, the allow-list and the switches are the owner's own: they are read from
+    and written to the owner's private file beside the credential file, and no
+    credential is stored or printed there. The call itself is not a side door - it goes
+    through the typed broker, the policy gateway, the approval service and the audit
+    trail like every other effect.
+    """
+    from .core.paths import checked_directory
+    from .mcp.call import McpCallService
+    from .mcp.client import McpClient
+    from .mcp.owner import SERVER_LIST_FILE, McpOwnerService, McpServerStore
+    from .tasks.models import RiskLevel
+
+    root = Path(args.root)
+    data_root = checked_directory(root) if root.exists() else root
+    store = McpServerStore(data_root / SERVER_LIST_FILE)
+    service = McpOwnerService(store)
+
+    if args.mcp_command == 'add':
+        spec = service.add(
+            args.server_id,
+            args.server_command,
+            args.server_args,
+            risk=RiskLevel(args.risk),
+            description=args.description,
+        )
+        _emit(
+            {
+                'server_id': spec.server_id,
+                'command': spec.command,
+                'args': list(spec.args),
+                'allowed': True,
+                'enabled': spec.enabled,
+                'risk': spec.default_risk.value,
+                'file': str(store.path),
+                'note': 'the server is stored disabled; enable it when you trust it',
+            }
+        )
+        return EXIT_OK
+
+    if args.mcp_command in ('enable', 'disable'):
+        spec = service.enable(args.server_id) if args.mcp_command == 'enable' else service.disable(args.server_id)
+        _emit(
+            {
+                'server_id': spec.server_id,
+                'allowed': True,
+                'enabled': spec.enabled,
+                'file': str(store.path),
+            }
+        )
+        return EXIT_OK
+
+    if args.mcp_command == 'remove':
+        spec = service.remove(args.server_id)
+        _emit({'server_id': spec.server_id, 'removed': True, 'file': str(store.path)})
+        return EXIT_OK
+
+    if args.mcp_command == 'list':
+        registry = service.registry()
+        rows = []
+        for spec in service.servers():
+            row: dict[str, Any] = {
+                'server_id': spec.server_id,
+                'command': spec.command,
+                'args': list(spec.args),
+                'allowed': True,
+                'enabled': spec.enabled,
+                'risk': spec.default_risk.value,
+                'network': spec.network,
+                'tools': [],
+                'rejected_tools': [],
+                'tools_status': 'disabled',
+            }
+            if spec.enabled:
+                # A disabled server is never started, so its tools stay unknown.
+                client = McpClient(spec)
+                try:
+                    client.initialize()
+                    registry.refresh(client)
+                except JarvisError as exc:
+                    row['tools_status'] = 'unreachable'
+                    row['tools_error'] = exc.code
+                else:
+                    row['tools_status'] = 'ok'
+                    row['tools'] = [
+                        {
+                            'tool_id': tool.tool_id,
+                            'name': tool.name,
+                            'risk': tool.risk.value,
+                            'description': tool.description[:160],
+                        }
+                        for tool in registry.tools(server_id=spec.server_id)
+                    ]
+                    row['rejected_tools'] = [
+                        rejected
+                        for rejected in registry.rejected_tools
+                        if str(rejected.get('tool_id', '')).startswith(f'{spec.server_id}.')
+                    ]
+                finally:
+                    client.close()
+            rows.append(row)
+        _emit(
+            {
+                'servers': rows,
+                'file': str(store.path),
+                'note': 'no credential is stored or printed here',
+            }
+        )
+        return EXIT_OK
+
+    arguments = _parse_tool_arguments(args.tool_args)
+    with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
+        report = McpCallService(app=app, store=store).call(
+            args.server_id,
+            args.tool_name,
+            arguments,
+            approve=args.approve,
+        )
+        _emit(report)
+        return EXIT_OK if report.get('outcome') == 'succeeded' else EXIT_REFUSED
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -196,6 +387,16 @@ def main(argv: list[str] | None = None) -> int:
         # Never opens the database: a credential must not depend on a running state.
         try:
             return _credential_command(args)
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            return EXIT_REFUSED
+
+    if args.command == 'mcp':
+        try:
+            return _mcp_command(args)
         except JarvisError as exc:
             print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
             return EXIT_REFUSED

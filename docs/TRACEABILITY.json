@@ -133,9 +133,10 @@
       "tests": [
         "tests/unit/test_mcp_registry.py",
         "tests/unit/test_mcp_gateway.py",
-        "tests/security/test_mcp_trust.py"
+        "tests/security/test_mcp_trust.py",
+        "tests/integration/test_mcp_owner_cli.py"
       ],
-      "note": "A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. Outstanding: the registry starts empty, so no server is trusted and no real third-party MCP server has been accepted."
+      "note": "A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. The owner can now accept a server through the CLI: the allow-list and the switch are persisted in the owner data root (mode 0600) and survive a restart, and a call runs through the typed broker, the policy gateway, the single-use approval and the audit trail. Outstanding: no third-party MCP server has ever been run on the owner machine - only the repository fixture - and App.open() still builds an empty registry, so the API and the HUD report no server."
     },
     "PA-01": {
       "status": "partial",

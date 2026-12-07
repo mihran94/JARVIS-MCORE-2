@@ -27,7 +27,8 @@ from .diagnostics.system_stats import collect
 from .hardware import build_hardware_manager
 from .integrations.transports import build_integration_registry
 from .markets import build_paper_trading
-from .mcp import McpRegistry, McpToolGateway
+from .mcp import McpToolGateway
+from .mcp.owner import SERVER_LIST_FILE, McpOwnerService, McpServerStore
 from .memory import build_memory_service
 from .missions import MissionTracker
 from .mobile import build_mobile_companion
@@ -311,8 +312,12 @@ class App:
             ),
             scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
             missions=MissionTracker(db, audit=audit, owner_id=owner_id),
-            # An empty registry: no MCP server is trusted until the owner enables one.
-            mcp_registry=McpRegistry(),
+            # The registry is rebuilt from the owner's own file, so a server the
+            # owner allowed and enabled is still there after a restart. A server
+            # that is on the list but switched off stays switched off.
+            mcp_registry=McpOwnerService(
+                McpServerStore(data_root / SERVER_LIST_FILE)
+            ).registry(),
             # Every external integration stays disabled until the owner configures it and
             # passes an explicit authorisation flag; the registry reports that honestly.
             integrations=build_integration_registry(),
