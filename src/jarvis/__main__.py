@@ -104,6 +104,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
+    p = sub.add_parser(
+        'control-exercise',
+        help='Exercise the declared application workflows against the simulator and record them in the ledger',
+    )
+    p.add_argument(
+        '--app',
+        action='append',
+        default=[],
+        dest='apps',
+        help='Only this application id; may be repeated',
+    )
     sub.add_parser(
         'evaluate',
         help='Measure the planner against the evaluation set; writes nothing',
@@ -476,6 +487,32 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_OK if report['ready'] else EXIT_REFUSED
             if args.command == 'capabilities':
                 _emit(orchestrator.capabilities())
+                return EXIT_OK
+            if args.command == 'control-exercise':
+                from .control.compatibility import capability_matrix
+                from .control.exercise_runner import exercise_declared_workflows
+
+                # The run exercises the declared workflows against the simulator and
+                # records every run. It proves the plumbing, never an application,
+                # and the report says so.
+                exercises = exercise_declared_workflows(
+                    app.control, app_ids=tuple(args.apps) or None
+                )
+                exercised = {item.app_id for item in exercises if item.exercised}
+                rows = capability_matrix(ledger=app.control.exercises)
+                _emit(
+                    {
+                        'exercises': [item.as_dict() for item in exercises],
+                        'applications': [row for row in rows if row['app_id'] in exercised],
+                        'ledger': str(app.control.exercises.path) if app.control.exercises.path else None,
+                        'note': (
+                            'Every application below carries a simulated exercise: it proves the '
+                            'plumbing, never the application. No application is reported as '
+                            'supported, because no application has been exercised on the owner '
+                            'machine.'
+                        ),
+                    }
+                )
                 return EXIT_OK
 
             if args.command == 'evaluate':

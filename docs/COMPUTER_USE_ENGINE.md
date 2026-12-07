@@ -84,6 +84,41 @@ found rather than stretched into a match. `src/jarvis/control/grounding.py`,
 `tests/unit/test_control_grounding.py` and the SDK tests prove it against the
 simulated desktop; a real Windows run is still the owner's to do.
 
+## The browser workflow that is really proved
+
+The browser path is proved end to end against **a local page**: a small form
+with one field and one submit button, served by the test itself on the
+loopback interface. The workflow drives the ordinary typed browser tools -
+`control.browser_navigate`, `control.browser_type`, `control.browser_submit` and
+`control.browser_read` - through the real broker, the policy gateway, the
+approval service and the audit trail, and the result is read back from the page
+and compared with what was typed.
+
+What the run proves:
+
+* the **allow-list accepts** the approved origin: the navigation is scoped to
+  the session origin, and it is the session that grants it, never the tool;
+* the **submission waits** for the owner own exact, single-use approval: the
+  action is proposed, the page receives nothing, and the run is refused until
+  the owner approves that exact action hash;
+* the **read-back matches**: the page reports what it received, the read
+  returns it, and the comparison is the test own assertion;
+* the **origin allow-list refuses**: a navigation to an origin the owner did not
+  approve is refused at the session scope with `origin_not_in_session_scope` -
+  even after the owner approved that very action - and the unapproved page is
+  never requested, which the test proves by counting the requests its own
+  second server received.
+
+What it does not prove: **no real site has been visited.** The page is the
+test own loopback page; nothing outside this machine was contacted, the owner
+own browser was never driven, and the run is recorded in the ledger as an
+isolated-browser exercise, which never makes an application `supported`.
+
+`tests/integration/test_control_browser_workflow.py` (3 tests) is that proof.
+The adapter it uses opens the first page of a fresh context itself and waits
+for the document a submission produced, so a read that follows a submission
+reads the page the submission produced.
+
 ## What is deliberately not implemented
 
 * **Windows.Graphics.Capture.** The documented way to capture an occluded window is
@@ -96,7 +131,9 @@ simulated desktop; a real Windows run is still the owner's to do.
   made that a click was grounded in what was seen.
 * **Real application adapters.** The fourteen application adapters are declarations
   of reusable workflows, not scripts, and every one of them is not tested until it is
-  really run against the application on the owner desktop.
+  really run against the application on the owner desktop. They are exercised
+  against the simulator, and that proves the plumbing and never the application
+  (see `docs/COMPATIBILITY_REGISTER.md`).
 * **A second input path.** pywinauto already drives the Windows input queue. The
   native SendInput layer builds the documented structures and is proved on every
   platform, but it does not replace the path that is already exercised.
@@ -115,6 +152,13 @@ simulated desktop; a real Windows run is still the owner's to do.
   outside the virtual desktop.
 * tests/security/test_windows_computer_use.py - the tree, the element search, the
   restore, the virtual desktop and the point mapping, against controlled facts.
+* tests/integration/test_control_browser_workflow.py - the browser workflow, end
+  to end, against a page the test serves itself: the navigation, the typing, the
+  submission that waits for the owner exact approval, the read-back, and the
+  refusal of an origin the owner never approved.
+* tests/integration/test_control_exercise_ledger.py - the declared workflows run
+  against the simulator, the ledger records them, and the register still refuses
+  to call any application supported.
 
 Every one of them runs against a simulator or against controlled Windows facts. None
 of them is a live Windows test, and the live tests are the owner checklist in

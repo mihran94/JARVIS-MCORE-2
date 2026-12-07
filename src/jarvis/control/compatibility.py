@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .applications import APPLICATION_ADAPTERS, ApplicationAdapter
 from .exercises import ExerciseLedger, active_ledger
-from .inventory import build_inventory
+from .inventory import AppInfo, build_inventory, classify_declared_application
 
 if TYPE_CHECKING:
     from .runtime import ControlRuntime
@@ -28,30 +29,75 @@ def capability_matrix(
     if ledger is None:
         ledger = active_ledger()
     rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for app in build_inventory(include_registry=include_registry, ledger=ledger):
-        record = ledger.latest(app.app_id) if ledger is not None else None
-        rows.append(
-            {
-                'app_id': app.app_id,
-                'name': app.name,
-                'installed': app.installed,
-                # The app version, as measured on this machine.
-                'app_version': app.version,
-                'capability_status': app.capability_status,
-                'adapter_available': app.adapter_available,
-                # The adapter version that was really exercised, if any.
-                'adapter_version': record.adapter_version if record else None,
-                # The actions that were really exercised, and when.
-                'tested_actions': ledger.actions_for(app.app_id) if ledger is not None else [],
-                'last_exercised_at': record.exercised_at if record else None,
-                # What this application may not be used for.
-                'limits': app.note,
-                'note': app.note,
-                'source': app.source,
-                'evidence': app.evidence.model_dump(mode='json') if app.evidence else None,
-            }
-        )
+        seen.add(app.app_id)
+        rows.append(_inventory_row(app, ledger))
+    # A declared application that is not installed on this machine still belongs
+    # in the register. The ledger knows what was really exercised against it,
+    # and a row that says nothing would hide that evidence.
+    for adapter in APPLICATION_ADAPTERS.values():
+        if adapter.app_id in seen:
+            continue
+        seen.add(adapter.app_id)
+        rows.append(_declared_row(adapter, ledger))
     return rows
+
+
+def _inventory_row(app: AppInfo, ledger: ExerciseLedger | None) -> dict[str, Any]:
+    """The register row of an application this machine knows about."""
+    record = ledger.latest(app.app_id) if ledger is not None else None
+    return {
+        'app_id': app.app_id,
+        'name': app.name,
+        'installed': app.installed,
+        # The app version, as measured on this machine.
+        'app_version': app.version,
+        'capability_status': app.capability_status,
+        'adapter_available': app.adapter_available,
+        # The adapter version that was really exercised, if any.
+        'adapter_version': record.adapter_version if record else None,
+        # The actions that were really exercised, and when.
+        'tested_actions': ledger.actions_for(app.app_id) if ledger is not None else [],
+        # The declared workflows that were really exercised.
+        'tested_workflows': ledger.workflows_for(app.app_id) if ledger is not None else [],
+        'last_exercised_at': record.exercised_at if record else None,
+        # What this application may not be used for.
+        'limits': app.note,
+        'note': app.note,
+        'source': app.source,
+        'evidence': app.evidence.model_dump(mode='json') if app.evidence else None,
+    }
+
+
+def _declared_row(adapter: ApplicationAdapter, ledger: ExerciseLedger | None) -> dict[str, Any]:
+    """The register row of a declared application that is not installed here.
+
+    The status is never upgraded by a simulated or isolated exercise: only a
+    live run against the owner's own application may say supported.
+    """
+    record = ledger.latest(adapter.app_id) if ledger is not None else None
+    # The status comes from the inventory's own vocabulary: a restricted
+    # application stays restricted, and a simulated exercise never says supported.
+    status, note, evidence = classify_declared_application(
+        adapter.app_id, adapter.name, ledger=ledger
+    )
+    return {
+        'app_id': adapter.app_id,
+        'name': adapter.name,
+        'installed': False,
+        'app_version': None,
+        'capability_status': status,
+        'adapter_available': True,
+        'adapter_version': record.adapter_version if record else None,
+        'tested_actions': ledger.actions_for(adapter.app_id) if ledger is not None else [],
+        'tested_workflows': ledger.workflows_for(adapter.app_id) if ledger is not None else [],
+        'last_exercised_at': record.exercised_at if record else None,
+        'limits': adapter.notes,
+        'note': note,
+        'source': 'declared_adapter',
+        'evidence': evidence.model_dump(mode='json'),
+    }
 
 
 def browser_engine_matrix(probe: Any = None) -> list[dict[str, Any]]:

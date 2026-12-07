@@ -33,7 +33,10 @@ def test_every_row_carries_the_evidence_behind_its_status():
 
 
 def test_an_application_is_not_supported_before_it_was_exercised():
-    row = _row(capability_matrix(), 'chrome')
+    # An empty ledger is the precondition this test is about: nothing was
+    # exercised, so no row may claim the application works. The ledger is named
+    # explicitly, so the test does not depend on what ran before it.
+    row = _row(capability_matrix(ledger=ExerciseLedger()), 'chrome')
     assert row['capability_status'] == 'not_tested'
     assert row['evidence']['kind'] == 'not_exercised'
 
