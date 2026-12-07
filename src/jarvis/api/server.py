@@ -24,6 +24,8 @@ from ..control.models import ControlCategory
 from ..core.clock import now
 from ..core.errors import InvalidState, JarvisError, NotFound, Refused, UnsafePath, ValidationFailed
 from ..diagnostics.system_stats import collect
+from ..voice_console import voice_doctor
+from ..voice_console import voice_turn as run_voice_turn
 from .auth import CSRF_HEADER, SESSION_COOKIE, SESSION_TTL_SECONDS, SessionAuth, assert_loopback
 from .events import EventHub
 from .schemas import (
@@ -39,6 +41,7 @@ from .schemas import (
     ProviderSettingsRequest,
     SelfDevRunRequest,
     SubmitTaskRequest,
+    VoiceTurnRequest,
     WorkflowOwnerRequest,
     WorkflowRequest,
     WorkflowVersionRequest,
@@ -673,6 +676,28 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def control_emergency_stop() -> dict[str, Any]:
         report = app.control.emergency_stop(actor='owner')
         hub.publish({'type': 'control_stopped', 'time': now()})
+        return report
+
+    # ------------------------------------------------------------------- voice
+    @api.get('/api/voice/status')
+    def voice_status() -> dict[str, Any]:
+        """The voice readiness of this installation.
+
+        It opens no socket and calls no vendor: a check that can cost money is
+        not a check, so the report only says what is present and what is missing.
+        """
+        return voice_doctor(app)
+
+    @api.post('/api/voice/turn')
+    def voice_turn(body: VoiceTurnRequest) -> dict[str, Any]:
+        """Run one typed turn: the wake gate, the language, the task, the answer.
+
+        The text is the transcript, so this never claims a microphone. The task
+        goes through the ordinary path: an action that needs an approval waits
+        for the owner instead of being approved here.
+        """
+        report = run_voice_turn(app, body.text, wake=body.wake)
+        hub.publish({'type': 'voice_turn', 'task_id': report.get('task_id'), 'time': now()})
         return report
 
     # ------------------------------------------------------------------ selfdev
