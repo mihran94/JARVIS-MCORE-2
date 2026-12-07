@@ -791,9 +791,12 @@ h3 {
   border-radius: var(--radius);
   padding: 1.1rem;
   max-width: min(640px, 92vw);
-  max-height: 84vh;
+  /* The dialog is above the command bar and the compact corner, and it keeps
+     its height clear of both, so the last provider row is never hidden behind
+     the bar. */
+  max-height: min(84vh, calc(100vh - var(--bottombar-h) - 4rem));
   overflow-y: auto;
-  z-index: 50;
+  z-index: 200;
 }
 
 .settings-dialog::backdrop {

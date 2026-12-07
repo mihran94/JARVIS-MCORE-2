@@ -358,6 +358,26 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             'the primary provider shows its credential presence, its cap and why it is blocked',
             _shot(page, out_dir, 'settings-providers'),
         )
+        dialog = page.evaluate(
+            """() => {
+              const d = document.querySelector('.settings-dialog');
+              if (!d) return { inside: false, detail: 'the dialog was not found' };
+              const r = d.getBoundingClientRect();
+              const bar = document.querySelector('footer.bottombar');
+              const b = bar ? bar.getBoundingClientRect() : null;
+              const inside = r.top >= -1 && r.bottom <= window.innerHeight + 1;
+              const above = b ? r.bottom <= b.top + 1 : true;
+              return {
+                inside: inside && above,
+                detail: `the dialog sits at ${Math.round(r.top)}..${Math.round(r.bottom)} in a viewport of ${window.innerHeight}`,
+              };
+            }"""
+        )
+        report.add(
+            'the settings dialog fits the window and clears the command bar',
+            bool(dialog['inside']),
+            str(dialog['detail']),
+        )
         field = page.query_selector('#key-gemini_live')
         report.add(
             'the credential field is masked',
