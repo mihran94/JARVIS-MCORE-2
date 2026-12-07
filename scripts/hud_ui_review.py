@@ -364,6 +364,12 @@ MEASURE = """
       badgeVisible: br && pr ? (br.top >= pr.top - 1 && br.bottom <= pr.bottom + 1) : true,
     });
   }
+  const detail = document.querySelector('section.detail');
+  const centre = document.querySelector('.panel.center');
+  const left = document.querySelector('.panel.left');
+  const centreBox = centre ? centre.getBoundingClientRect() : null;
+  const leftBox = left ? left.getBoundingClientRect() : null;
+  const detailBox = detail ? detail.getBoundingClientRect() : null;
   const stop = document.querySelector('footer.bottombar button.btn.danger, [data-testid="compact-emergency-stop"]');
   const stopBox = stop ? stop.getBoundingClientRect() : null;
   const input = document.querySelector('#command-input, #compact-command-input');
@@ -378,6 +384,14 @@ MEASURE = """
       .filter((row) => !row.oneLine)
       .map((row) => row.goal || 'a queue entry'),
     queueTotal: queue.length,
+    // The task detail is the reason the middle column exists. It must not be
+    // below the fold of that column.
+    detailVisible: detailBox && centreBox ? detailBox.bottom <= centreBox.bottom + 1 : true,
+    // On one column the workspace comes first: the queue and the metrics are
+    // secondary and the owner should not scroll past them to reach the task.
+    workspaceFirst: window.innerWidth > 760
+      ? true
+      : (centreBox && leftBox ? centreBox.top <= leftBox.top + 1 : true),
     // The newest entry is the one the owner watches, so its status must be whole
     // and inside the panel. An entry lower down may sit at the fold of a
     // scrolling column, which is what a scroll is.
@@ -508,6 +522,24 @@ def capture(
                         "whole and visible"
                         if measured["queueFirstVisible"]
                         else "the newest status is cut or below the panel",
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the task detail is inside the visible panel",
+                        bool(measured["detailVisible"]),
+                        "the detail is visible"
+                        if measured["detailVisible"]
+                        else "the task detail is below the fold of the middle column",
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the workspace comes first on a narrow viewport",
+                        bool(measured["workspaceFirst"]),
+                        "the workspace is first"
+                        if measured["workspaceFirst"]
+                        else "the queue is above the workspace on one column",
                     )
                     sheet.add(
                         label,

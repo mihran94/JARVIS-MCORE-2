@@ -205,6 +205,25 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             approve.count() > 0,
             f"{approve.count()} approval button(s) rendered",
         )
+        visible = page.evaluate(
+            """() => {
+              const panel = document.querySelector('.panel.center');
+              const button = [...document.querySelectorAll('section.detail button')]
+                .find((candidate) => (candidate.textContent || '').includes('Approve'));
+              if (!panel || !button) return { inside: false, detail: 'the button was not found' };
+              const p = panel.getBoundingClientRect();
+              const b = button.getBoundingClientRect();
+              return {
+                inside: b.top >= p.top - 1 && b.bottom <= p.bottom + 1,
+                detail: `the button sits at ${Math.round(b.top)}..${Math.round(b.bottom)} in a panel of ${Math.round(p.top)}..${Math.round(p.bottom)}`,
+              };
+            }"""
+        )
+        report.add(
+            "the approval button is visible without scrolling",
+            bool(visible["inside"]),
+            str(visible["detail"]),
+        )
         approve.first.click()
         page.wait_for_function(
             "() => document.querySelector('section.detail')?.innerText.includes('approved')",
