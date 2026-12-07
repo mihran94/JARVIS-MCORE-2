@@ -27,6 +27,12 @@ export const COLOR = {
   stateWarn: '#ffb020',
   stateDanger: '#ff4d5e',
   stateInfo: '#5aa9ff',
+  /* The holographic layer. Two luminous accents carry the glass edges and the
+     glow; two structural colours carry the parallax grid and the scanline. */
+  holoCyan: '#7fe3ff',
+  holoViolet: '#b79bff',
+  holoGrid: '#15324a',
+  holoScan: '#2c6f96',
 } as const;
 
 export type ColorToken = keyof typeof COLOR;
@@ -48,6 +54,10 @@ export const CSS_VARIABLE: Record<ColorToken, string> = {
   stateWarn: '--mc-state-warn',
   stateDanger: '--mc-state-danger',
   stateInfo: '--mc-state-info',
+  holoCyan: '--mc-holo-cyan',
+  holoViolet: '--mc-holo-violet',
+  holoGrid: '--mc-holo-grid',
+  holoScan: '--mc-holo-scan',
 };
 
 /** The 4/8 px spacing rhythm. Every value is a multiple of four. */
@@ -175,4 +185,8 @@ export const CONTRAST_REQUIREMENTS: readonly ContrastRequirement[] = [
   { id: 'accent-on-base', foreground: 'accentPrimary', background: 'bgBase', minimum: 4.5, usage: 'accent text on the page ground' },
   { id: 'border-strong-on-surface', foreground: 'borderStrong', background: 'bgSurface', minimum: 3, usage: 'the boundary of a control' },
   { id: 'focus-ring-on-base', foreground: 'accentPrimary', background: 'bgBase', minimum: 3, usage: 'the focus ring' },
+  { id: 'holo-cyan-on-surface', foreground: 'holoCyan', background: 'bgSurface', minimum: 4.5, usage: 'the holographic edge highlight on a panel' },
+  { id: 'holo-cyan-on-base', foreground: 'holoCyan', background: 'bgBase', minimum: 4.5, usage: 'the holographic edge highlight on the page ground' },
+  { id: 'holo-violet-on-surface', foreground: 'holoViolet', background: 'bgSurface', minimum: 4.5, usage: 'the violet edge highlight on a panel' },
+  { id: 'holo-violet-on-base', foreground: 'holoViolet', background: 'bgBase', minimum: 4.5, usage: 'the violet edge highlight on the page ground' },
 ];

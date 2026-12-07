@@ -3,6 +3,7 @@
    a timer, and a capability that does not exist is labelled "not configured". */
 
 @import './design/tokens.css';
+@import './design/holo.css';
 
 :root {
   /* The design system is the source of truth for every colour below. */

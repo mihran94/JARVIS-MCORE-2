@@ -19,6 +19,12 @@
   --mc-state-danger: #ff4d5e;
   --mc-state-info: #5aa9ff;
 
+  /* The holographic layer. */
+  --mc-holo-cyan: #7fe3ff;
+  --mc-holo-violet: #b79bff;
+  --mc-holo-grid: #15324a;
+  --mc-holo-scan: #2c6f96;
+
   --mc-space-4: 4px;
   --mc-space-8: 8px;
   --mc-space-12: 12px;

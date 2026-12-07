@@ -1,0 +1,357 @@
+/* =============================================================================
+   JARVIS M-CORE 2.0 - the holographic layer.
+
+   A translucent shell over the design system. A slow parallax grid sits behind
+   the console, a fine scanline sits above it, and every panel becomes a pane of
+   glass with a luminous edge.
+
+   Three rules govern this file:
+
+   1. It is a layer, not a redesign. The palette, the rhythm and every text
+      colour still come from `design/tokens.css`. This file never sets a text
+      colour, so no colour pair the design-token test measures can move.
+   2. Every colour here is a design token, or a transparent mix of one. There is
+      no raw hex in this file, so a colour can never exist here and nowhere else.
+   3. Every animation here is switched off by the `prefers-reduced-motion`
+      block at the end of the file. Nothing flashes, strobes or moves quickly.
+   ============================================================================= */
+
+:root {
+  /* The geometry of the hologram. */
+  --holo-grid-step: 34px;
+  --holo-grid-line: 50%;
+  --holo-scan-period: 4px;
+  --holo-scan-line: 20%;
+  --holo-glass-blur: 14px;
+  --holo-edge: 24%;
+  --holo-edge-bright: 38%;
+  --holo-glow: 34%;
+
+  /* The motion budget of the layer, in seconds. Every one of these is slow on
+     purpose: a mission console should feel alive, not busy. */
+  --holo-motion-drift: 64s;
+  --holo-motion-scan: 8s;
+  --holo-motion-breath: 9s;
+  --holo-motion-sheen: 18s;
+}
+
+/* ------------------------------------------------------------------ ground */
+/* The canvas keeps the deep navy ground. The body turns transparent so the
+   grid behind it can be seen; the colour underneath is the same one, so the
+   console looks the same except that the hologram is now there. */
+html body {
+  background-color: transparent;
+}
+
+/* The grid: two hairlines a step apart, lit from above by a violet bloom and a
+   cyan bloom at the core. It is fixed to the viewport while the console scrolls
+   over it, which is where the depth comes from. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(
+      115% 85% at 50% 32%,
+      transparent 34%,
+      color-mix(in srgb, var(--mc-bg-base) 78%, transparent) 100%
+    ),
+    radial-gradient(120% 78% at 50% -14%, color-mix(in srgb, var(--mc-holo-violet) 15%, transparent), transparent 62%),
+    radial-gradient(88% 58% at 50% 40%, color-mix(in srgb, var(--mc-holo-cyan) 11%, transparent), transparent 68%),
+    linear-gradient(to right, color-mix(in srgb, var(--mc-holo-grid) var(--holo-grid-line), transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--mc-holo-grid) var(--holo-grid-line), transparent) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    var(--holo-grid-step) var(--holo-grid-step),
+    var(--holo-grid-step) var(--holo-grid-step);
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
+  animation: holo-grid-drift var(--holo-motion-drift) linear infinite;
+}
+
+/* The scanline: one hairline every four pixels, drifting down the screen. It
+   sits above the console and never takes a pointer event. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--mc-holo-scan) var(--holo-scan-line), transparent) 0 1px,
+    transparent 1px var(--holo-scan-period)
+  );
+  animation: holo-scan-drift var(--holo-motion-scan) linear infinite;
+}
+
+/* ------------------------------------------------------------------- glass */
+/* A panel is a pane of glass: the same surface colour, thinned until the grid
+   behind it shows through, with a luminous edge and a soft outward glow. */
+body .panel {
+  background: var(--mc-bg-surface);
+  background: color-mix(in srgb, var(--mc-bg-surface) 90%, transparent);
+  border-color: color-mix(in srgb, var(--mc-holo-cyan) var(--holo-edge), var(--mc-border-subtle));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mc-holo-cyan) 10%, transparent),
+    0 12px 34px -16px color-mix(in srgb, var(--mc-holo-cyan) var(--holo-glow), transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--mc-holo-cyan) 12%, transparent);
+  backdrop-filter: blur(var(--holo-glass-blur)) saturate(125%);
+}
+
+/* The core panel is the heart of the console, so it is the one pane whose edge
+   breathes. The movement is a slow swell, not a blink. */
+body .panel.center {
+  animation: holo-edge-breathe var(--holo-motion-breath) ease-in-out infinite;
+}
+
+/* A soft halo behind the core ring, so the ring sits in light rather than on
+   a flat panel. */
+body .core {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--mc-holo-cyan) 13%, transparent) 0%,
+    transparent 64%
+  );
+}
+
+/* ------------------------------------------------------------------- bars */
+/* The top and bottom bars carry a slow sheen: a band of cyan or violet that
+   crosses the bar once every eighteen seconds. */
+body .topbar {
+  background-image:
+    linear-gradient(
+      104deg,
+      transparent 34%,
+      color-mix(in srgb, var(--mc-holo-cyan) 14%, transparent) 50%,
+      transparent 66%
+    ),
+    linear-gradient(180deg, var(--mc-bg-surface-raised), var(--mc-bg-base));
+  background-size: 200% 100%, 100% 100%;
+  background-position: -20% 0, 0 0;
+  background-repeat: no-repeat, no-repeat;
+  border-bottom-color: color-mix(in srgb, var(--mc-holo-cyan) var(--holo-edge), var(--mc-border-subtle));
+  box-shadow: 0 10px 30px -18px color-mix(in srgb, var(--mc-holo-cyan) var(--holo-glow), transparent);
+  animation: holo-sheen var(--holo-motion-sheen) ease-in-out infinite;
+}
+
+body .bottombar {
+  background-image:
+    linear-gradient(
+      104deg,
+      transparent 34%,
+      color-mix(in srgb, var(--mc-holo-violet) 12%, transparent) 50%,
+      transparent 66%
+    ),
+    linear-gradient(180deg, var(--mc-bg-base), var(--mc-bg-surface));
+  background-size: 200% 100%, 100% 100%;
+  background-position: -20% 0, 0 0;
+  background-repeat: no-repeat, no-repeat;
+  border-top-color: color-mix(in srgb, var(--mc-holo-violet) var(--holo-edge), var(--mc-border-subtle));
+  box-shadow: 0 -10px 30px -18px color-mix(in srgb, var(--mc-holo-violet) var(--holo-glow), transparent);
+  animation: holo-sheen var(--holo-motion-sheen) ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------- small glass */
+/* The surfaces that sit inside a panel are glass too, but thinner, so the
+   hierarchy of the panel stays readable. */
+body .list > li,
+body .action-card,
+body .provider-row,
+body .notice,
+body .not-configured,
+body .state-legend li,
+body .local-camera {
+  background: var(--mc-bg-surface-raised);
+  background: color-mix(in srgb, var(--mc-bg-surface-raised) 84%, transparent);
+  border-color: color-mix(in srgb, var(--mc-holo-cyan) 16%, var(--mc-border-subtle));
+}
+
+/* The chips keep their own fill; they only gain an edge of light. */
+body .chip {
+  box-shadow: inset 0 0 12px -6px color-mix(in srgb, var(--mc-holo-cyan) 60%, transparent);
+}
+
+/* The command field is the one control the owner uses constantly, so it is
+   given a deeper well to sit in. */
+body .command input,
+body .mission-workflows input,
+body .mission-workflows textarea {
+  background: var(--mc-bg-surface-sunken);
+  background: color-mix(in srgb, var(--mc-bg-surface-sunken) 78%, transparent);
+  border-color: color-mix(in srgb, var(--mc-holo-cyan) 20%, var(--mc-border-subtle));
+}
+
+/* A plain button is glass. The primary and the destructive button keep their
+   solid fill, because that fill is what carries their contrast. */
+body .btn {
+  background: var(--mc-bg-surface-raised);
+  background: color-mix(in srgb, var(--mc-bg-surface-raised) 84%, transparent);
+  border-color: color-mix(in srgb, var(--mc-holo-cyan) 18%, var(--mc-border-subtle));
+  transition: border-color var(--mc-motion-base) ease, box-shadow var(--mc-motion-base) ease;
+}
+
+body .btn:hover:not(:disabled) {
+  box-shadow: 0 0 18px -6px color-mix(in srgb, var(--mc-holo-cyan) 70%, transparent);
+}
+
+/* ---------------------------------------------------------- the corner one */
+/* The compact corner is the same console in a smaller frame, so it gets the
+   same glass, tinted with violet to tell the two apart. */
+body .compact-corner {
+  background: var(--mc-bg-surface-raised);
+  background: color-mix(in srgb, var(--mc-bg-surface-raised) 86%, transparent);
+  border-color: color-mix(in srgb, var(--mc-holo-violet) var(--holo-edge), var(--mc-border-strong));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mc-holo-violet) 10%, transparent),
+    0 18px 46px -18px color-mix(in srgb, var(--mc-holo-violet) var(--holo-glow), transparent),
+    var(--mc-elevation-overlay);
+  backdrop-filter: blur(var(--holo-glass-blur)) saturate(125%);
+  animation: holo-edge-breathe-violet var(--holo-motion-breath) ease-in-out infinite;
+}
+
+body .compact-header {
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--mc-holo-violet) 9%, var(--mc-bg-surface-raised)),
+    var(--mc-bg-surface)
+  );
+}
+
+body .compact-dock {
+  background-color: color-mix(in srgb, var(--mc-bg-surface) 90%, transparent);
+}
+
+/* The settings dialog floats above the console, so it gets the strongest
+   glass of all. */
+body .settings-dialog {
+  background: var(--mc-bg-surface);
+  background: color-mix(in srgb, var(--mc-bg-surface) 92%, transparent);
+  border-color: color-mix(in srgb, var(--mc-holo-cyan) var(--holo-edge), var(--mc-border-strong));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mc-holo-cyan) 10%, transparent),
+    0 24px 60px -20px color-mix(in srgb, var(--mc-holo-cyan) var(--holo-glow), transparent);
+  backdrop-filter: blur(var(--holo-glass-blur)) saturate(125%);
+}
+
+/* ------------------------------------------------------------------- light */
+/* Light on the type, never a change of the type's colour. */
+body h2,
+body .clock {
+  text-shadow: 0 0 18px color-mix(in srgb, var(--mc-holo-cyan) 45%, transparent);
+}
+
+body .brand-mark {
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--mc-holo-cyan) 70%, transparent),
+    0 0 34px color-mix(in srgb, var(--mc-holo-cyan) 35%, transparent);
+  animation: holo-mark-pulse var(--holo-motion-breath) ease-in-out infinite;
+}
+
+/* --------------------------------------------------------------- keyframes */
+@keyframes holo-grid-drift {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0, 0 0;
+  }
+  to {
+    /* Both line layers move by the same step, so the grid travels as one
+       plane instead of shearing against itself. */
+    background-position:
+      0 0,
+      0 0,
+      0 0,
+      var(--holo-grid-step) var(--holo-grid-step),
+      var(--holo-grid-step) var(--holo-grid-step);
+  }
+}
+
+@keyframes holo-scan-drift {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 var(--holo-scan-period);
+  }
+}
+
+@keyframes holo-sheen {
+  0% {
+    background-position: -20% 0, 0 0;
+  }
+  50% {
+    background-position: 50% 0, 0 0;
+  }
+  100% {
+    background-position: 120% 0, 0 0;
+  }
+}
+
+@keyframes holo-edge-breathe {
+  0%,
+  100% {
+    border-color: color-mix(in srgb, var(--mc-holo-cyan) var(--holo-edge), var(--mc-border-subtle));
+  }
+  50% {
+    border-color: color-mix(in srgb, var(--mc-holo-cyan) var(--holo-edge-bright), var(--mc-border-subtle));
+  }
+}
+
+@keyframes holo-edge-breathe-violet {
+  0%,
+  100% {
+    border-color: color-mix(in srgb, var(--mc-holo-violet) var(--holo-edge), var(--mc-border-strong));
+  }
+  50% {
+    border-color: color-mix(in srgb, var(--mc-holo-violet) var(--holo-edge-bright), var(--mc-border-strong));
+  }
+}
+
+@keyframes holo-mark-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 12px color-mix(in srgb, var(--mc-holo-cyan) 60%, transparent),
+      0 0 28px color-mix(in srgb, var(--mc-holo-cyan) 26%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 18px color-mix(in srgb, var(--mc-holo-cyan) 85%, transparent),
+      0 0 44px color-mix(in srgb, var(--mc-holo-cyan) 40%, transparent);
+  }
+}
+
+/* ----------------------------------------------------------- less motion */
+/* Every animation in this file is switched off here. A console that asks for
+   reduced motion shows the same hologram, standing still. */
+@media (prefers-reduced-motion: reduce) {
+  body::before {
+    animation: none !important;
+  }
+
+  body::after {
+    animation: none !important;
+  }
+
+  body .topbar {
+    animation: none !important;
+  }
+
+  body .bottombar {
+    animation: none !important;
+  }
+
+  body .panel.center {
+    animation: none !important;
+  }
+
+  body .compact-corner {
+    animation: none !important;
+  }
+
+  body .brand-mark {
+    animation: none !important;
+  }
+}
