@@ -50,6 +50,7 @@ from .voice import VoiceService
 from .voice.models import CostPolicy
 from .voice.settings import ProviderSettingsService
 from .voice.transports.gemini_live import GeminiLiveConfig, GeminiLiveTransport
+from .voice.transports.openai_realtime import OpenAIRealtimeConfig, OpenAIRealtimeTransport
 from .youtube import build_youtube_studio
 
 SUPPORTED_PROVIDERS = ('mock', 'ollama-local')
@@ -213,27 +214,39 @@ class App:
         # The voice stack and the owner's provider settings share one credential
         # store and one cost guard, so what the HUD shows is what the guard uses.
         credentials = FileCredentialStore(data_root / 'credentials.json')
-        gemini_transport = GeminiLiveTransport(
-            credentials=credentials, config=GeminiLiveConfig(live_authorised=True),
-        )
+        # Both live transports are wired, and neither one opens a session on its
+        # own: the credential, the owner's switch and the budget are all checked
+        # again at dispatch, including direct adapter calls which do not pass
+        # through VoiceService.open_session.
+        live_transports = {
+            'gemini_live': GeminiLiveTransport(
+                credentials=credentials, config=GeminiLiveConfig(live_authorised=True),
+            ),
+            'openai': OpenAIRealtimeTransport(
+                credentials=credentials, config=OpenAIRealtimeConfig(live_authorised=True),
+            ),
+        }
 
-        def open_gemini(spec):
-            # Recheck persisted consent and budget at dispatch, including direct
-            # adapter calls which do not pass through VoiceService.open_session.
-            settings = provider_settings.settings_for('gemini_live')
-            if not settings.owner_enabled:
-                raise Refused('The owner has not enabled Gemini Live')
-            if settings.spending_cap <= 0:
-                raise Refused('Gemini Live spending cap is zero')
-            voice_service.cost_guard.check(
-                'gemini_live', estimated_cost=settings.spending_cap,
-            )
-            return gemini_transport.open(spec)
+        def open_live(provider_id: str):
+            """The dispatcher for one live provider."""
+
+            def opener(spec):
+                settings = provider_settings.settings_for(provider_id)
+                if not settings.owner_enabled:
+                    raise Refused(f'The owner has not enabled {provider_id}')
+                if settings.spending_cap <= 0:
+                    raise Refused(f'{provider_id} spending cap is zero')
+                voice_service.cost_guard.check(
+                    provider_id, estimated_cost=settings.spending_cap,
+                )
+                return live_transports[provider_id].open(spec)
+
+            return opener
 
         voice_service = VoiceService.create(
             recorder=audit,
             credentials=credentials,
-            transports={'gemini_live': open_gemini},
+            transports={provider_id: open_live(provider_id) for provider_id in live_transports},
         )
         provider_settings = ProviderSettingsService(
             providers=voice_service.providers,
@@ -243,10 +256,11 @@ class App:
             settings_path=str(data_root / 'providers.json'),
         )
 
-        voice_service.cost_guard.set_policy(CostPolicy(
-            provider_id='gemini_live',
-            max_cost=provider_settings.settings_for('gemini_live').spending_cap,
-        ))
+        for provider_id in live_transports:
+            voice_service.cost_guard.set_policy(CostPolicy(
+                provider_id=provider_id,
+                max_cost=provider_settings.settings_for(provider_id).spending_cap,
+            ))
 
         instance = cls(
             root=data_root,

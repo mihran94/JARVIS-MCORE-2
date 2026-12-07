@@ -38,6 +38,27 @@ from ..credentials import CredentialStore
 from ..models import AudioChunk, VoiceSessionSpec
 from ..runtime import runtime_module, runtime_module_available
 
+#: Hosts that are never the provider. A session to one of them proves the
+#: wire and never the provider, whatever the client was.
+LOOPBACK_HOSTS: frozenset[str] = frozenset({
+    '127.0.0.1', 'localhost', '::1', '0.0.0.0', '[::1]',
+})
+
+
+def _endpoint_host(endpoint: str) -> str:
+    """The host of an endpoint, read without a URL module.
+
+    Only the authority is read: the user information is dropped, the port is
+    dropped, and an IPv6 literal keeps its brackets removed.
+    """
+    without_scheme = endpoint.split('://', 1)[-1]
+    authority = without_scheme.split('/', 1)[0]
+    if '@' in authority:
+        authority = authority.rsplit('@', 1)[1]
+    if authority.startswith('['):
+        return authority.split(']', 1)[0].casefold()
+    return authority.split(':', 1)[0].casefold()
+
 
 class TransportState(StrEnum):
     """The honest state of one transport."""
@@ -180,23 +201,37 @@ class ModuleConnector:
         open_timeout: float,
         close_timeout: float,
     ) -> WebsocketConnection:
-        """Open the connection with the real client."""
-        try:
-            return self._connect(
-                url,
-                additional_headers=dict(headers),
-                open_timeout=open_timeout,
-                close_timeout=close_timeout,
-            )
-        except TypeError as exc:
-            if 'additional_headers' not in str(exc):
-                raise
-            return self._connect(
-                url,
-                extra_headers=dict(headers),
-                open_timeout=open_timeout,
-                close_timeout=close_timeout,
-            )
+        """Open the connection with the real client.
+
+        The proxy is switched off on purpose. A proxy inherited from the
+        owner's environment would see the credential and the whole session, so
+        the client is told never to use one. The keyword arguments differ
+        between client versions, so the call is retried with the spelling the
+        installed client understands.
+        """
+        attempts = (
+            {'additional_headers': dict(headers), 'proxy': None},
+            {'extra_headers': dict(headers), 'proxy': None},
+            {'additional_headers': dict(headers)},
+            {'extra_headers': dict(headers)},
+        )
+        last_error: TypeError | None = None
+        for options in attempts:
+            try:
+                return self._connect(
+                    url,
+                    open_timeout=open_timeout,
+                    close_timeout=close_timeout,
+                    **options,
+                )
+            except TypeError as exc:
+                message = str(exc)
+                if not any(
+                    keyword in message for keyword in ('additional_headers', 'extra_headers', 'proxy')
+                ):
+                    raise
+                last_error = exc
+        raise last_error if last_error is not None else TypeError('the websocket client was not called')
 
 
 class BaseTransport:
@@ -345,8 +380,24 @@ class BaseTransport:
         return credential
 
     def record_live_session(self) -> None:
-        """Called by a session that saw the vendor confirm the session."""
+        """Called by a session that saw the vendor confirm the session.
+
+        A session to a loopback address is not a vendor session, however real the
+        client was: it proves the wire and never the provider. Only the vendor
+        endpoint counts, so a local protocol fixture can exercise the whole
+        transport without the build ever claiming it reached a provider.
+        """
+        if self.endpoint_is_loopback():
+            return
         self._live += 1
+
+    def endpoint_is_loopback(self) -> bool:
+        """True when the configured endpoint points back at this machine.
+
+        The host is read by hand: this package must not import a module that
+        could open a URL, and the security test refuses one that does.
+        """
+        return _endpoint_host(self._config.endpoint) in LOOPBACK_HOSTS
 
 
 class WebsocketRealtimeTransport(BaseTransport):

@@ -66,6 +66,27 @@ def test_an_unsupported_metadata_language_is_ignored():
     assert result.method == 'text'
 
 
+def test_a_tanglish_particle_outweighs_the_english_vocabulary_it_borrows():
+    """"computer status check pannunga" is Tanglish, not English."""
+    result = detect_language('computer status check pannunga')
+    assert result.language == 'tanglish'
+    # The English words are still reported: the sentence is mixed, and a
+    # caller may want to see that.
+    assert result.scores['en'] > 0
+
+
+def test_a_tamil_article_says_tanglish_even_with_english_words_around():
+    assert detect_language('oru system report venum').language == 'tanglish'
+    assert detect_language('ravikku oru report mail anuppu').language == 'tanglish'
+    assert detect_language('notes enna oru file venum').language == 'tanglish'
+
+
+def test_a_french_command_is_french_and_not_english():
+    assert detect_language('creez un rapport systeme').language == 'fr'
+    assert detect_language('lancer la commande d occupation du disque dans cmd').language == 'fr'
+    assert detect_language('mettez le fichier sur le serveur').language == 'fr'
+
+
 def test_the_scores_are_reported():
     result = detect_language('vanakkam, please check')
     assert result.scores['tanglish'] > 0
