@@ -364,6 +364,12 @@ MEASURE = """
       badgeVisible: br && pr ? (br.top >= pr.top - 1 && br.bottom <= pr.bottom + 1) : true,
     });
   }
+  const rowPanelEls = [...document.querySelectorAll('.grid-extra > .panel')]
+    .filter((panel) => !panel.classList.contains('mission-workflows'));
+  const rowPanels = rowPanelEls.map((panel) => Math.round(panel.getBoundingClientRect().height));
+  const rowColumns = new Set(
+    rowPanelEls.map((panel) => Math.round(panel.getBoundingClientRect().left)),
+  ).size;
   const detail = document.querySelector('section.detail');
   const centre = document.querySelector('.panel.center');
   const left = document.querySelector('.panel.left');
@@ -387,6 +393,10 @@ MEASURE = """
     // The task detail is the reason the middle column exists. It must not be
     // below the fold of that column.
     detailVisible: detailBox && centreBox ? detailBox.bottom <= centreBox.bottom + 1 : true,
+    // The panels in a row are the same height: a row of panels at three different
+    // heights reads as a page that broke.
+    evenRow: rowColumns < 2 || rowPanels.length < 2
+      || rowPanels.every((h) => Math.abs(h - rowPanels[0]) <= 1),
     // On one column the workspace comes first: the queue and the metrics are
     // secondary and the owner should not scroll past them to reach the task.
     workspaceFirst: window.innerWidth > 760
@@ -522,6 +532,15 @@ def capture(
                         "whole and visible"
                         if measured["queueFirstVisible"]
                         else "the newest status is cut or below the panel",
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the panels in a row are the same height",
+                        bool(measured["evenRow"]),
+                        "the row is even"
+                        if measured["evenRow"]
+                        else "the panels in the row are at different heights",
                     )
                     sheet.add(
                         label,

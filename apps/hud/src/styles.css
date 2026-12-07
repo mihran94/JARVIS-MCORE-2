@@ -807,6 +807,10 @@ h3 {
 .grid-extra {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  /* The first row has a definite height, so the three panels in it are the same
+     height and the row does not look ragged. The pinned control panel keeps its
+     actions on screen because the area above them shrinks instead. */
+  grid-template-rows: minmax(300px, 420px) auto;
   gap: 0.75rem;
   padding: 0 0.75rem 0.75rem;
   flex: 1 1 auto;
