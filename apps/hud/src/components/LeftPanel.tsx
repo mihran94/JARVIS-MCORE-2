@@ -8,11 +8,16 @@ interface LeftPanelProps {
   onSelectTask: (taskId: string) => void;
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, level }: { label: string; value: string; level?: number }) {
   return (
-    <div>
+    <div className={level === undefined ? undefined : 'metric-level'}>
       <dt>{label}</dt>
       <dd>{value}</dd>
+      {level === undefined ? null : (
+        <div className="holo-bar" aria-hidden="true">
+          <span style={{ width: `${Math.round(Math.max(0, Math.min(1, level)) * 100)}%` }} />
+        </div>
+      )}
     </div>
   );
 }
@@ -38,11 +43,24 @@ function SystemSection({ system }: { system: SystemStats | null }) {
     <>
       <h2>System</h2>
       <dl className="metrics">
-        <Metric label="CPU" value={cpu} />
-        <Metric label="RAM" value={ram} />
+        <Metric
+          label="CPU"
+          value={cpu}
+          level={system.cpu_percent === null || system.cpu_percent === undefined ? undefined : system.cpu_percent / 100}
+        />
+        <Metric
+          label="RAM"
+          value={ram}
+          level={system.ram_percent === null || system.ram_percent === undefined ? undefined : system.ram_percent / 100}
+        />
         <Metric
           label="Disk free"
           value={`${formatBytes(system.disk_free_bytes)} of ${formatBytes(system.disk_total_bytes)}`}
+          level={
+            system.disk_total_bytes > 0
+              ? system.disk_free_bytes / system.disk_total_bytes
+              : undefined
+          }
         />
         <Metric label="GPU" value={formatGpu(system.gpu)} />
         <Metric label="Profile" value={system.profile || 'unknown'} />

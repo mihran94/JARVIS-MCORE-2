@@ -97,10 +97,23 @@ export function RightPanel({ audit, task, busy, onApprove, onDeny }: RightPanelP
         </ul>
       )}
 
-      <h2>News and weather</h2>
-      <p className="not-configured">
-        Not configured. No external data source is connected in Phase 1.
-      </p>
+      <h2>Weather</h2>
+      <div className="holo-readout" data-state="not_configured">
+        <svg className="holo-glyph" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path
+            d="M9 24h14a5 5 0 0 0 0-10 7 7 0 0 0-13 2 5 5 0 0 0-1 10z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+        </svg>
+        <div>
+          <strong>No weather source</strong>
+          <p>No external data source is connected in Phase 1, so no forecast is shown here.</p>
+          <p className="task-id">Connect a source and the reading appears in this panel.</p>
+        </div>
+      </div>
 
       <h2>Communication</h2>
       <p className="not-configured">
