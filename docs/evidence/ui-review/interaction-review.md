@@ -1,32 +1,24 @@
 # HUD interaction review
 
-**Build SHA:** `18f81eb72451f36429d5fad4b58012d45928e7a5`
-**Backend:** http://127.0.0.1:52471/
+**Build SHA:** `69dc5db790664ba9594970c98ac69d6f31095024`
+**Backend:** http://127.0.0.1:55109/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 25 passed, 0 failed, 25 total.
+**Checks:** 27 passed, 0 failed, 27 total.
 
 ## Uncommitted changes at build time
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/api.ts`
-- ` M apps/hud/src/components/BottomBar.tsx`
+- ` M apps/hud/src/__tests__/VoicePanel.test.tsx`
+- ` M apps/hud/src/components/VoicePanel.tsx`
 - ` M apps/hud/src/styles.css`
 - ` M apps/hud/src/types.ts`
-- ` M docs/ACCEPTANCE_MATRIX.md`
-- ` M docs/DEVELOPMENT_PROGRESS.md`
-- ` M docs/VOICE_AGENT.md`
+- ` M scripts/hud_interaction_review.py`
 - ` M src/jarvis/__main__.py`
-- ` M src/jarvis/api/schemas.py`
-- ` M src/jarvis/api/server.py`
-- ` M src/jarvis/app.py`
-- ` M src/jarvis/voice/agent.py`
-- `?? apps/hud/src/__tests__/VoicePanel.test.tsx`
-- `?? apps/hud/src/components/VoicePanel.tsx`
-- `?? src/jarvis/voice_console.py`
-- `?? tests/integration/test_voice_turn_api.py`
-- `?? tests/unit/test_voice_console.py`
+- ` M src/jarvis/voice_console.py`
+- ` M tests/integration/test_voice_turn_api.py`
+- ` M tests/unit/test_voice_console.py`
 
 ## Results
 
@@ -47,6 +39,8 @@ The tree was not clean when this review was captured:
 | the multilingual queue is captured | PASS | four languages in the rendered queue | [multilingual-queue.png](multilingual-queue.png) |
 | a very long multilingual goal is rendered whole | PASS | the goal is in the queue and the item overflows: False | [long-multilingual-goal.png](long-multilingual-goal.png) |
 | a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 248 against clientWidth 248 |  |
+| a typed voice turn runs the task and shows the answer | PASS | the panel showed the task status and that the wake phrase was typed | [voice-turn.png](voice-turn.png) |
+| the voice panel claims no microphone and no audio output | PASS | the panel states what it did not do |  |
 | the settings panel shows the masked provider status | PASS | the primary provider shows its credential presence, its cap and why it is blocked | [settings-providers.png](settings-providers.png) |
 | the settings dialog fits the window and clears the command bar | PASS | the dialog sits at 58..650 in a viewport of 720 |  |
 | the credential field is masked | PASS | the credential field is a password field |  |
@@ -54,7 +48,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 52471 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 55109 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 

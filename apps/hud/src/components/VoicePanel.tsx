@@ -5,6 +5,20 @@ import type { VoiceStatus, VoiceTurnRecord } from '../types';
 
 const WAKE_HINT = 'Start with the wake phrase: Hey Jarvis, list the windows on this machine';
 
+/**
+ * The colour of each outcome. The turn status says what the agent did; the
+ * outcome says what happened to the task, and a blocked task is never green.
+ */
+const OUTCOME_BADGE: Record<string, string> = {
+  succeeded: 'SUCCEEDED',
+  awaiting_approval: 'WAITING_APPROVAL',
+  uncertain: 'NEEDS_RECONCILIATION',
+  blocked: 'BLOCKED',
+  in_progress: 'RUNNING',
+  ignored: 'ignored',
+  refused: 'refused',
+};
+
 function readiness(status: VoiceStatus): string {
   const mic =
     status.devices.device_count > 0
@@ -31,6 +45,7 @@ function readiness(status: VoiceStatus): string {
  */
 export function VoicePanel() {
   const [status, setStatus] = useState<VoiceStatus | null>(null);
+  const [statusError, setStatusError] = useState('');
   const [turn, setTurn] = useState<VoiceTurnRecord | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -39,8 +54,9 @@ export function VoicePanel() {
   const refresh = useCallback(async () => {
     try {
       setStatus(await api.voiceStatus());
+      setStatusError('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The voice readiness could not be read.');
+      setStatusError(cause instanceof Error ? cause.message : 'The voice readiness could not be read.');
     }
   }, []);
 
@@ -69,13 +85,21 @@ export function VoicePanel() {
     <div className="voice-strip" id="voice-panel" data-testid="voice-panel">
       <div className="row-head">
         <span>Voice</span>
-        <span className="badge" data-s={turn ? turn.status : 'RUNNING'}>
-          {turn ? turn.status : 'ready'}
+        <span
+          className="badge"
+          data-s={turn ? OUTCOME_BADGE[turn.outcome] ?? 'BLOCKED' : 'RUNNING'}
+          data-testid="voice-outcome"
+        >
+          {turn ? turn.outcome : 'ready'}
         </span>
       </div>
 
       <p className="muted">
-        {status ? readiness(status) : 'The voice readiness is being read.'}
+        {status
+          ? readiness(status)
+          : statusError
+            ? 'The voice readiness could not be read.'
+            : 'The voice readiness is being read.'}
       </p>
 
       {status && Object.keys(status.transports).length > 0 ? (
@@ -124,7 +148,11 @@ export function VoicePanel() {
         <ul className="list">
           <li>
             <div className="row-head">
-              <span>{turn.wake_triggered ? 'the wake phrase was heard' : 'no wake phrase, nothing ran'}</span>
+              <span>
+                {turn.wake_triggered
+                  ? 'the wake phrase was typed'
+                  : 'no wake phrase, nothing ran'}
+              </span>
               <span className="badge" data-s={turn.status}>
                 {turn.status}
               </span>
@@ -133,6 +161,8 @@ export function VoicePanel() {
             {turn.goal ? <div className="task-id">goal: {turn.goal}</div> : null}
             {turn.task_status ? <div className="task-id">task: {turn.task_status}</div> : null}
             {turn.task_id ? <div className="task-id">{turn.task_id}</div> : null}
+            {turn.task_error_code ? <div className="task-id">error: {turn.task_error_code}</div> : null}
+            {turn.task_error_detail ? <div className="muted">{turn.task_error_detail}</div> : null}
             <div className="voice-answer">{turn.answer || 'Nothing was said.'}</div>
             <div className="muted">
               Speaker: {turn.speaker}. No audio is produced here, and {turn.spoken_chunks} audio chunk(s) were

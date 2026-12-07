@@ -19,10 +19,12 @@ from jarvis.voice_console import (
     _transcript_chunks,
     build_agent,
     detect_wake,
+    outcome_for,
     turn_report,
     voice_doctor,
     voice_turn,
 )
+from support import REPORT_GOAL
 
 
 def test_a_turn_without_the_wake_phrase_plans_nothing(app):
@@ -114,3 +116,38 @@ def test_the_doctor_reports_the_owner_switch_and_the_cap(app):
     row = next(item for item in report['providers'] if item['provider_id'] == 'gemini_live')
     assert row['owner_enabled'] is True
     assert row['spending_cap'] == 1.5
+
+def test_a_voice_turn_that_needs_an_approval_waits_for_the_owner(app):
+    """The safety case: a voice turn never runs an action the owner has not approved."""
+    report = voice_turn(app, 'Hey Jarvis, ' + REPORT_GOAL)
+    assert report['outcome'] == 'awaiting_approval'
+    assert report['task_status'] == 'WAITING_APPROVAL'
+    assert 'approval' in report['answer'].lower()
+    pending = [action for action in report['actions'] if action['status'] == 'proposed']
+    assert pending, 'the turn must report the action that waits'
+    assert pending[0]['action_hash'], 'the owner approves an exact hash, so the hash must be there'
+    # Nothing ran. The task waits, so no action was dispatched at all.
+    assert not [action for action in report['actions'] if action['status'] == 'succeeded']
+
+
+def test_a_successful_turn_reports_the_succeeded_outcome(app):
+    report = voice_turn(app, 'Hey Jarvis, list the windows on this machine')
+    assert report['outcome'] == 'succeeded'
+    assert report['task_status'] == 'SUCCEEDED'
+
+
+def test_an_ignored_turn_reports_the_ignored_outcome(app):
+    report = voice_turn(app, 'list the windows on this machine')
+    assert report['outcome'] == 'ignored'
+    assert report['task_status'] is None
+
+
+def test_the_outcome_follows_the_task_not_the_turn():
+    assert outcome_for('answered', 'SUCCEEDED') == 'succeeded'
+    assert outcome_for('answered', 'WAITING_APPROVAL') == 'awaiting_approval'
+    assert outcome_for('answered', 'NEEDS_RECONCILIATION') == 'uncertain'
+    assert outcome_for('answered', 'BLOCKED') == 'blocked'
+    assert outcome_for('answered', 'FAILED') == 'blocked'
+    assert outcome_for('ignored', None) == 'ignored'
+    assert outcome_for('refused', None) == 'refused'
+

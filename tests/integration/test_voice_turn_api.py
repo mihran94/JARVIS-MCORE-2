@@ -7,7 +7,24 @@ microphone or a live provider.
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
+from pathlib import Path
+
 from jarvis.api.auth import CSRF_HEADER
+from support import REPORT_GOAL
+
+
+def command(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run the CLI the way the owner runs it."""
+    return subprocess.run(
+        [sys.executable, '-m', 'jarvis', '--root', str(root), *args],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
 
 
 def _post(client, csrf, text, **kwargs):
@@ -73,3 +90,26 @@ def test_the_emergency_stop_refuses_a_turn(api_client):
     response = _post(client, csrf, 'Hey Jarvis, list the windows on this machine')
     assert response.status_code == 403
     assert response.json()['error_code']
+
+def test_the_command_exits_zero_when_the_task_succeeded(tmp_path):
+    root = tmp_path / 'data'
+    result = command(root, 'voice', 'turn', '--text', 'Hey Jarvis, list the windows on this machine')
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)['outcome'] == 'succeeded'
+
+
+def test_the_command_does_not_exit_zero_while_the_task_waits_for_an_approval(tmp_path):
+    root = tmp_path / 'data'
+    result = command(root, 'voice', 'turn', '--text', 'Hey Jarvis, ' + REPORT_GOAL)
+    assert result.returncode == 1, result.stdout
+    payload = json.loads(result.stdout)
+    assert payload['outcome'] == 'awaiting_approval'
+    assert payload['task_status'] == 'WAITING_APPROVAL'
+
+
+def test_the_command_does_not_exit_zero_when_the_wake_gate_held(tmp_path):
+    root = tmp_path / 'data'
+    result = command(root, 'voice', 'turn', '--text', 'list the windows on this machine')
+    assert result.returncode == 1, result.stdout
+    assert json.loads(result.stdout)['outcome'] == 'ignored'
+

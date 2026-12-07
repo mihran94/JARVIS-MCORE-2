@@ -518,7 +518,9 @@ def main(argv: list[str] | None = None) -> int:
                 # report says exactly that.
                 report = voice_turn(app, args.text, wake=args.wake)
                 _emit(report)
-                return EXIT_REFUSED if report['status'] == 'refused' else EXIT_OK
+                # The exit code follows the task, not the turn: a turn the policy
+                # gateway blocked is not a success, however good the answer was.
+                return _exit_for(str(report.get('task_status') or ''))
             if args.command == 'status':
                 _emit(orchestrator.status())
                 return EXIT_OK

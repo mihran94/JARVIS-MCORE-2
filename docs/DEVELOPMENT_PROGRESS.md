@@ -760,7 +760,45 @@ turn was ignored, and with it the read-only action ran through the ordinary path
 and the answer came from the task's own result - "Done. list the windows on this
 machine is finished."
 
-Seventeen new backend tests and four new HUD tests. The honest limit is
+### What an adversarial review changed
+
+An agent whose only job was to break this work found six real defects, and it was
+right about every one of them. A turn the policy gateway blocked was reported as
+`answered` and the command exited 0; the task's `error_detail` was computed and
+then thrown away; the action's `error_detail` was a field that could never carry
+anything; the panel said the readiness was "being read" after the read had
+failed; the panel said the wake phrase was "heard" when there is no microphone;
+and the test counts in the documents were stale. Two of the honesty problems
+were worse than the rest: the HUD panel was marked **VERIFIED** on a stubbed
+component test while the real-backend review contained no voice check at all,
+and the approval rule was documented as "held by the tests" when no backend test
+exercised it.
+
+All of it is fixed, and each fix carries its own evidence:
+
+* The turn report now separates **status** (what the agent did with the turn)
+  from **outcome** (what happened to the task), and the command's exit code
+  follows the task: 0 only when the task succeeded, 2 when the effect is
+  uncertain, 1 otherwise. A blocked task is never a success.
+* The report carries the task's error code and error detail, and the panel shows
+  them.
+* A voice turn whose action needs an approval now has a test that submits the
+  goal, checks that the task waits for the owner's exact hash, and checks that
+  **nothing was dispatched** - not even the read-only action of the same task.
+* The **real-backend interaction review** now drives the voice panel: it opens
+  it, sends a typed turn and checks the task status, the transcript source and
+  the two honest statements on the screen. The run is in
+  `docs/evidence/ui-review/voice-turn.png`.
+* The panel says "the wake phrase was typed", not "was heard", because there is
+  no microphone here; and it says the readiness could not be read when the read
+  failed, instead of pretending it is still reading.
+
+The screenshot also caught a layout defect a test never would have: inside the
+voice strip the command row inherited a flex basis, which grew its *height* and
+left a huge empty box where the input should be. The review script now drives
+the panel, so the next person sees it.
+
+Twenty-five new backend tests and six new HUD tests. The honest limit is
 unchanged: no turn has ever been heard or spoken. The transcript is typed, the
 speaker is a fixture, the microphone backend is absent, the acoustic wake
 detector has no recorded template, and a live session still needs the owner's

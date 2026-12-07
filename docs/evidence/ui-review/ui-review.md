@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `18f81eb72451f36429d5fad4b58012d45928e7a5`
-**Rendered against:** http://127.0.0.1:47121/
+**Build commit:** `69dc5db790664ba9594970c98ac69d6f31095024`
+**Rendered against:** http://127.0.0.1:44619/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 120 passed, 0 failed, 120 total.
@@ -10,23 +10,14 @@
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/api.ts`
-- ` M apps/hud/src/components/BottomBar.tsx`
-- ` M apps/hud/src/styles.css`
+- ` M apps/hud/src/__tests__/VoicePanel.test.tsx`
+- ` M apps/hud/src/components/VoicePanel.tsx`
 - ` M apps/hud/src/types.ts`
-- ` M docs/ACCEPTANCE_MATRIX.md`
-- ` M docs/DEVELOPMENT_PROGRESS.md`
-- ` M docs/VOICE_AGENT.md`
+- ` M scripts/hud_interaction_review.py`
 - ` M src/jarvis/__main__.py`
-- ` M src/jarvis/api/schemas.py`
-- ` M src/jarvis/api/server.py`
-- ` M src/jarvis/app.py`
-- ` M src/jarvis/voice/agent.py`
-- `?? apps/hud/src/__tests__/VoicePanel.test.tsx`
-- `?? apps/hud/src/components/VoicePanel.tsx`
-- `?? src/jarvis/voice_console.py`
-- `?? tests/integration/test_voice_turn_api.py`
-- `?? tests/unit/test_voice_console.py`
+- ` M src/jarvis/voice_console.py`
+- ` M tests/integration/test_voice_turn_api.py`
+- ` M tests/unit/test_voice_console.py`
 
 ## Measured results
 

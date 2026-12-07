@@ -18,11 +18,12 @@ This module is that door, and it keeps the rules of the rest of the system:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from .core.clock import now
 from .core.errors import ValidationFailed
-from .voice.agent import FixtureSpeaker, VoiceAgent, VoiceTurn
+from .voice.agent import STATUS_IGNORED, FixtureSpeaker, VoiceAgent, VoiceTurn
 from .voice.models import AudioChunk, ChunkKind
 
 #: The phrases that wake the agent. The first is the one the acoustic detector
@@ -40,6 +41,19 @@ WAKE_MODES: tuple[str, ...] = ('auto', 'always', 'never')
 
 #: The locales the task layer accepts.
 TASK_LOCALES: tuple[str, ...] = ('en', 'fr', 'ta', 'tanglish')
+
+#: What happened to a turn, in one word a script can trust.
+#:
+#: The agent's own status says what the *turn* did - it answered, it ignored the
+#: turn or it refused. The outcome says what happened to the *task*, and a task
+#: that the policy gateway blocked is not a success, however good the answer was.
+OUTCOME_SUCCEEDED = 'succeeded'
+OUTCOME_AWAITING_APPROVAL = 'awaiting_approval'
+OUTCOME_UNCERTAIN = 'uncertain'
+OUTCOME_BLOCKED = 'blocked'
+OUTCOME_IN_PROGRESS = 'in_progress'
+OUTCOME_IGNORED = 'ignored'
+OUTCOME_REFUSED = 'refused'
 
 
 def folded(text: str) -> str:
@@ -77,6 +91,43 @@ def _transcript_chunks(text: str) -> tuple[AudioChunk, ...]:
     )
 
 
+def _action_error_code(row: Mapping[str, Any]) -> str | None:
+    """The failure code of one action, when the action failed.
+
+    The action row carries no error detail of its own; the failure code lives in
+    the execution result, and an action that never ran has none at all.
+    """
+    result = row.get('result')
+    if not isinstance(result, Mapping):
+        return None
+    code = result.get('error_code')
+    return str(code) if code else None
+
+
+def outcome_for(turn_status: str, task_status: str | None) -> str:
+    """What happened to the turn, in one word a script can trust.
+
+    The turn's own status answers one question - did the agent speak? The
+    outcome answers the other - did the task do what was asked? A turn that was
+    ignored, a task that waits for an approval and a task the policy gateway
+    blocked are three different outcomes, and none of them is a success.
+    """
+    if turn_status == STATUS_IGNORED:
+        return OUTCOME_IGNORED
+    status = str(task_status or '')
+    if not status:
+        return OUTCOME_REFUSED
+    if status == 'SUCCEEDED':
+        return OUTCOME_SUCCEEDED
+    if status == 'WAITING_APPROVAL':
+        return OUTCOME_AWAITING_APPROVAL
+    if status == 'NEEDS_RECONCILIATION':
+        return OUTCOME_UNCERTAIN
+    if status in ('RECEIVED', 'PLANNED', 'QUEUED', 'RUNNING', 'VERIFYING'):
+        return OUTCOME_IN_PROGRESS
+    return OUTCOME_BLOCKED
+
+
 def task_view(task: Any) -> dict[str, Any]:
     """The part of a task the owner needs to act on.
 
@@ -101,7 +152,7 @@ def task_view(task: Any) -> dict[str, Any]:
                 'risk': row.get('risk'),
                 'status': row.get('status'),
                 'action_hash': row.get('action_hash'),
-                'error_detail': row.get('error_detail'),
+                'error_code': _action_error_code(row),
             }
             for row in rows
             if isinstance(row, dict)
@@ -159,8 +210,10 @@ def turn_report(
     view = task_view(task)
     spoken = len(turn.spoken)
     is_live = bool(getattr(speaker, 'is_live', False))
+    task_status = view.get('status')
     return {
         'status': turn.status,
+        'outcome': outcome_for(turn.status, task_status),
         'wake_triggered': turn.wake_triggered,
         'wake_mode': wake_mode,
         'transcript': turn.transcript,
@@ -171,6 +224,7 @@ def turn_report(
         'task_id': turn.task_id,
         'task_status': view.get('status'),
         'task_error_code': view.get('error_code'),
+        'task_error_detail': view.get('error_detail'),
         'actions': view.get('actions', []),
         'spoken_chunks': spoken,
         'speaker': 'live' if is_live else 'fixture',
@@ -262,12 +316,20 @@ def voice_doctor(app: Any) -> dict[str, Any]:
 
 
 __all__ = [
+    'OUTCOME_AWAITING_APPROVAL',
+    'OUTCOME_BLOCKED',
+    'OUTCOME_IGNORED',
+    'OUTCOME_IN_PROGRESS',
+    'OUTCOME_REFUSED',
+    'OUTCOME_SUCCEEDED',
+    'OUTCOME_UNCERTAIN',
     'TASK_LOCALES',
     'WAKE_MODES',
     'WAKE_PHRASES',
     'build_agent',
     'detect_wake',
     'folded',
+    'outcome_for',
     'run_goal',
     'task_view',
     'voice_doctor',

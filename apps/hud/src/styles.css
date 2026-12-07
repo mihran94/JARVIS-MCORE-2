@@ -466,6 +466,13 @@ h3 {
   margin-top: 0.25rem;
 }
 
+/* The command row is a flex row with a flex basis, and inside this column strip
+   that basis would grow its *height* and leave a huge empty box where the input
+   should be. The form keeps its natural size here. */
+.voice-strip .command {
+  flex: 0 0 auto;
+}
+
 /* An empty state is a sentence, not a box. A dashed frame around it reads as
    an error, and there is nothing wrong here: the thing is simply not set up. */
 .not-configured {

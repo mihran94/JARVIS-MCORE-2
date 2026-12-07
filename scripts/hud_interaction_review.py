@@ -346,6 +346,35 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
         if tamil[:20] in queue:
             page.locator(".list.tasks li", has_text=tamil[:20]).first.click()
             page.wait_for_timeout(800)
+        # ------------------------------------------------------- the voice panel
+        # The voice turn is typed, so this proves the wake gate, the task and the
+        # answer against the real backend. It never claims a microphone or an
+        # audio output, and the panel says so on its face.
+        page.locator("[data-testid='voice-toggle']").click()
+        page.wait_for_selector("[data-testid='voice-panel']", timeout=20_000)
+        page.fill("#voice-input", "Hey Jarvis, list the windows on this machine")
+        page.locator("[data-testid='voice-panel'] button", has_text="Speak").click()
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"voice-outcome\"]')"
+            "?.textContent?.includes('succeeded')",
+            timeout=60_000,
+        )
+        voice_text = page.inner_text("[data-testid='voice-panel']")
+        report.add(
+            "a typed voice turn runs the task and shows the answer",
+            "task: SUCCEEDED" in voice_text and "the wake phrase was typed" in voice_text,
+            "the panel showed the task status and that the wake phrase was typed",
+            _shot(page, out_dir, "voice-turn"),
+        )
+        report.add(
+            "the voice panel claims no microphone and no audio output",
+            "No audio is produced here" in voice_text
+            and "Microphone: not configured" in voice_text,
+            "the panel states what it did not do",
+        )
+        page.locator("[data-testid='voice-toggle']").click()
+        page.wait_for_timeout(500)
+
         # ------------------------------------------------- the settings panel
         page.get_by_role('button', name='Settings').click()
         page.wait_for_selector('[data-testid="provider-gemini_live"]', timeout=20_000)

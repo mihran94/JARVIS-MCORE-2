@@ -51,6 +51,7 @@ const STATUS = {
 
 const TURN = {
   status: 'answered',
+  outcome: 'succeeded',
   wake_triggered: true,
   wake_mode: 'auto',
   transcript: 'Hey Jarvis, list the windows on this machine',
@@ -61,6 +62,7 @@ const TURN = {
   task_id: 'tsk_1',
   task_status: 'SUCCEEDED',
   task_error_code: null,
+  task_error_detail: null,
   actions: [
     {
       action_id: 'act_1',
@@ -68,7 +70,7 @@ const TURN = {
       risk: 'R0',
       status: 'succeeded',
       action_hash: 'a'.repeat(64),
-      error_detail: null,
+      error_code: null,
     },
   ],
   spoken_chunks: 0,
@@ -77,16 +79,12 @@ const TURN = {
   reason: 'the utterance is in English, so the reply is in English',
 };
 
-function stubApi(turn: unknown = TURN) {
+function stubApi(turn: unknown = TURN, status: unknown = STATUS) {
   const calls: { url: string; body: unknown }[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
     calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    const payload = url.startsWith('/api/voice/status')
-      ? STATUS
-      : url.startsWith('/api/voice/turn')
-        ? turn
-        : { error_code: 'not_found', message: url };
+    const payload = url.startsWith('/api/voice/status') ? status : turn;
     return {
       ok: true,
       status: 200,
@@ -117,6 +115,19 @@ describe('the voice panel', () => {
     expect(screen.getByText(/no credential in the credential store/)).toBeInTheDocument();
   });
 
+  it('says the readiness could not be read when the read fails', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error('Backend unreachable.');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<VoicePanel />);
+
+    await waitFor(() =>
+      expect(screen.getByText('The voice readiness could not be read.')).toBeInTheDocument(),
+    );
+    expect(screen.queryByText('The voice readiness is being read.')).not.toBeInTheDocument();
+  });
+
   it('runs a turn and shows the answer and the task', async () => {
     const calls = stubApi();
     render(<VoicePanel />);
@@ -126,8 +137,10 @@ describe('the voice panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Speak' }));
 
     await waitFor(() => expect(screen.getByText(/is finished/)).toBeInTheDocument());
-    expect(screen.getByText(/the wake phrase was heard/)).toBeInTheDocument();
+    // The wake phrase was typed, not heard: there is no microphone here.
+    expect(screen.getByText(/the wake phrase was typed/)).toBeInTheDocument();
     expect(screen.getByText(/task: SUCCEEDED/)).toBeInTheDocument();
+    expect(screen.getByTestId('voice-outcome')).toHaveTextContent('succeeded');
     const turnCall = calls.find((call) => call.url.startsWith('/api/voice/turn'));
     expect(turnCall?.body).toEqual({
       text: 'Hey Jarvis, list the windows on this machine',
@@ -136,7 +149,16 @@ describe('the voice panel', () => {
   });
 
   it('shows a turn the wake gate ignored, and never claims audio', async () => {
-    stubApi({ ...TURN, status: 'ignored', wake_triggered: false, goal: '', answer: '', task_id: null, task_status: null });
+    stubApi({
+      ...TURN,
+      status: 'ignored',
+      outcome: 'ignored',
+      wake_triggered: false,
+      goal: '',
+      answer: '',
+      task_id: null,
+      task_status: null,
+    });
     render(<VoicePanel />);
 
     const input = await screen.findByLabelText('Say it to JARVIS');
@@ -150,7 +172,9 @@ describe('the voice panel', () => {
   it('waits for the owner when an action needs an exact approval', async () => {
     stubApi({
       ...TURN,
+      outcome: 'awaiting_approval',
       task_status: 'WAITING_APPROVAL',
+      answer: 'I need your approval before I do that, so I stopped there.',
       actions: [{ ...TURN.actions[0], status: 'proposed', tool_id: 'notepad.save' }],
     });
     render(<VoicePanel />);
@@ -160,5 +184,27 @@ describe('the voice panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Speak' }));
 
     await waitFor(() => expect(screen.getByText(/waits for your approval/)).toBeInTheDocument());
+    expect(screen.getByTestId('voice-outcome')).toHaveTextContent('awaiting_approval');
+  });
+
+  it('shows the reason a task was blocked, and never calls it a success', async () => {
+    stubApi({
+      ...TURN,
+      outcome: 'blocked',
+      task_status: 'BLOCKED',
+      task_error_code: 'policy_denied',
+      task_error_detail: 'Policy denied an action: notepad.save is not allowed here',
+      answer: 'I could not finish it. The task is blocked.',
+    });
+    render(<VoicePanel />);
+
+    const input = await screen.findByLabelText('Say it to JARVIS');
+    fireEvent.change(input, { target: { value: 'Hey Jarvis, save the document' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speak' }));
+
+    await waitFor(() => expect(screen.getByText(/error: policy_denied/)).toBeInTheDocument());
+    expect(screen.getByText(/Policy denied an action/)).toBeInTheDocument();
+    expect(screen.getByTestId('voice-outcome')).toHaveTextContent('blocked');
+    expect(screen.getByTestId('voice-outcome')).not.toHaveTextContent('succeeded');
   });
 });

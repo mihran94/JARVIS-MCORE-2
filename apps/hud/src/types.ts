@@ -493,7 +493,10 @@ export interface VoiceStatus {
 }
 
 export interface VoiceTurnRecord {
+  /** What the agent did with the turn. */
   status: string;
+  /** What happened to the task: succeeded, awaiting_approval, uncertain, blocked, in_progress, ignored or refused. */
+  outcome: string;
   wake_triggered: boolean;
   wake_mode: string;
   transcript: string;
@@ -504,13 +507,14 @@ export interface VoiceTurnRecord {
   task_id: string | null;
   task_status: string | null;
   task_error_code: string | null;
+  task_error_detail: string | null;
   actions: Array<{
     action_id: string;
     tool_id: string;
     risk: string;
     status: string;
     action_hash: string;
-    error_detail: string | null;
+    error_code: string | null;
   }>;
   spoken_chunks: number;
   speaker: string;
