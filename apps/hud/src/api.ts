@@ -187,6 +187,11 @@ export const api = {
   pauseControlSession: () => request<ControlSession | { state: string }>('/api/control/session/pause', { method: 'POST' }),
   resumeControlSession: () => request<ControlSession | { state: string }>('/api/control/session/resume', { method: 'POST' }),
   controlEmergencyStop: () => request<Record<string, unknown>>('/api/control/emergency-stop', { method: 'POST' }),
+  controlCapture: (body: { target: Record<string, unknown>; label?: string }) =>
+    request<Record<string, unknown>>('/api/control/capture', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // ------------------------------------------------------------------ mobile
   mobileBindStatus: () => request<MobileBindStatus>('/api/mobile/bind'),

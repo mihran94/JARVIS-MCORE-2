@@ -67,6 +67,35 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
     }
   };
 
+  const captureWindow = async () => {
+    setBusy(true);
+    try {
+      const listed = targets.length > 0 ? targets : (await api.controlTargets()).targets;
+      if (listed.length === 0) {
+        onNotice('warn', 'There is no window to capture.');
+        return;
+      }
+      const result = await api.controlCapture({
+        target: listed[0] as unknown as Record<string, unknown>,
+        label: 'hud-capture',
+      });
+      const actions = (result.actions ?? []) as Array<{ status?: string }>;
+      const status = actions[0]?.status ?? 'unknown';
+      if (status === 'succeeded') {
+        onNotice('ok', 'The window was captured and the image was kept in the workspace.');
+      } else if (status === 'proposed') {
+        onNotice('warn', 'The capture waits for your approval in the task panel.');
+      } else {
+        onNotice('error', `The capture did not run: ${status}.`);
+      }
+      await refresh();
+    } catch (error) {
+      onNotice('error', error instanceof Error ? error.message : 'The capture failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const emergencyStop = async () => {
     setBusy(true);
     try {
@@ -272,6 +301,9 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
         </button>
         <button type="button" className="btn small" disabled={busy} onClick={loadTargets}>
           List targets
+        </button>
+        <button type="button" className="btn small" disabled={busy} onClick={captureWindow}>
+          Capture window
         </button>
         <button type="button" className="btn small danger" disabled={busy} onClick={emergencyStop}>
           Emergency stop
