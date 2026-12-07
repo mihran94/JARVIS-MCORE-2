@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `e53fc386aba93a6e8bf1ca2d4f36778b7a799fc1`
-**Backend:** http://127.0.0.1:55981/
+**Build SHA:** `a5010cfdf77dc1991d64e978fabfc0ba2f624f8a`
+**Backend:** http://127.0.0.1:34929/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 25 passed, 0 failed, 25 total.
@@ -10,8 +10,11 @@
 
 The tree was not clean when this review was captured:
 
+- ` M apps/hud/src/components/LeftPanel.tsx`
+- ` M apps/hud/src/components/RightPanel.tsx`
 - ` M apps/hud/src/styles.css`
-- ` M scripts/hud_ui_review.py`
+- `?? src/jarvis/voice/agent.py`
+- `?? tests/unit/test_voice_agent.py`
 
 ## Results
 
@@ -20,7 +23,7 @@ The tree was not clean when this review was captured:
 | the HUD loads against the real backend | PASS | the provider is reported as mock, which is the real backend value |  |
 | the page raised no script error | PASS | no error |  |
 | an approval is offered for a consequential action | PASS | 2 approval button(s) rendered |  |
-| the approval button is visible without scrolling | PASS | the button sits at 456..496 in a panel of 59..513 |  |
+| the approval button is visible without scrolling | PASS | the button sits at 416..456 in a panel of 59..513 |  |
 | the exact approval is accepted and bound to its action | PASS | the action moved to approved; the approval is single-use and bound to the action hash | [approval-approved.png](approval-approved.png) |
 | the approved action executes and is verified | PASS | the task reached SUCCEEDED and the backend recorded the evidence | [approval-executed.png](approval-executed.png) |
 | the approval is single-use and bound to its action hash | PASS | the detail shows the approval record and the action hash it is bound to |  |
@@ -39,7 +42,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 55981 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 34929 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 

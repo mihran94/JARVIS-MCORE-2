@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `e53fc386aba93a6e8bf1ca2d4f36778b7a799fc1`
-**Rendered against:** http://127.0.0.1:56633/
+**Build commit:** `a5010cfdf77dc1991d64e978fabfc0ba2f624f8a`
+**Rendered against:** http://127.0.0.1:53369/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 120 passed, 0 failed, 120 total.
@@ -10,8 +10,11 @@
 
 The tree was not clean when this review was captured:
 
+- ` M apps/hud/src/components/LeftPanel.tsx`
+- ` M apps/hud/src/components/RightPanel.tsx`
 - ` M apps/hud/src/styles.css`
-- ` M scripts/hud_ui_review.py`
+- `?? src/jarvis/voice/agent.py`
+- `?? tests/unit/test_voice_agent.py`
 
 ## Measured results
 

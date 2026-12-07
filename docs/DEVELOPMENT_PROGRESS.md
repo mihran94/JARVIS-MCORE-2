@@ -655,3 +655,22 @@ the panels are all the same height, and the layout review fails when they are no
 
 The layout review is now **120 checks** over five viewports in two modes and the
 interaction review **25**, both against the real server and both green.
+
+## The voice agent speaks, and the console shows its system, 2026-12-07
+
+**The voice agent.** Everything below it existed - the wake detector, the duplex
+guard, the transcript, the plan, the transports, the reply-language policy. What
+was missing was the turn: something that waits for the wake word, carries out
+the task, and **speaks the answer** instead of only printing it. `VoiceAgent` does
+that now, with two rules it keeps. A turn that did not wake is **not acted on** -
+no plan, no task, no speech - and the agent says why. And it speaks **what
+happened, not what it hoped**: a blocked task is not announced as done, and a
+task whose effect is uncertain is not either - it says the effect may or may not
+have happened and asks the owner to check. The spoken text is bounded, and the
+reply language is the policy's decision. The offline speaker replays a recorded
+answer and says in its own state that it is not a voice. `docs/VOICE_AGENT.md`.
+
+**The system information and the weather are holographic now.** The CPU, the
+memory and the disk carry a level bar in the layer's own colours, and the
+weather panel is a readout with a glyph and the honest state: no source is
+connected, so no forecast is shown, and it says what would change that.
