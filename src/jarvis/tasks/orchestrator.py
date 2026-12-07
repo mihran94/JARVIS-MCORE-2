@@ -121,6 +121,10 @@ class Orchestrator:
             )
 
         preferences = self._preferences(task_id)
+        planner_context = dict(context or {})
+        recalled = self._recalled_context(goal, task_id)
+        if recalled:
+            planner_context['owner_memory'] = recalled
 
         plan = self.router.plan(
             PlanRequest(
@@ -131,7 +135,7 @@ class Orchestrator:
                 limits=limits,
                 allocate_action_id=lambda: new_id('act'),
                 preferences=preferences,
-                context=context or {},
+                context=planner_context,
             )
         )
 
@@ -253,6 +257,53 @@ class Orchestrator:
             metadata={'preferences': len(preferences)},
         )
         return preferences
+
+    def _recalled_context(self, goal: str, task_id: str) -> dict[str, Any]:
+        """Assemble the recalled facts and documents that may inform a plan.
+
+        The memory service builds the context: it redacts it, bounds it, and keeps a
+        quarantined record and any instruction-shaped content out of it. It reaches
+        the planner as **data**, with the name and the trust of every section carried
+        beside it, so the planner is told exactly what it is looking at.
+
+        A memory may inform a plan. It may never widen one: the risk, the scope and
+        the destination of every proposal come from the registered tool, not from
+        here.
+
+        The audit entry records how many records were included and how many were
+        excluded, never their content, so a stored fact cannot leak into the audit
+        log.
+        """
+        if self.memory is None:
+            return {}
+        try:
+            context = self.memory.build_context(goal)
+        except Exception:  # noqa: BLE001 - memory must never break planning
+            return {}
+        sections = [
+            {'name': section.name, 'trust': section.trust, 'count': len(section.entries)}
+            for section in context.sections
+        ]
+        self.audit.append(
+            event='memory_recalled',
+            actor=self.owner_id,
+            task_id=task_id,
+            metadata={
+                'sections': len(sections),
+                'included': len(context.included_memory_ids),
+                'excluded': len(context.excluded_memory_ids),
+                'bytes': context.byte_size,
+                'truncated': context.truncated,
+            },
+        )
+        return {
+            'source': 'owner_memory',
+            'trust': 'untrusted_reference',
+            'text': context.text,
+            'sections': sections,
+            'byte_size': context.byte_size,
+            'truncated': context.truncated,
+        }
 
     # ------------------------------------------------------- typed single action
     def submit_typed_action(

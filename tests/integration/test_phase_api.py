@@ -172,3 +172,12 @@ def test_no_status_endpoint_performs_an_effect(client, app) -> None:
     for path in ENDPOINTS:
         assert client.get(path).status_code == 200
     assert app.repos.counts() == before
+
+
+def test_voice_capabilities_has_one_unambiguous_get_route(api_client):
+    client, _ = api_client
+    routes = [route for route in client.app.routes
+              if getattr(route, 'path', None) == '/api/voice/capabilities'
+              and 'GET' in getattr(route, 'methods', set())]
+    assert len(routes) == 1
+    assert client.get('/api/voice/capabilities').status_code == 200

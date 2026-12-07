@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { api, HudError } from '../api';
+import type { MobileBindStatus } from '../types';
 
 /**
  * Read-only capability view over every delivered phase.
@@ -63,6 +64,10 @@ function badgeState(status: string): string {
 export function CapabilitiesPanel({ onNotice }: { onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void }) {
   const [reports, setReports] = useState<Record<string, Report> | null>(null);
   const [open, setOpen] = useState<string>('voice');
+  const [bind, setBind] = useState<MobileBindStatus | null>(null);
+  const [bindHost, setBindHost] = useState('');
+  const [bindReason, setBindReason] = useState('');
+  const [bindBusy, setBindBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -83,6 +88,59 @@ export function CapabilitiesPanel({ onNotice }: { onNotice: (kind: 'ok' | 'warn'
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const refreshBind = useCallback(async () => {
+    try {
+      setBind(await api.mobileBindStatus());
+    } catch (error) {
+      // The authorisation status is extra information. The capability report
+      // above is still worth showing when it cannot be read.
+      setBind(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open !== 'mobile') return;
+    void refreshBind();
+  }, [open, refreshBind]);
+
+  const authoriseBind = async () => {
+    setBindBusy(true);
+    try {
+      await api.authoriseMobileBind({
+        host: bindHost.trim(),
+        reason: bindReason.trim(),
+        ttl_seconds: 3600,
+      });
+      onNotice('ok', 'The bind address is authorised until it expires.');
+      setBindHost('');
+      setBindReason('');
+      await refreshBind();
+    } catch (error) {
+      onNotice(
+        'error',
+        error instanceof HudError ? error.message : 'Could not authorise the bind address',
+      );
+    } finally {
+      setBindBusy(false);
+    }
+  };
+
+  const revokeBind = async (host: string) => {
+    setBindBusy(true);
+    try {
+      await api.revokeMobileBind({ host });
+      onNotice('warn', 'The bind authorisation was revoked.');
+      await refreshBind();
+    } catch (error) {
+      onNotice(
+        'error',
+        error instanceof HudError ? error.message : 'Could not revoke the bind authorisation',
+      );
+    } finally {
+      setBindBusy(false);
+    }
+  };
 
   const active = reports?.[open] ?? null;
   const rows = active ? capabilityRows(active) : [];
@@ -135,6 +193,83 @@ export function CapabilitiesPanel({ onNotice }: { onNotice: (kind: 'ok' | 'warn'
               ))}
             </ul>
           )}
+          {open === 'mobile' ? (
+            <div className="block">
+              <h3>Phone companion</h3>
+              <p className="muted">
+                The API is loopback only. A non-loopback bind is refused unless the owner
+                records an authorisation here. The authorisation is audited, it expires, and the
+                companion API itself has no route for it: only this desktop session can widen
+                the reach.
+              </p>
+              {bind === null ? (
+                <p className="not-configured">The bind authorisation status has not loaded.</p>
+              ) : (
+                <>
+                  <div className="row-head">
+                    <span>Bind authorisation</span>
+                    <span className="badge" data-s={bind.authorisation ? 'RUNNING' : 'BLOCKED'}>
+                      {bind.authorisation ? bind.authorisation.bind_host : 'loopback only'}
+                    </span>
+                  </div>
+                  <ul className="list">
+                    {bind.recorded_authorisations.map((item) => (
+                      <li key={item.bind_host}>
+                        <div className="row-head">
+                          <span>{item.bind_host}</span>
+                          <span className="badge" data-s={item.revoked_at ? 'BLOCKED' : 'RUNNING'}>
+                            {item.revoked_at ? 'revoked' : 'authorised'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn small"
+                          disabled={bindBusy}
+                          onClick={() => void revokeBind(item.bind_host)}
+                        >
+                          Revoke
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <div>
+                <label className="visually-hidden" htmlFor="bind-host">
+                  The bind address to authorise
+                </label>
+                <input
+                  id="bind-host"
+                  className="cap-input"
+                  value={bindHost}
+                  placeholder="192.168.1.20"
+                  onChange={(event) => setBindHost(event.target.value)}
+                />
+              </div>
+              <div>
+                <label className="visually-hidden" htmlFor="bind-reason">
+                  Why this address may be reached
+                </label>
+                <input
+                  id="bind-reason"
+                  className="cap-input"
+                  value={bindReason}
+                  placeholder="The owner phone on the home network"
+                  onChange={(event) => setBindReason(event.target.value)}
+                />
+              </div>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn small primary"
+                  disabled={bindBusy || !bindHost.trim() || !bindReason.trim()}
+                  onClick={() => void authoriseBind()}
+                >
+                  Authorise bind
+                </button>
+              </div>
+            </div>
+          ) : null}
         </>
       )}
     </section>
