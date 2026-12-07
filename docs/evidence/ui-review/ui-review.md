@@ -1,14 +1,29 @@
 # HUD UI review sheet
 
-**Build commit:** `4a21310243a9542d7823df465ebdc90c5f4e194d`
-**Rendered against:** http://127.0.0.1:42881/
+**Build commit:** `7597063c5ae6f14e5c53e656efc53999cc37ba3b`
+**Rendered against:** http://127.0.0.1:42975/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 70 passed, 0 failed, 70 total.
+**Checks:** 90 passed, 0 failed, 90 total.
 
 ## Uncommitted changes at build time
 
-The tree was clean.
+The tree was not clean when this review was captured:
+
+- ` M apps/hud/src/components/LeftPanel.tsx`
+- ` M apps/hud/src/styles.css`
+- ` M docs/ACCEPTANCE_MATRIX.md`
+- ` M docs/REQUIREMENT_RECONCILIATION.md`
+- ` M docs/TRACEABILITY.json`
+- ` M scripts/hud_ui_review.py`
+- ` M src/jarvis/__main__.py`
+- ` M src/jarvis/mcp/__init__.py`
+- `?? docs/MCP_HOST.md`
+- `?? src/jarvis/mcp/call.py`
+- `?? src/jarvis/mcp/owner.py`
+- `?? tests/fixtures/`
+- `?? tests/integration/test_mcp_owner_cli.py`
+- `?? tests/unit/test_mcp_owner.py`
 
 ## Measured results
 
@@ -20,6 +35,8 @@ The tree was clean.
 | 1280x720 | workspace | the command input is reachable | PASS | visible |
 | 1280x720 | workspace | no control is clipped | PASS | nothing clipped |
 | 1280x720 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1280x720 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 1280x720 | workspace | the newest task status is whole and visible | PASS | whole and visible |
 | 1280x720 | workspace | the page raised no script error | PASS | no error |
 | 1280x720 | compact | no unintended horizontal overflow | PASS | scrollWidth 1280 against clientWidth 1280 |
 | 1280x720 | compact | the emergency stop is rendered | PASS | found |
@@ -27,6 +44,8 @@ The tree was clean.
 | 1280x720 | compact | the command input is reachable | PASS | visible |
 | 1280x720 | compact | no control is clipped | PASS | nothing clipped |
 | 1280x720 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1280x720 | compact | every queue entry is one line | PASS | every queue entry is one line |
+| 1280x720 | compact | the newest task status is whole and visible | PASS | whole and visible |
 | 1280x720 | compact | the page raised no script error | PASS | no error |
 | 1366x768 | workspace | no unintended horizontal overflow | PASS | scrollWidth 1366 against clientWidth 1366 |
 | 1366x768 | workspace | the emergency stop is rendered | PASS | found |
@@ -34,6 +53,8 @@ The tree was clean.
 | 1366x768 | workspace | the command input is reachable | PASS | visible |
 | 1366x768 | workspace | no control is clipped | PASS | nothing clipped |
 | 1366x768 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1366x768 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 1366x768 | workspace | the newest task status is whole and visible | PASS | whole and visible |
 | 1366x768 | workspace | the page raised no script error | PASS | no error |
 | 1366x768 | compact | no unintended horizontal overflow | PASS | scrollWidth 1366 against clientWidth 1366 |
 | 1366x768 | compact | the emergency stop is rendered | PASS | found |
@@ -41,6 +62,8 @@ The tree was clean.
 | 1366x768 | compact | the command input is reachable | PASS | visible |
 | 1366x768 | compact | no control is clipped | PASS | nothing clipped |
 | 1366x768 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1366x768 | compact | every queue entry is one line | PASS | every queue entry is one line |
+| 1366x768 | compact | the newest task status is whole and visible | PASS | whole and visible |
 | 1366x768 | compact | the page raised no script error | PASS | no error |
 | 1920x1080 | workspace | no unintended horizontal overflow | PASS | scrollWidth 1920 against clientWidth 1920 |
 | 1920x1080 | workspace | the emergency stop is rendered | PASS | found |
@@ -48,6 +71,8 @@ The tree was clean.
 | 1920x1080 | workspace | the command input is reachable | PASS | visible |
 | 1920x1080 | workspace | no control is clipped | PASS | nothing clipped |
 | 1920x1080 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1920x1080 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 1920x1080 | workspace | the newest task status is whole and visible | PASS | whole and visible |
 | 1920x1080 | workspace | the page raised no script error | PASS | no error |
 | 1920x1080 | compact | no unintended horizontal overflow | PASS | scrollWidth 1920 against clientWidth 1920 |
 | 1920x1080 | compact | the emergency stop is rendered | PASS | found |
@@ -55,6 +80,8 @@ The tree was clean.
 | 1920x1080 | compact | the command input is reachable | PASS | visible |
 | 1920x1080 | compact | no control is clipped | PASS | nothing clipped |
 | 1920x1080 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1920x1080 | compact | every queue entry is one line | PASS | every queue entry is one line |
+| 1920x1080 | compact | the newest task status is whole and visible | PASS | whole and visible |
 | 1920x1080 | compact | the page raised no script error | PASS | no error |
 | 2560x1440 | workspace | no unintended horizontal overflow | PASS | scrollWidth 2560 against clientWidth 2560 |
 | 2560x1440 | workspace | the emergency stop is rendered | PASS | found |
@@ -62,6 +89,8 @@ The tree was clean.
 | 2560x1440 | workspace | the command input is reachable | PASS | visible |
 | 2560x1440 | workspace | no control is clipped | PASS | nothing clipped |
 | 2560x1440 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 2560x1440 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 2560x1440 | workspace | the newest task status is whole and visible | PASS | whole and visible |
 | 2560x1440 | workspace | the page raised no script error | PASS | no error |
 | 2560x1440 | compact | no unintended horizontal overflow | PASS | scrollWidth 2560 against clientWidth 2560 |
 | 2560x1440 | compact | the emergency stop is rendered | PASS | found |
@@ -69,6 +98,8 @@ The tree was clean.
 | 2560x1440 | compact | the command input is reachable | PASS | visible |
 | 2560x1440 | compact | no control is clipped | PASS | nothing clipped |
 | 2560x1440 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 2560x1440 | compact | every queue entry is one line | PASS | every queue entry is one line |
+| 2560x1440 | compact | the newest task status is whole and visible | PASS | whole and visible |
 | 2560x1440 | compact | the page raised no script error | PASS | no error |
 | 390x844 | workspace | no unintended horizontal overflow | PASS | scrollWidth 390 against clientWidth 390 |
 | 390x844 | workspace | the emergency stop is rendered | PASS | found |
@@ -76,6 +107,8 @@ The tree was clean.
 | 390x844 | workspace | the command input is reachable | PASS | visible |
 | 390x844 | workspace | no control is clipped | PASS | nothing clipped |
 | 390x844 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 390x844 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 390x844 | workspace | the newest task status is whole and visible | PASS | whole and visible |
 | 390x844 | workspace | the page raised no script error | PASS | no error |
 | 390x844 | compact | no unintended horizontal overflow | PASS | scrollWidth 390 against clientWidth 390 |
 | 390x844 | compact | the emergency stop is rendered | PASS | found |
@@ -83,6 +116,8 @@ The tree was clean.
 | 390x844 | compact | the command input is reachable | PASS | visible |
 | 390x844 | compact | no control is clipped | PASS | nothing clipped |
 | 390x844 | compact | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 390x844 | compact | every queue entry is one line | PASS | every queue entry is one line |
+| 390x844 | compact | the newest task status is whole and visible | PASS | whole and visible |
 | 390x844 | compact | the page raised no script error | PASS | no error |
 
 ## Rendered screens
