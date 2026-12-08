@@ -17,8 +17,9 @@ is used here, and the reference is CC BY-NC 4.0, so nothing of it is copied into
 | `docs/evidence/ui-review/` | the default look | The workspace **and the corner view**, at five viewports |
 | `docs/evidence/ui-review-look/` | Ember palette, HUD modules, hex background, calm motion, glow + glass + parallax + scanlines + start-up build | The same two views with the LOOK slice applied |
 
-**Both captures: 66 checks passed, 4 failed, 70 checks.** The failures are identical in
-the two captures and are named below; they are not caused by this slice.
+**Both captures: 95 checks passed, 0 failed, 95 checks.** This is the first clean sheet in
+this branch: the four failures that used to be in every capture are gone, and the sheet
+now also opens and measures every dock drawer.
 
 The LOOK capture was produced with the new option:
 
