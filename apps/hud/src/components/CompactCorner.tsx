@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import type { CoreState, TaskSummary } from '../types';
 import { CORNERS, type Corner } from '../design/placement';
+import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
 import { LocalDevices } from './LocalDevices';
 import { ChatTranscript, type ChatTurn } from './ChatTranscript';
 import { CoreLens } from './TopBar';
@@ -65,7 +66,8 @@ export function CompactCorner({
 
   return (
     <div
-      className="compact-corner"
+      className={`compact-corner ${OVERLAY_FRAME_CLASS}`}
+      {...overlayFrameAttribute()}
       data-corner={corner}
       data-state={state}
       data-testid="compact-corner"

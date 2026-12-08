@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `fc30bacc91de064f7c6361f40e48cc2ad06855a9`
-**Backend:** http://127.0.0.1:45591/
+**Build SHA:** `3bb4ef935778dc78c2dc40ee939a60b9b79b14a1`
+**Backend:** http://127.0.0.1:61799/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 23 passed, 0 failed, 23 total.
@@ -11,49 +11,17 @@
 The tree was not clean when this review was captured:
 
 - ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/api.ts`
+- ` M apps/hud/src/__tests__/App.test.tsx`
+- ` M apps/hud/src/__tests__/placement.test.ts`
 - ` M apps/hud/src/components/BottomBar.tsx`
-- ` M apps/hud/src/components/CapabilitiesPanel.tsx`
+- ` M apps/hud/src/components/CompactCorner.tsx`
+- ` M apps/hud/src/components/SettingsDialog.tsx`
+- ` M apps/hud/src/design/placement.ts`
 - ` M apps/hud/src/styles.css`
-- ` M apps/hud/src/types.ts`
-- ` M docs/ACCEPTANCE_MATRIX.md`
-- ` M docs/KNOWN_ISSUES.md`
-- ` M docs/LIVE_PROVIDER_SETUP.md`
-- ` M docs/TEST_EVIDENCE.md`
-- ` M docs/WINDOWS_ACCEPTANCE_STEPS.md`
 - ` M scripts/hud_interaction_review.py`
-- ` M src/jarvis/__main__.py`
-- ` M src/jarvis/api/schemas.py`
-- ` M src/jarvis/api/server.py`
-- ` M src/jarvis/app.py`
-- ` M src/jarvis/core/credential_file.py`
-- ` M src/jarvis/integrations/registry.py`
-- ` M src/jarvis/memory/schema.py`
-- ` M src/jarvis/memory/workflows.py`
-- ` M src/jarvis/providers/router.py`
-- ` M src/jarvis/tools/base.py`
-- ` M src/jarvis/tools/broker.py`
-- ` M src/jarvis/voice/service.py`
-- `?? apps/hud/src/__tests__/ProviderSettings.test.tsx`
-- `?? apps/hud/src/components/ProviderSettings.tsx`
-- `?? docs/evidence/uncertain-effect.md`
-- `?? scripts/local_ai_probe.py`
-- `?? scripts/uncertain_effect_report.py`
-- `?? scripts/windows_dependency_probe.py`
-- `?? src/jarvis/adapters/`
-- `?? src/jarvis/core/json_file.py`
-- `?? src/jarvis/missions/`
-- `?? src/jarvis/setup/`
-- `?? src/jarvis/verification/fixtures.py`
-- `?? src/jarvis/verification/reconciler.py`
-- `?? src/jarvis/voice/settings.py`
-- `?? tests/integration/test_api_extensions.py`
-- `?? tests/integration/test_missions.py`
-- `?? tests/integration/test_provider_settings.py`
-- `?? tests/integration/test_uncertain_effect.py`
-- `?? tests/integration/test_workflow_lifecycle.py`
-- `?? tests/unit/test_adapter_contract.py`
-- `?? tests/unit/test_setup_guide.py`
+- ` M scripts/hud_ui_review.py`
+- `?? apps/hud/src/__tests__/overlay.test.ts`
+- `?? apps/hud/src/design/overlay.ts`
 
 ## Results
 
@@ -72,14 +40,14 @@ The tree was not clean when this review was captured:
 | Tamil, Tanglish, English and French goals are rendered | PASS | every goal is in the task queue |  |
 | the multilingual queue is captured | PASS | four languages in the rendered queue | [multilingual-queue.png](multilingual-queue.png) |
 | a very long multilingual goal is rendered whole | PASS | the goal is in the queue and the item overflows: False | [long-multilingual-goal.png](long-multilingual-goal.png) |
-| a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 248 against clientWidth 248 |  |
+| a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 512 against clientWidth 512 |  |
 | the settings panel shows the masked provider status | PASS | the primary provider shows its credential presence, its cap and why it is blocked | [settings-providers.png](settings-providers.png) |
 | the credential field is masked | PASS | the credential field is a password field |  |
 | the compact corner shows the same task state as the workspace | PASS | the compact panel shows "எனது கணினியின் நிலையை சரிபார்த்து ஒரு அறிக்கையை ", which is in the workspace queue | [compact-multilingual.png](compact-multilingual.png) |
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 45591 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 61799 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 

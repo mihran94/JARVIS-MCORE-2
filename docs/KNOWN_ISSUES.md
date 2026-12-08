@@ -317,6 +317,22 @@ symlink privilege either.
   rendered screen. The corner panel now has its own class, and the review measures whether
   any element escapes its panel, so the defect cannot come back unnoticed.
 
+* **The decorative core orbit still overhangs its panel.** The review sheet reports
+  `span.core-orbit` escaping its panel at four of the five viewports, in both the default
+  and the LOOK captures. The cause is deliberate: `.core-orbit` is `position: absolute`
+  with `inset: -7%` (and `-5%` inside the holographic panel), so the orbit overhangs the
+  core it belongs to, the way the reference draws its tilted orbits. The correction is a
+  **design decision** that has not been taken: either clip the decoration, or let the
+  checker exempt a decorative overhang. Nothing in this slice changes it, and it is
+  recorded here rather than guessed at.
+
+* **The backend prints its one-time URL before the socket is listening.** `serve` prints
+  the bootstrap URL and only then calls `uvicorn.run`, so a consumer that reads the URL
+  from the output and connects at once can be refused. The owner's launchers open the URL
+  by hand and are not affected; the evidence scripts were, and now wait for the port to
+  answer before they send anything to it. The server-side ordering was left alone because
+  it changes how the owner's own launch output reads.
+
 * **Windows ACL calls require renewed hosted verification.** Run `47446853586` showed that
   Python became inaccessible after isolation work. A previous diagnosis incorrectly stated
   that `SetNamedSecurityInfoW` takes eight arguments; Microsoft documents seven. The launcher

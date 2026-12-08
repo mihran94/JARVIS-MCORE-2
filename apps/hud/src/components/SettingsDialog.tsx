@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { formatBytes } from '../derive';
+import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
 import type { Look } from '../design/look';
 import type { Capabilities, StatusResponse } from '../types';
 import { LookSettings } from './LookSettings';
@@ -72,7 +73,8 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
 
   return (
     <dialog
-      className="settings-dialog"
+      className={`settings-dialog ${OVERLAY_FRAME_CLASS}`}
+      {...overlayFrameAttribute()}
       ref={dialog}
       aria-labelledby="settings-title"
       onCancel={(event) => {

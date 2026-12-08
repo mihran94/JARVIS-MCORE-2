@@ -403,35 +403,22 @@ def capture(
                 page.goto(bootstrap_url, wait_until="domcontentloaded")
             for width, height in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": height})
-                for mode in ("workspace", "compact"):
+                for mode in ("workspace", "corner"):
                     page.goto(base_url, wait_until="domcontentloaded")
                     page.wait_for_function(
                         "() => document.querySelector('[data-testid=\"session-owner\"]')"
                         "?.textContent?.trim() !== 'no session'",
                         timeout=30_000,
                     )
-                    if mode == "compact":
-                        toggle = page.locator('[data-testid="mode-toggle"]')
-                        if not toggle.count():
-                            # This build has no view-mode toggle, so the corner view
-                            # cannot be driven. That is recorded as a failed check
-                            # with its reason, and the rest of the sheet continues.
-                            sheet.add(
-                                f"{width}x{height}",
-                                mode,
-                                "compact_view",
-                                False,
-                                "this build has no view-mode toggle, so the corner view "
-                                "could not be driven",
-                            )
-                            continue
-                        page.click('[data-testid="mode-toggle"]')
-                        page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
-                    elif page.locator('[data-testid="compact-corner"]').count():
-                        # The view mode is remembered, so the previous round may have
-                        # left the HUD in the corner.
+                    # The view mode is remembered, so a round can start in either
+                    # view. Every round starts in the workspace and then moves to
+                    # the view it measures, so each round is measured on its own.
+                    if page.locator('[data-testid="compact-corner"]').count():
                         page.click('[data-testid="compact-expand"]')
                         page.wait_for_selector("footer.bottombar", timeout=15_000)
+                    if mode == "corner":
+                        page.click('[data-testid="mode-toggle"]')
+                        page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
                     else:
                         page.wait_for_selector("footer.bottombar", timeout=15_000)
                     page.wait_for_timeout(500)

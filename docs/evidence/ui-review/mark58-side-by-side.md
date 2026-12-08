@@ -4,7 +4,8 @@
 **M-CORE side measured from:** `docs/evidence/ui-review/` (the default look) and
 `docs/evidence/ui-review-look/` (the LOOK slice applied), both captured with
 `scripts/hud_ui_review.py` against the **real** JARVIS backend in the isolated working
-copy, on branch `feature/mark58-parity-audit`.
+copy, on branch `feature/mark58-parity-audit`. The interaction flows were captured
+separately with `scripts/hud_interaction_review.py`, also against the real backend.
 **Mark 58 side read from:** `Mark-LVIII-main.zip`, `readme.md:99-128` and
 `readme.md:186-188` — behaviour and appearance only. No Mark LVIII file, asset or pixel
 is used here, and the reference is CC BY-NC 4.0, so nothing of it is copied into M-CORE.
@@ -13,18 +14,36 @@ is used here, and the reference is CC BY-NC 4.0, so nothing of it is copied into
 
 | Capture | Look | What it shows |
 | --- | --- | --- |
-| `docs/evidence/ui-review/` | the default look | The one-window workspace at five viewports |
-| `docs/evidence/ui-review-look/` | Ember palette, HUD modules, hex background, calm motion, glow + glass + parallax + scanlines + start-up build | The same workspace with the LOOK slice applied |
+| `docs/evidence/ui-review/` | the default look | The workspace **and the corner view**, at five viewports |
+| `docs/evidence/ui-review-look/` | Ember palette, HUD modules, hex background, calm motion, glow + glass + parallax + scanlines + start-up build | The same two views with the LOOK slice applied |
 
-**Both captures: 31 checks passed, 9 failed, 40 checks.** The failures are identical in
-the two captures and are named below; they are not caused by the LOOK slice.
+**Both captures: 66 checks passed, 4 failed, 70 checks.** The failures are identical in
+the two captures and are named below; they are not caused by this slice.
 
 The LOOK capture was produced with the new option:
 
 ```bat
 python scripts/hud_ui_review.py --out docs/evidence/ui-review-look ^
-    --look-file <the look as JSON> --chromium "<the Chromium>"
+    --look-file docs/evidence/ui-review-look/look.json --chromium "<the Chromium>"
 ```
+
+The look file is kept beside the capture, so the second sheet can be reproduced
+exactly rather than described.
+
+### What changed in the sheet
+
+The sheet used to measure **40** checks: the workspace at five viewports, and one failed
+row per viewport for the corner view, all with the same reason — *"this build has no
+view-mode toggle, so the corner view could not be driven"*.
+
+It now measures **70** checks. The corner view is a real view that the script drives
+through the toggle, so it is measured on the same seven rows as the workspace: overflow,
+the emergency stop rendered, the emergency stop inside the viewport, the command input
+reachable, no control clipped, no element escaping its panel, and no script error.
+
+**The corner view passes all 35 of its checks** at every viewport, including the two
+narrow ones. The five "could not be driven" failures are gone because the thing they
+reported — that the corner could not be reached — is now fixed.
 
 ## Side by side, row by row
 
@@ -36,8 +55,56 @@ python scripts/hud_ui_review.py --out docs/evidence/ui-review-look ^
 | SYSTEMS as ring gauges | CPU, memory, GPU and the system disk as ring gauges, amber from 85 % | The measurements exist in `diagnostics/system_stats.py`; the HUD shows plain figures | The gauges are absent | **Not yet** |
 | WINDOWS panel | Your open apps; a click brings one to the front | The window inventory exists and the panel can list it; raising a window goes through the scoped control path | The listing passes | **Done** |
 | The dock | A row of round buttons at the bottom, with drawers opening upward over their button | The bottom dock exists with round buttons and the drawers open over it | Passes | **Done** |
-| One pop-up at a time | Fitted between the header and the dock, on every resize; every pop-up wears the same frame: corner brackets, scanlines, a lit top edge | One overlay at a time, refitted on resize; the frame is not yet the reference's | One-at-a-time passes | **Partial** |
+| One pop-up at a time | Fitted between the header and the dock, on every resize; every pop-up wears the same frame: corner brackets, scanlines, a lit top edge | One overlay at a time, refitted on resize. **The frame is now the reference's**: one shared class, corner brackets, scanlines and a lit top edge, worn by every pop-up | The settings drawer and the corner view both show the frame | **Done** — the frame; the fitting is **Partial**, the drawer still opens over the full height |
 | LOOK in the dock | Centre, colour presets or your own, panels HUD or classic, background (grid / hex / stars / plain), motion (full / calm / still), glow, glass, parallax, scanlines, the start-up build, and which panels show — applied live and saved | **Now implemented.** The LOOK section is the first entry in the settings drawer. Everything it offers applies live and is kept on this PC | Both captures taken through it | **Done** — except the centre, which offers only what this build can draw |
+
+## The shared overlay frame, in detail
+
+The reference draws one frame over any pop-up: *"corner brackets, a lit top edge and
+faint scanlines, drawn on a transparent layer that follows the pop-up's size and stays
+on top of its contents. Clicks go straight through, so nothing about the pop-up itself
+changes - one line gives a panel the look."*
+
+M-CORE now does the same, with the behaviour recreated rather than copied:
+
+| Part of the frame | How M-CORE draws it |
+| --- | --- |
+| Corner brackets | Bright L-shapes at the four corners, in the accent colour |
+| Scanlines | One faint line every three pixels across the whole surface |
+| Lit top edge | A rule across the middle half of the top edge, brightest in the middle |
+| It follows the pop-up | The frame is a pseudo-element sized to the pop-up, so it resizes with it |
+| It stays on top | The frame layers are painted above the content, as the reference paints them |
+| Clicks go straight through | Both frame layers are `pointer-events: none`, so the frame can never cover a control the owner needs to press |
+
+**It is one class, not a rule set per pop-up.** `apps/hud/src/design/overlay.ts` holds the
+model and the stylesheet holds one rule set driven by it, so a pop-up inherits the frame
+by naming it. Both the settings drawer and the corner assistant wear it today, and the
+gate proves they name the shared class rather than copying it.
+
+**Each part can be switched off on its own**, through the `data-frame-*` attributes, so a
+pop-up that cannot hold one of them — a drawer flush with the top of the screen, say —
+turns that part off and nothing else.
+
+**The frame takes the accent**, so a palette the owner chooses reaches it. The ember
+capture above shows amber brackets on the same build that shows cyan ones in the default
+capture.
+
+## The view-mode toggle, in detail
+
+The corner assistant had been in the repository since the design system landed, but
+nothing mounted it, so it could not be seen, used or measured.
+
+| Question | How M-CORE answers it |
+| --- | --- |
+| Where is the toggle? | In the bottom dock, beside Fullscreen, labelled by where it takes you |
+| What does it do? | It moves the assistant between the **workspace** and the **corner**. It is a switch between two views, not an extra panel: only one of them is ever on screen, so there is never a second chat, a second command input or a second emergency stop in front of the owner |
+| Is the choice remembered? | Yes, on this PC, under a key of its own (`jarvis.mcore.viewmode`) |
+| What about the value the retired build left behind? | It is ignored. The retired build wrote its mode under a different key, and the value it wrote is not a mode this build has, so an old preference cannot move the assistant out of the workspace |
+| Can the owner get back? | Yes. The corner carries an **Open workspace** button, and the workspace carries the toggle |
+
+The emergency stop is reachable in **both** views, and the corner keeps its own stop
+control: `compact-emergency-stop`. The interaction review proves it works from the
+corner — the stop engages, the corner reports the stopped state, and execution resumes.
 
 ## The LOOK slice, in detail
 
@@ -70,64 +137,31 @@ really stops the animations.
 *A choice already made is kept.* The look is stored under one key, and a stored look
 that cannot be read is ignored field by field rather than allowed to break the HUD.
 
-### A defect the slice exposed, and fixed
-
-The first LOOK capture showed the ember palette **not** applied: the panels and the
-background changed, but every accent stayed cyan. The cause was in the stylesheet, and
-it was not the LOOK's fault.
-
-`styles.css` carries a later `:root` block - the *"Final ZIP visual composition"* block -
-that hard-codes `--accent: #22d3ee` and `--accent-2: #8b5cf6`. That block came **after**
-the one that binds `--accent` to `var(--mc-accent-primary)`, so it silently overrode the
-design system. Two consequences:
-
-1. **The LOOK could not reach the HUD.** A palette change wrote `--mc-accent-primary`,
-   but `--accent` was pinned to a literal, so the colour the owner picked never appeared.
-2. **The colour the HUD painted was not the colour the system measures.** The contrast
-   gate measures the token palette; the HUD was painting a different accent. The gate
-   was measuring a colour that was not on screen.
-
-The fix removes the two literal accent lines from that block, so the design tokens own
-the accent again and the LOOK drives it through them. Measured in the browser after the
-fix, with the ember palette seeded:
-
-```
---mc-accent-primary : #ffb020     (the palette the owner chose)
---accent            : #ffb020     (what the HUD now paints)
-panel border-top    : rgb(255, 176, 32)
-```
-
-The two captures now differ in colour as well as in layout: the default sheet is cyan
-and the LOOK sheet is ember, from the same build.
-
 ## What the measured failures say
 
-Nine checks failed, **identically in both captures**.
+Four checks failed, **identically in both captures**. All four are the same one:
+`span.core-orbit` escaping its panel, at 1280×720, 1366×768, 1920×1080 and 2560×1440,
+but not at 390×844.
 
-**Five are the compact round** — one per viewport, all with the same reason: *"this
-build has no view-mode toggle, so the corner view could not be driven"*. The current
-HUD has no view-mode toggle, so the repository's own evidence tool cannot enter the
-corner view. That is recorded as a failed check with its reason instead of aborting the
-capture.
+The cause is visible in the stylesheet: `.core-orbit` is `position: absolute` with
+`inset: -7%` (and `-5%` inside the holographic panel), so the decorative orbit
+deliberately overhangs the core it belongs to. Whether the correction is to clip the
+decoration or to let the checker exempt decorative overhang from the checker is a
+**design decision**, so it is left open here rather than guessed at. Neither capture
+changes it: the orbit is decoration, not a panel.
 
-**Four are `span.core-orbit` escaping its panel** — at 1280×720, 1366×768, 1920×1080
-and 2560×1440, but not at 390×844. The cause is visible in the stylesheet: `.core-orbit`
-is `position: absolute` with `inset: -7%` (and `-5%` inside the holographic panel), so
-the decorative orbit deliberately overhangs the core it belongs to. Whether the
-correction is to clip the decoration or to let the checker exempt decorative overhang
-is a **design decision**, so it is left open here rather than guessed at. The LOOK
-slice does not change it: the orbit is decoration, not a panel.
+The **corner view has no failing check at all**, at any of the five viewports.
 
 ## The order the slices should follow
 
-1. ~~**The LOOK drawer**~~ — **done in this slice**.
-2. **The painted scene** — the background is selectable; the guide circles, the lines to
+1. ~~**The LOOK drawer**~~ — **done**.
+2. ~~**The shared overlay frame**~~ — **done in this slice**.
+3. ~~**The view-mode toggle**~~ — **done in this slice**.
+4. **The painted scene** — the background is selectable; the guide circles, the lines to
    the centre and the pulses along them are not.
-3. **The Arc Core** — the centrepiece, over the real measurements and the real audio
+5. **The Arc Core** — the centrepiece, over the real measurements and the real audio
    state. The LOOK picker is ready for it: a second centre becomes a second entry.
-4. **The ring gauges** — CPU, memory, GPU and disk over the same readings.
-5. **The shared overlay frame** — corner brackets, scanlines and a lit top edge.
-6. **The view-mode toggle** — so the corner view can be measured like the workspace view.
+6. **The ring gauges** — CPU, memory and disk over the same readings.
 7. **The HUD module details** — the numbered tab, the outer ruler and the value-change
    flash.
 

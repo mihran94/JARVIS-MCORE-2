@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
-import { MODE_STORAGE_KEY } from '../design/placement';
+import { LEGACY_MODE_STORAGE_KEY, VIEW_MODE_STORAGE_KEY } from '../design/placement';
 import type { StatusResponse, SystemStats } from '../types';
 
 const SYSTEM: SystemStats = {
@@ -114,8 +114,24 @@ class FakeSocket extends EventTarget {
   close(): void {}
 }
 
+/** A storage that works, so the tests can prove what is kept on this PC. */
+function memoryStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+    clear: () => values.clear(),
+    key: (index: number) => Array.from(values.keys())[index] ?? null,
+    get length() {
+      return values.size;
+    },
+  } as Storage;
+}
+
 beforeEach(() => {
-  window.localStorage?.removeItem(MODE_STORAGE_KEY);
+  // This Node build has no usable localStorage, so every test gets one.
+  vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('scrollIntoView', vi.fn());
   Element.prototype.scrollIntoView = vi.fn();
@@ -125,7 +141,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  window.localStorage?.removeItem(MODE_STORAGE_KEY);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -256,12 +271,14 @@ describe('App', () => {
   });
 
   it('uses one workspace even when a legacy compact preference is stored', async () => {
+    // The retired build stored 'compact' under its own key. This build does not
+    // read that key, and 'compact' is not a mode this build understands, so the
+    // assistant stays in the workspace.
     vi.stubGlobal('localStorage', { getItem: () => 'compact', removeItem: vi.fn() });
     stubFetch();
     render(<App />);
     await screen.findByText('IDLE');
     expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
-    expect(screen.queryByTestId('mode-toggle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Voice controls' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Voice controls' })).not.toBeInTheDocument();
@@ -463,4 +480,90 @@ it('lists window titles locally from chat without creating a task', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(await screen.findByText(/Fixture Notepad/)).toHaveTextContent('No window contents read');
   expect(calls.mock.calls.some(([url]) => String(url).startsWith('/api/tasks'))).toBe(false);
+});
+
+describe('the view-mode toggle', () => {
+  it('moves the assistant between the workspace and the corner', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+
+    // The workspace is the only view at first, and it holds the command input.
+    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
+    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mode-toggle')).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+
+    // The corner replaces the workspace, so the two views never show two chats,
+    // two command inputs or two emergency stops at once.
+    expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
+    expect(screen.queryByRole('main', { name: 'JARVIS workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mode-toggle')).not.toBeInTheDocument();
+    expect(document.getElementById('compact-command-input')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('compact-expand'));
+
+    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
+    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mode-toggle')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('keeps the emergency stop reachable in the corner', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+    expect(screen.getByTestId('compact-emergency-stop')).toBeInTheDocument();
+  });
+
+  it('remembers the corner view on this PC', async () => {
+    stubFetch();
+    const view = render(<App />);
+    await screen.findByText('IDLE');
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+    expect(window.localStorage?.getItem(VIEW_MODE_STORAGE_KEY)).toBe('corner');
+    view.unmount();
+
+    // A fresh start comes back up in the corner, because that is where the
+    // owner left it.
+    render(<App />);
+    expect(await screen.findByTestId('compact-corner')).toBeInTheDocument();
+    expect(screen.queryByRole('main', { name: 'JARVIS workspace' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a view mode left behind by the retired build', async () => {
+    window.localStorage?.setItem(LEGACY_MODE_STORAGE_KEY, 'compact');
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
+    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+  });
+});
+
+describe('the shared overlay frame', () => {
+  it('is worn by the settings drawer', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(settings.className).toContain('mc-overlay-frame');
+    expect(settings.getAttribute('data-frame-brackets')).toBe('on');
+    expect(settings.getAttribute('data-frame-scanlines')).toBe('on');
+    expect(settings.getAttribute('data-frame-lit-edge')).toBe('on');
+  });
+
+  it('is worn by the corner assistant', async () => {
+    stubFetch();
+    render(<App />);
+    await screen.findByText('IDLE');
+    fireEvent.click(screen.getByTestId('mode-toggle'));
+    const corner = screen.getByTestId('compact-corner');
+    expect(corner.className).toContain('mc-overlay-frame');
+    expect(corner.getAttribute('data-frame-brackets')).toBe('on');
+    expect(corner.getAttribute('data-frame-scanlines')).toBe('on');
+    expect(corner.getAttribute('data-frame-lit-edge')).toBe('on');
+  });
 });

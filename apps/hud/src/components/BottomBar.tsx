@@ -12,6 +12,9 @@ interface BottomBarProps {
   geminiReady?: boolean;
   chatMode?: boolean;
   onChatMode?: (enabled: boolean) => void;
+  /** Whether the assistant is shown in the corner or in the workspace. */
+  mode?: 'workspace' | 'corner';
+  onToggleMode?: () => void;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onResume: () => void;
@@ -30,6 +33,8 @@ export function BottomBar({
   geminiReady = false,
   chatMode = false,
   onChatMode,
+  mode = 'workspace',
+  onToggleMode,
   onSubmit,
   onStop,
   onResume,
@@ -140,6 +145,20 @@ export function BottomBar({
         >
           Fullscreen
         </button>
+        {onToggleMode && (
+          <button
+            type="button"
+            className="btn mode-toggle"
+            data-testid="mode-toggle"
+            aria-pressed={mode === 'corner'}
+            title={mode === 'corner'
+              ? 'Show the assistant in the workspace'
+              : 'Show the assistant in the corner'}
+            onClick={onToggleMode}
+          >
+            {mode === 'corner' ? 'Workspace' : 'Corner'}
+          </button>
+        )}
       </div>
 
       {stopped ? (

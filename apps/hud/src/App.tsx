@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, HudError, setCsrfToken, type ChatAttachment, type VoiceTurnStatus } from './api';
 import type {
@@ -12,8 +12,17 @@ import type {
 } from './types';
 import { deriveCoreState, formatGpu, matchLocalCommand, matchStudioConfirmation } from './derive';
 import { applyLook, loadLook, saveLook, type Look } from './design/look';
+import {
+  readStoredCorner,
+  readStoredMode,
+  writeStoredCorner,
+  writeStoredMode,
+  type Corner,
+  type Mode,
+} from './design/placement';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
+import { CompactCorner } from './components/CompactCorner';
 import { RightPanel } from './components/RightPanel';
 import { TaskDetail } from './components/TaskDetail';
 import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
@@ -76,6 +85,11 @@ export default function App() {
   const [attachmentsArmed, setAttachmentsArmed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [look, setLook] = useState<Look>(() => loadLook(typeof localStorage === 'undefined' ? null : localStorage));
+  // The view mode is remembered: the owner who left the assistant in the corner finds
+  // it in the corner next time, and the one who left it in the workspace finds the
+  // workspace. It is a preference, not a transient.
+  const [mode, setMode] = useState<Mode>(() => readStoredMode(typeof localStorage === 'undefined' ? null : localStorage));
+  const [corner, setCorner] = useState<Corner>(() => readStoredCorner(typeof localStorage === 'undefined' ? null : localStorage));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
     () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -590,6 +604,19 @@ export default function App() {
     selectedTask && !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(selectedTask.task.status),
   );
 
+  // The task the corner reports: the one the owner picked, else the one that is
+  // running, else the newest. The corner never says "no task" while work is live.
+  const cornerTask = useMemo(() => {
+    const tasks = status?.tasks ?? [];
+    if (tasks.length === 0) return null;
+    if (selectedTaskId) {
+      const picked = tasks.find((task) => task.task_id === selectedTaskId);
+      if (picked) return picked;
+    }
+    const live = tasks.find((task) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(task.status));
+    return live ?? tasks[0] ?? null;
+  }, [status?.tasks, selectedTaskId]);
+
   const notify = useCallback((kind: 'ok' | 'warn' | 'error', text: string) => {
     setNotice({ kind, text });
   }, []);
@@ -610,6 +637,15 @@ export default function App() {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  // The view mode and the corner are kept on this PC.
+  useEffect(() => {
+    writeStoredMode(typeof localStorage === 'undefined' ? null : localStorage, mode);
+  }, [mode]);
+
+  useEffect(() => {
+    writeStoredCorner(typeof localStorage === 'undefined' ? null : localStorage, corner);
+  }, [corner]);
+
   const resetHud = () => {
     setVoiceInterrupt((value) => value + 1);
     setSelectedTaskId(null);
@@ -627,6 +663,30 @@ export default function App() {
         Skip to command input
       </a>
 
+      {mode === 'corner' ? (
+        <CompactCorner
+          corner={corner}
+          onCornerChange={setCorner}
+          onExpand={() => setMode('workspace')}
+          onOpenVoice={() => { setSettingsSection('voice'); setSettingsOpen(true); }}
+          turns={turns}
+          onOpenSettings={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+          state={core.state}
+          detail={core.detail}
+          stopped={status?.stopped ?? false}
+          busy={busy}
+          stopPending={stopPending}
+          cameraEnabled={cameraEnabled}
+          task={cornerTask}
+          notice={notice}
+          geminiReady={geminiReady}
+          chatMode={chatMode}
+          onChatMode={setChatMode}
+          onSubmit={onSubmit}
+          onEmergencyStop={onStop}
+        />
+      ) : (
+      <>
       <TopBar
         geminiReady={geminiReady}
         connected={connected}
@@ -703,6 +763,8 @@ export default function App() {
         chatMode={chatMode}
         onChatMode={setChatMode}
         audioDockRef={setAudioDock}
+        mode={mode}
+        onToggleMode={() => setMode(mode === 'workspace' ? 'corner' : 'workspace')}
         onAttachments={() => { setSettingsSection('attachments'); setSettingsOpen(true); }}
         attachmentCount={attachments.length}
         attachmentsArmed={attachmentsArmed}
@@ -772,6 +834,8 @@ export default function App() {
 
 
       </main>
+      </>
+      )}
 
       {settingsOpen && (
         <SettingsDialog

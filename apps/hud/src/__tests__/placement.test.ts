@@ -6,9 +6,11 @@ import {
   CORNER_STORAGE_KEY,
   DEFAULT_CORNER,
   DEFAULT_MODE,
-  MODE_STORAGE_KEY,
+  LEGACY_MODE_STORAGE_KEY,
+  VIEW_MODE_STORAGE_KEY,
   clampToWorkArea,
   isCorner,
+  isMode,
   readStoredCorner,
   readStoredMode,
   writeStoredCorner,
@@ -94,8 +96,24 @@ describe('the compact corner placement', () => {
   it('remembers the view mode', () => {
     const storage = memoryStorage();
     expect(readStoredMode(storage)).toBe(DEFAULT_MODE);
-    writeStoredMode(storage, 'compact');
-    expect(storage.getItem(MODE_STORAGE_KEY)).toBe('compact');
-    expect(readStoredMode(storage)).toBe('compact');
+    writeStoredMode(storage, 'corner');
+    expect(storage.getItem(VIEW_MODE_STORAGE_KEY)).toBe('corner');
+    expect(readStoredMode(storage)).toBe('corner');
+  });
+
+  it('ignores a view mode left behind by the retired build', () => {
+    // The retired build stored its mode under its own key. That value must not
+    // move this build's assistant out of the workspace.
+    const storage = memoryStorage();
+    storage.setItem(LEGACY_MODE_STORAGE_KEY, 'compact');
+    expect(readStoredMode(storage)).toBe(DEFAULT_MODE);
+    expect(isMode('compact')).toBe(false);
+  });
+
+  it('falls back to the workspace when the stored mode is not understood', () => {
+    const storage = memoryStorage();
+    storage.setItem(VIEW_MODE_STORAGE_KEY, 'somewhere-else');
+    expect(readStoredMode(storage)).toBe(DEFAULT_MODE);
+    expect(isMode('somewhere-else')).toBe(false);
   });
 });

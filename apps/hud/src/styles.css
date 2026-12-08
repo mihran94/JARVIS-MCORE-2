@@ -2322,3 +2322,83 @@ body { background: #05070b; }
 .look-check.warn {
   color: var(--warn);
 }
+/* ============================================================================
+   The shared overlay frame.
+
+   One frame, worn by every pop-up: corner brackets, scanlines and a lit top edge.
+   The parts are switched by data attributes on the pop-up, so a pop-up that cannot
+   hold one of them switches off that part and nothing else.
+
+   The frame is drawn above the pop-up's own content, the way the reference draws
+   it, and it never takes a click: the layers are transparent to the pointer, so
+   the frame can never cover a control the owner needs to press.
+   ============================================================================ */
+
+.mc-overlay-frame {
+  --mc-frame-bracket: var(--mc-accent-primary);
+  --mc-frame-scanline: color-mix(in srgb, var(--mc-accent-primary) 5%, transparent);
+  --mc-frame-edge: var(--mc-accent-primary);
+  /* Each part is one background layer, so a pop-up can switch one part off
+     without touching the others. The lit edge runs across the middle half of
+     the top edge and is brightest in the middle, as the reference draws it. */
+  --mc-frame-lit-image: linear-gradient(90deg, transparent, var(--mc-frame-edge) 50%, transparent);
+  --mc-frame-scan-image: repeating-linear-gradient(
+    to bottom,
+    var(--mc-frame-scanline) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+/* The lit top edge and the scanlines. */
+.mc-overlay-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background-image: var(--mc-frame-lit-image), var(--mc-frame-scan-image);
+  background-size: 50% 2px, 100% 3px;
+  background-position: center top, left top;
+  background-repeat: no-repeat, repeat;
+}
+
+/* The brackets: bright L-shapes at the four corners. */
+.mc-overlay-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background:
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left top / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left top / 2px 14px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right top / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right top / 2px 14px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left bottom / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left bottom / 2px 14px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right bottom / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right bottom / 2px 14px no-repeat;
+}
+
+.mc-overlay-frame[data-frame-lit-edge='off'] {
+  --mc-frame-lit-image: none;
+}
+
+.mc-overlay-frame[data-frame-scanlines='off'] {
+  --mc-frame-scan-image: none;
+}
+
+.mc-overlay-frame[data-frame-brackets='off']::after {
+  background: none;
+}
+
+/* The view-mode toggle: the dock button that moves the assistant between the
+   workspace and the corner. */
+.mode-toggle {
+  background: transparent;
+}
+
+.mode-toggle[aria-pressed='true'] {
+  border-color: var(--mc-accent-primary);
+  color: var(--mc-accent-primary);
+}

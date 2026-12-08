@@ -16,9 +16,26 @@ export const CORNERS: readonly Corner[] = ['top-left', 'top-right', 'bottom-left
 export const DEFAULT_CORNER: Corner = 'bottom-right';
 
 export const CORNER_STORAGE_KEY = 'jarvis.mcore.compact.corner';
-export const MODE_STORAGE_KEY = 'jarvis.mcore.mode';
 
-export type Mode = 'workspace' | 'compact';
+/**
+ * Where the view mode is kept.
+ *
+ * It is a key of its own, not the one the retired compact build wrote, so a value
+ * left behind by that build is never read as a mode this build understands. A
+ * stored value the build does not understand falls back to the workspace, and the
+ * workspace is the default.
+ */
+export const VIEW_MODE_STORAGE_KEY = 'jarvis.mcore.viewmode';
+
+/**
+ * The key the retired build wrote its view mode under.
+ *
+ * It is kept only so the old value is never mistaken for a current one. Nothing
+ * reads it.
+ */
+export const LEGACY_MODE_STORAGE_KEY = 'jarvis.mcore.mode';
+
+export type Mode = 'workspace' | 'corner';
 
 export const DEFAULT_MODE: Mode = 'workspace';
 
@@ -48,7 +65,7 @@ export function isCorner(value: unknown): value is Corner {
 
 /** Whether a stored value is a mode this build understands. */
 export function isMode(value: unknown): value is Mode {
-  return value === 'workspace' || value === 'compact';
+  return value === 'workspace' || value === 'corner';
 }
 
 /**
@@ -99,7 +116,7 @@ export function writeStoredCorner(storage: Pick<Storage, 'setItem'> | null | und
 export function readStoredMode(storage: Pick<Storage, 'getItem'> | null | undefined): Mode {
   if (!storage) return DEFAULT_MODE;
   try {
-    const raw = storage.getItem(MODE_STORAGE_KEY);
+    const raw = storage.getItem(VIEW_MODE_STORAGE_KEY);
     return isMode(raw) ? raw : DEFAULT_MODE;
   } catch {
     return DEFAULT_MODE;
@@ -109,7 +126,7 @@ export function readStoredMode(storage: Pick<Storage, 'getItem'> | null | undefi
 export function writeStoredMode(storage: Pick<Storage, 'setItem'> | null | undefined, mode: Mode): void {
   if (!storage) return;
   try {
-    storage.setItem(MODE_STORAGE_KEY, mode);
+    storage.setItem(VIEW_MODE_STORAGE_KEY, mode);
   } catch {
     /* a browser that refuses storage still gets a working assistant */
   }

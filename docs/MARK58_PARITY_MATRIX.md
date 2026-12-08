@@ -119,8 +119,9 @@ Emergency Stop keeps working.
 | SYSTEMS as ring gauges (CPU, memory, GPU, disk, amber from 85 %) | shipped-58 | `readme.md:112` | `src/jarvis/diagnostics/system_stats.py` supplies the numbers | The gauges read the real measurements. | next slice |
 | WINDOWS panel (open apps; a click raises one) | shipped-58 | `readme.md:113` | `src/jarvis/control/inventory.py`, `GET /api/control/apps` | The panel lists what is really running; raising one goes through the scoped control path, not a click injection. | control tests — PASS |
 | The dock (round buttons; drawers open upward) | shipped-58 | `readme.md:115` | `apps/hud/src/components/BottomBar.tsx` | The dock exists with round buttons. | HUD vitest — PASS |
-| One pop-up at a time, fitted between header and dock | shipped-58 | `readme.md:118` | `apps/hud/src/App.tsx` overlay handling | One overlay at a time, refitted on resize. | HUD vitest + review sheet — PASS |
-| Every pop-up wears the same frame (corner brackets, scanlines, lit top edge) | shipped-58 | `readme.md:120` | `apps/hud/src/styles.css` | One shared overlay frame class. | HUD review sheet — next slice |
+| One pop-up at a time, fitted between header and dock | shipped-58 | `readme.md:118` | `apps/hud/src/App.tsx` overlay handling | One overlay at a time, refitted on resize. The drawer is still full height rather than fitted between the header and the dock. | HUD vitest + review sheet — PASS (one at a time); fitting **Partial** |
+| Every pop-up wears the same frame (corner brackets, scanlines, lit top edge) | shipped-58 | `readme.md:120` | `apps/hud/src/design/overlay.ts`, `styles.css` | **Done.** One shared frame class worn by every pop-up: corner brackets, scanlines and a lit top edge, drawn above the content and transparent to clicks, as the reference draws it. Each part is switched off on its own. | `tests/security/test_hud_overlay_frame.py` + HUD vitest — PASS |
+| The assistant moves between the workspace and the corner view | M-CORE 2.0 addition (the corner assistant existed but nothing mounted it) | — | `apps/hud/src/design/placement.ts`, `App.tsx`, `BottomBar.tsx` | **Done.** A dock toggle moves the assistant between two views — never two panels at once — and the choice is remembered on this PC under a key of its own, so a value left by the retired build cannot move it. | HUD vitest + review sheet — PASS (the corner view is measured at all five viewports) |
 | LOOK in the dock: centre, colour presets, panels HUD/classic, background, motion (full/calm/still), glow, glass, parallax, scanlines, start-up build, which panels show | shipped-58 | `readme.md:124` | `apps/hud/src/design/tokens.ts`, `SettingsDialog.tsx` | A LOOK section that applies live and is saved locally. | next slice |
 | Reduced motion and accessibility | shipped-58 (implied by "motion (full / calm / still)") | `readme.md:126` | `apps/hud/src/styles.css` (`prefers-reduced-motion`), ARIA labels in the HUD | A `calm`/`still` motion setting maps to the reduced-motion contract, so the app never animates against the OS preference. | `tests/security/test_hud_design_tokens.py` — PASS |
 
@@ -225,6 +226,24 @@ approval and the broker.
 | The window pilot reads exactly one named window, read-only | **PASS** |
 | The window pilot without an owner session / CSRF / while stopped | **PASS** (refused) |
 | Voice, the existing task approvals and Emergency Stop still work | **PASS** — unchanged paths, full suite green |
+
+### The shared overlay frame and the view-mode toggle
+
+| Check | Result |
+| --- | --- |
+| Every pop-up wears the same frame, from one shared class | **PASS** — `tests/security/test_hud_overlay_frame.py` (no pop-up writes the frame class out by hand) |
+| The frame never takes a click, so it cannot cover a control | **PASS** — both frame layers are `pointer-events: none` |
+| The frame is drawn above the pop-up's content, as the reference draws it | **PASS** — both frame layers carry a positive `z-index` |
+| Each frame part can be switched off on its own | **PASS** — the three `data-frame-*` switches |
+| A palette the owner chooses reaches the frame | **PASS** — the frame takes the accent; the ember capture shows amber brackets |
+| The workspace and the corner are two views, never two panels at once | **PASS** — HUD vitest and the Python gate |
+| The choice is remembered on this PC | **PASS** — HUD vitest |
+| A view mode left behind by the retired build cannot move the assistant | **PASS** — a separate key, and `compact` is not a mode this build has |
+| The corner view is measured like the workspace view | **PASS** — 35 corner checks, all passing at five viewports |
+| The emergency stop is reachable from the corner | **PASS** — `compact-emergency-stop`; the interaction review stops from the corner and resumes |
+
+| Check | Result |
+| --- | --- |
 | A live provider call, a paid provider call, a cloud capture | **NOT RUN** — none, by design |
 | Mark LVIII source or assets in M-CORE | **PASS** — none; behaviour only |
 
