@@ -70,6 +70,36 @@ really stops the animations.
 *A choice already made is kept.* The look is stored under one key, and a stored look
 that cannot be read is ignored field by field rather than allowed to break the HUD.
 
+### A defect the slice exposed, and fixed
+
+The first LOOK capture showed the ember palette **not** applied: the panels and the
+background changed, but every accent stayed cyan. The cause was in the stylesheet, and
+it was not the LOOK's fault.
+
+`styles.css` carries a later `:root` block - the *"Final ZIP visual composition"* block -
+that hard-codes `--accent: #22d3ee` and `--accent-2: #8b5cf6`. That block came **after**
+the one that binds `--accent` to `var(--mc-accent-primary)`, so it silently overrode the
+design system. Two consequences:
+
+1. **The LOOK could not reach the HUD.** A palette change wrote `--mc-accent-primary`,
+   but `--accent` was pinned to a literal, so the colour the owner picked never appeared.
+2. **The colour the HUD painted was not the colour the system measures.** The contrast
+   gate measures the token palette; the HUD was painting a different accent. The gate
+   was measuring a colour that was not on screen.
+
+The fix removes the two literal accent lines from that block, so the design tokens own
+the accent again and the LOOK drives it through them. Measured in the browser after the
+fix, with the ember palette seeded:
+
+```
+--mc-accent-primary : #ffb020     (the palette the owner chose)
+--accent            : #ffb020     (what the HUD now paints)
+panel border-top    : rgb(255, 176, 32)
+```
+
+The two captures now differ in colour as well as in layout: the default sheet is cyan
+and the LOOK sheet is ember, from the same build.
+
 ## What the measured failures say
 
 Nine checks failed, **identically in both captures**.

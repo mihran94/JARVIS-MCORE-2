@@ -392,8 +392,9 @@ def capture(
             if look is not None:
                 # Seed the chosen LOOK before the HUD reads it, so the sheet shows the
                 # look it says it shows.
+                stored = json.dumps(json.dumps(look))
                 context.add_init_script(
-                    "window.localStorage.setItem('jarvis.look', %s);" % json.dumps(json.dumps(look))
+                    "window.localStorage.setItem('jarvis.look', " + stored + ");"
                 )
             page = context.new_page()
             problems: list[str] = []

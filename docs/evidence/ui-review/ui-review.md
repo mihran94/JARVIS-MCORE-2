@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `259d74c4539cc53590abdf0306acddd980081324`
-**Rendered against:** http://127.0.0.1:54426/
+**Build commit:** `344a3a024e2f0394d5928be981bfb3a5e614e1cb`
+**Rendered against:** http://127.0.0.1:56389/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 31 passed, 9 failed, 40 total.
@@ -10,14 +10,7 @@
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/components/SettingsDialog.tsx`
 - ` M apps/hud/src/styles.css`
-- ` M scripts/hud_ui_review.py`
-- ` M tests/security/test_hud_design_tokens.py`
-- `?? apps/hud/src/__tests__/look.test.ts`
-- `?? apps/hud/src/components/LookSettings.tsx`
-- `?? apps/hud/src/design/look.ts`
 
 ## Measured results
 

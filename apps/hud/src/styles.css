@@ -1709,14 +1709,15 @@ body {
   .core[data-state='thinking'] .core-ring { animation: pulse 4s ease-in-out infinite; }
 }
 
-/* Final ZIP visual composition bound to the existing runtime. */
+/* Final ZIP visual composition bound to the existing runtime.
+   The accent is deliberately not repeated here: the design tokens own it, and the LOOK
+   drawer changes it. A literal in this block would silently override both, and the
+   colour the HUD actually painted would not be the colour the system measures. */
 :root {
   --bg: #05070b;
   --panel: #0b0f17;
   --panel-2: #111827;
   --line: #202b3b;
-  --accent: #22d3ee;
-  --accent-2: #8b5cf6;
 }
 
 body { background: #05070b; }
