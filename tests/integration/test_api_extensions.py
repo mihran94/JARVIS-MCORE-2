@@ -272,18 +272,35 @@ def test_coding_draft_stays_owner_scoped(api_factory, monkeypatch):
         return {"status": "Draft received", "reply": "Draft only", "model": "fixture"}
 
     monkeypatch.setattr(ProviderSettingsService, "request_coding_draft", fixture)
+    preview_endpoint = "/api/providers/minimax/coding-preview"
     endpoint = "/api/providers/minimax/coding-draft"
     data = {"message": "Rename the demo label"}
     anonymous, _ = api_factory(authenticated=False)
-    assert anonymous.post(endpoint, json=data).status_code == 401
+    assert anonymous.post(preview_endpoint, json=data).status_code == 401
     client, csrf = api_factory()
-    assert client.post(endpoint, json=data).status_code == 403
-    assert post(client, csrf, endpoint, {"message": " "}).status_code == 422
-    assert post(client, csrf, "/api/providers/gemini_live/coding-draft", data).status_code == 400
+    assert client.post(preview_endpoint, json=data).status_code == 403
+    assert post(client, csrf, preview_endpoint, {"message": " "}).status_code == 422
+    assert post(client, csrf, "/api/providers/gemini_live/coding-preview", data).status_code == 400
     assert called == []
-    result = post(client, csrf, endpoint, data)
+
+    # The preview sends nothing and hands back the exact text and an approval id.
+    preview = post(client, csrf, preview_endpoint, data)
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["text"] == "Rename the demo label"
+    assert body["sent"] is False
+    assert called == []
+
+    # Only the approval id authorises the send, and the provider is called once.
+    approval = {"approval_id": body["approval_id"]}
+    result = post(client, csrf, endpoint, approval)
     assert result.status_code == 200 and result.json()["reply"] == "Draft only"
     assert called == [("minimax", "Rename the demo label")]
+
+    # The approval cannot be replayed.
+    assert post(client, csrf, endpoint, approval).status_code == 403
+    assert len(called) == 1
+
     assert post(client, csrf, "/api/emergency-stop").status_code == 200
-    assert post(client, csrf, endpoint, data).status_code == 409
+    assert post(client, csrf, preview_endpoint, data).status_code == 409
     assert len(called) == 1
