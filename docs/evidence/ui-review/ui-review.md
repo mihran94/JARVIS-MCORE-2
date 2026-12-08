@@ -1,27 +1,14 @@
 # HUD UI review sheet
 
-**Build commit:** `3bb4ef935778dc78c2dc40ee939a60b9b79b14a1`
-**Rendered against:** http://127.0.0.1:61865/
+**Build commit:** `b442345effcf88640cdc5d4b1a4590cd7806de5f`
+**Rendered against:** http://127.0.0.1:64173/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 66 passed, 4 failed, 70 total.
 
 ## Uncommitted changes at build time
 
-The tree was not clean when this review was captured:
-
-- ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/__tests__/App.test.tsx`
-- ` M apps/hud/src/__tests__/placement.test.ts`
-- ` M apps/hud/src/components/BottomBar.tsx`
-- ` M apps/hud/src/components/CompactCorner.tsx`
-- ` M apps/hud/src/components/SettingsDialog.tsx`
-- ` M apps/hud/src/design/placement.ts`
-- ` M apps/hud/src/styles.css`
-- ` M scripts/hud_interaction_review.py`
-- ` M scripts/hud_ui_review.py`
-- `?? apps/hud/src/__tests__/overlay.test.ts`
-- `?? apps/hud/src/design/overlay.ts`
+The tree was clean.
 
 ## Measured results
 

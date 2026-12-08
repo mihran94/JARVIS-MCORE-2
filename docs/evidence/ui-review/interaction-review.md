@@ -1,27 +1,14 @@
 # HUD interaction review
 
-**Build SHA:** `3bb4ef935778dc78c2dc40ee939a60b9b79b14a1`
-**Backend:** http://127.0.0.1:61799/
+**Build SHA:** `b442345effcf88640cdc5d4b1a4590cd7806de5f`
+**Backend:** http://127.0.0.1:64110/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 23 passed, 0 failed, 23 total.
 
 ## Uncommitted changes at build time
 
-The tree was not clean when this review was captured:
-
-- ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/__tests__/App.test.tsx`
-- ` M apps/hud/src/__tests__/placement.test.ts`
-- ` M apps/hud/src/components/BottomBar.tsx`
-- ` M apps/hud/src/components/CompactCorner.tsx`
-- ` M apps/hud/src/components/SettingsDialog.tsx`
-- ` M apps/hud/src/design/placement.ts`
-- ` M apps/hud/src/styles.css`
-- ` M scripts/hud_interaction_review.py`
-- ` M scripts/hud_ui_review.py`
-- `?? apps/hud/src/__tests__/overlay.test.ts`
-- `?? apps/hud/src/design/overlay.ts`
+The tree was clean.
 
 ## Results
 
@@ -47,7 +34,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 61799 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 64110 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
