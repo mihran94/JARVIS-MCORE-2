@@ -2174,3 +2174,150 @@ body { background: #05070b; }
 .workspace-view .panel-scroll { max-height: none; overflow: visible; }
 .workspace-technical { margin-block: .6rem; }
 .workspace-technical summary { cursor: pointer; color: var(--accent, #65d8ed); }
+
+/* ============================================================================
+   LOOK: the appearance the owner chose, applied live.
+
+   The look is expressed as data attributes on the root element and two custom
+   properties, so nothing here needs to know which component painted what. The
+   motion rules never override the operating system's preference: the LOOK model
+   clamps the request before these rules are reached, and the media query below
+   still has the last word.
+   ============================================================================ */
+
+:root[data-look-background='grid'] body {
+  background-image:
+    linear-gradient(rgba(62, 207, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(62, 207, 255, 0.05) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+}
+
+:root[data-look-background='hex'] body {
+  background-image:
+    repeating-linear-gradient(60deg, rgba(157, 123, 255, 0.05) 0 1px, transparent 1px 2rem),
+    repeating-linear-gradient(-60deg, rgba(62, 207, 255, 0.05) 0 1px, transparent 1px 2rem),
+    repeating-linear-gradient(0deg, rgba(90, 169, 255, 0.04) 0 1px, transparent 1px 2rem);
+}
+
+:root[data-look-background='stars'] body {
+  background-image:
+    radial-gradient(1px 1px at 1.5rem 1.25rem, rgba(232, 241, 251, 0.16), transparent),
+    radial-gradient(1px 1px at 3.75rem 3.25rem, rgba(62, 207, 255, 0.12), transparent);
+  background-size: 5rem 5rem, 7rem 7rem;
+}
+
+:root[data-look-background='plain'] body {
+  background-image: none;
+}
+
+/* The HUD panel style: a module with a numbered tab and a header rule, instead of
+   the boxed panel. The classic style is the default, so nothing changes until the
+   owner asks for it. */
+:root[data-look-panels='hud'] .panel {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  border-top: 1px solid var(--accent);
+  box-shadow: none;
+}
+
+:root[data-look-panels='hud'] .panel > h2 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.25rem;
+}
+
+:root[data-look-glow='on'] .core {
+  filter: drop-shadow(0 0 0.75rem var(--accent));
+}
+
+:root[data-look-glass='on'] .panel {
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+:root[data-look-scanlines='on'] .panel {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.16) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+:root[data-look-motion='calm'] {
+  --motion-fast: 60ms;
+  --motion-base: 90ms;
+  --motion-slow: 120ms;
+}
+
+:root[data-look-motion='still'] *,
+:root[data-look-motion='still'] *::before,
+:root[data-look-motion='still'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-look-parallax='on'] body {
+  background-attachment: fixed;
+}
+
+/* The LOOK drawer itself. */
+.look-settings {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.look-field {
+  display: grid;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.75rem;
+  margin: 0;
+}
+
+.look-field legend {
+  padding: 0 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.look-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+
+.look-swatch {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  flex: 0 0 auto;
+}
+
+.look-custom {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+
+.look-custom input[type='text'] {
+  min-height: 2rem;
+  font-family: var(--mono);
+}
+
+.look-check {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ok);
+}
+
+.look-check.warn {
+  color: var(--warn);
+}

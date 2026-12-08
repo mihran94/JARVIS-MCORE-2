@@ -373,6 +373,7 @@ def capture(
     out_dir: Path,
     executable: str | None,
     bootstrap_url: str = "",
+    look: dict[str, Any] | None = None,
 ) -> None:
     try:
         from playwright.sync_api import sync_playwright
@@ -388,6 +389,12 @@ def capture(
             context = browser.new_context(
                 viewport={"width": first_width, "height": first_height}
             )
+            if look is not None:
+                # Seed the chosen LOOK before the HUD reads it, so the sheet shows the
+                # look it says it shows.
+                context.add_init_script(
+                    "window.localStorage.setItem('jarvis.look', %s);" % json.dumps(json.dumps(look))
+                )
             page = context.new_page()
             problems: list[str] = []
             page.on("pageerror", lambda error, sink=problems: sink.append(str(error)))
@@ -566,7 +573,39 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--bootstrap-url", default="", help="the one-time URL that opens the owner session")
     parser.add_argument("--fixture", action="store_true", help="serve a fixture API instead of the real backend")
     parser.add_argument("--chromium", default="", help="the Chromium executable to drive")
+    parser.add_argument(
+        "--look",
+        default="",
+        help="a LOOK to render, as JSON: the appearance the sheet is captured with",
+    )
+    parser.add_argument(
+        "--look-file",
+        default="",
+        help="a file holding that JSON, for when the shell would mangle the quotes",
+    )
     args = parser.parse_args(argv)
+
+    look: dict[str, Any] | None = None
+    raw_look = args.look
+    if args.look_file:
+        look_path = Path(args.look_file)
+        if not look_path.is_absolute():
+            look_path = PROJECT_ROOT / look_path
+        try:
+            raw_look = look_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"--look-file could not be read: {exc}", file=sys.stderr)
+            return 2
+    if raw_look:
+        try:
+            parsed = json.loads(raw_look)
+        except ValueError as exc:
+            print(f"--look is not valid JSON: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(parsed, dict):
+            print("--look must be a JSON object", file=sys.stderr)
+            return 2
+        look = parsed
 
     out_dir = (PROJECT_ROOT / args.out).resolve() if not Path(args.out).is_absolute() else Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -603,7 +642,7 @@ def main(argv: list[str]) -> int:
     sheet = Sheet(commit=_git_commit(), server=base_url)
     uncommitted = _uncommitted()
     try:
-        capture(sheet, base_url, out_dir, args.chromium or None, bootstrap_url)
+        capture(sheet, base_url, out_dir, args.chromium or None, bootstrap_url, look)
     finally:
         if server is not None:
             server.shutdown()

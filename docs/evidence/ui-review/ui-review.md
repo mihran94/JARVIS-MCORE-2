@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `1a3893e05bbae2b83d92feb9b3dabd1abb4abc4c`
-**Rendered against:** http://127.0.0.1:51346/
+**Build commit:** `259d74c4539cc53590abdf0306acddd980081324`
+**Rendered against:** http://127.0.0.1:54426/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 31 passed, 9 failed, 40 total.
@@ -10,81 +10,14 @@
 
 The tree was not clean when this review was captured:
 
-- ` M .gitignore`
 - ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/__tests__/App.test.tsx`
-- ` M apps/hud/src/__tests__/ControlPanel.test.tsx`
-- ` M apps/hud/src/__tests__/ProviderSettings.test.tsx`
-- ` M apps/hud/src/__tests__/VoiceControls.test.tsx`
-- ` M apps/hud/src/__tests__/derive.test.ts`
-- ` M apps/hud/src/api.ts`
-- ` M apps/hud/src/components/BottomBar.tsx`
-- ` M apps/hud/src/components/CapabilitiesPanel.tsx`
-- ` M apps/hud/src/components/ChatTranscript.tsx`
-- ` M apps/hud/src/components/ControlPanel.tsx`
-- ` M apps/hud/src/components/LeftPanel.tsx`
-- ` M apps/hud/src/components/ProviderSettings.tsx`
-- ` M apps/hud/src/components/SelfDevPanel.tsx`
 - ` M apps/hud/src/components/SettingsDialog.tsx`
-- ` M apps/hud/src/components/TopBar.tsx`
-- ` M apps/hud/src/components/VoiceDialog.tsx`
-- ` M apps/hud/src/components/VoiceSettings.tsx`
-- ` M apps/hud/src/derive.ts`
 - ` M apps/hud/src/styles.css`
-- ` M apps/hud/src/types.ts`
-- ` M docs/KNOWN_ISSUES.md`
-- ` M docs/LEGACY_CAPABILITY_PORT.md`
-- ` M docs/TEST_EVIDENCE.md`
-- ` M docs/voice-interface.md`
 - ` M scripts/hud_ui_review.py`
-- ` M src/jarvis/api/schemas.py`
-- ` M src/jarvis/api/server.py`
-- ` M src/jarvis/control/adapters/windows.py`
-- ` M src/jarvis/control/runtime.py`
-- ` M src/jarvis/control/sdk.py`
-- ` M src/jarvis/control/session.py`
-- ` M src/jarvis/control/tools.py`
-- ` M src/jarvis/desktop.py`
-- ` M src/jarvis/memory/index.py`
-- ` M src/jarvis/memory/models.py`
-- ` M src/jarvis/memory/prompt.py`
-- ` M src/jarvis/memory/store.py`
-- ` M src/jarvis/providers/gemini_free_tier.py`
-- ` M src/jarvis/selfdev/providers.py`
-- ` M src/jarvis/voice/settings.py`
-- ` M tests/e2e/test_hud_e2e.py`
-- ` M tests/integration/test_api_extensions.py`
-- ` M tests/integration/test_computer_use_sdk.py`
-- ` M tests/integration/test_control_app_open.py`
-- ` M tests/integration/test_dot_api.py`
-- ` M tests/integration/test_gemini_free_tier.py`
-- ` M tests/security/test_windows_target_identity.py`
-- `?? apps/hud/src/components/AttachmentPanel.tsx`
-- `?? apps/hud/src/components/IntelligenceNavigation.tsx`
-- `?? apps/hud/src/components/MemoryNotes.tsx`
-- `?? apps/hud/src/components/NewsPanel.tsx`
-- `?? apps/hud/src/components/VoicePlayback.ts`
-- `?? apps/hud/src/components/Workbench.tsx`
-- `?? docs/MARK58_PARITY_MATRIX.md`
-- `?? docs/MCORE_CAPABILITY_ROADMAP.md`
-- `?? docs/design/`
-- `?? native/`
-- `?? src/jarvis/control/adapters/wgc.py`
-- `?? src/jarvis/control/agent.py`
-- `?? src/jarvis/control/pilot.py`
-- `?? src/jarvis/dot/coding_approval.py`
-- `?? src/jarvis/providers/coding_draft.py`
-- `?? src/jarvis/providers/reply_probe.py`
-- `?? src/jarvis/studio_episode.py`
-- `?? src/jarvis/workbench.py`
-- `?? tests/integration/test_computer_use_engine_native.py`
-- `?? tests/integration/test_mark58_first_slice.py`
-- `?? tests/security/test_native_pointer_scope.py`
-- `?? tests/security/test_wgc_boundary.py`
-- `?? tests/unit/test_cloud_coding_provider_readiness.py`
-- `?? tests/unit/test_coding_approval.py`
-- `?? tests/unit/test_computer_use_agent.py`
-- `?? tests/unit/test_studio_episode.py`
+- ` M tests/security/test_hud_design_tokens.py`
+- `?? apps/hud/src/__tests__/look.test.ts`
+- `?? apps/hud/src/components/LookSettings.tsx`
+- `?? apps/hud/src/design/look.ts`
 
 ## Measured results
 

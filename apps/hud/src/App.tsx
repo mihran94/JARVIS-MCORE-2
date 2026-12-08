@@ -11,6 +11,7 @@ import type {
   TaskView,
 } from './types';
 import { deriveCoreState, formatGpu, matchLocalCommand, matchStudioConfirmation } from './derive';
+import { applyLook, loadLook, saveLook, type Look } from './design/look';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
@@ -74,6 +75,10 @@ export default function App() {
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentsArmed, setAttachmentsArmed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [look, setLook] = useState<Look>(() => loadLook(typeof localStorage === 'undefined' ? null : localStorage));
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(
+    () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
   const [workspaceView, setWorkspaceView] = useState<'overview' | 'computer' | 'browser' | 'codex' | 'tasks' | 'missions' | 'development' | 'diagnostics'>('overview');
   const [voiceSettingsDock, setVoiceSettingsDock] = useState<HTMLDivElement | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -589,6 +594,22 @@ export default function App() {
     setNotice({ kind, text });
   }, []);
 
+  // LOOK is applied to the document root and kept on this PC. The operating system's
+  // motion preference is the ceiling: the HUD never animates against it.
+  useEffect(() => {
+    applyLook(document.documentElement, look, prefersReducedMotion);
+    saveLook(typeof localStorage === 'undefined' ? null : localStorage, look);
+  }, [look, prefersReducedMotion]);
+
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReducedMotion(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
   const resetHud = () => {
     setVoiceInterrupt((value) => value + 1);
     setSelectedTaskId(null);
@@ -773,6 +794,9 @@ export default function App() {
           devicesEnabled={devicesAvailable && !voiceSessionActive}
           voiceControlsRef={setVoiceSettingsDock}
           showToolReport={workspaceView === 'overview'}
+          look={look}
+          prefersReducedMotion={prefersReducedMotion}
+          onLookChange={setLook}
         >
           <section className="workspace-hub" aria-label="Workspace tools">
             <h3>Workspace</h3>

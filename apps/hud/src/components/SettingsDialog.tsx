@@ -1,13 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { formatBytes } from '../derive';
+import type { Look } from '../design/look';
 import type { Capabilities, StatusResponse } from '../types';
+import { LookSettings } from './LookSettings';
 import { ProviderSettings } from './ProviderSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { BusinessDrafts, MediaHandoffs, SavedProjects } from './Workbench';
 import { MemoryNotes } from './MemoryNotes';
 
 const SECTIONS = [
+  { id: 'look', label: 'LOOK' },
   { id: 'providers', label: 'AI providers' },
   { id: 'voice', label: 'Voice & devices' },
   { id: 'memory', label: 'Memory' },
@@ -30,6 +33,9 @@ interface SettingsDialogProps {
   devicesEnabled?: boolean;
   showToolReport?: boolean;
   voiceControlsRef?: (element: HTMLDivElement | null) => void;
+  look: Look;
+  prefersReducedMotion: boolean;
+  onLookChange?: (look: Look) => void;
   children?: ReactNode;
   capabilities: Capabilities | null;
   status: StatusResponse | null;
@@ -50,7 +56,8 @@ export function SettingsButton({ onClick }: { onClick: () => void }) {
 }
 
 export function SettingsDialog({ capabilities, status, stopPending, onClose, onResetHud, onStop, onReviewTask,
-  initialSection = 'providers', memoryDraft, memoryQuery, attachmentPanel, devicesEnabled = false, voiceControlsRef, showToolReport = true, children }: SettingsDialogProps) {
+  initialSection = 'providers', memoryDraft, memoryQuery, attachmentPanel, devicesEnabled = false, voiceControlsRef,
+  showToolReport = true, look, prefersReducedMotion, onLookChange, children }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [section, setSection] = useState<Section>(initialSection);
@@ -117,6 +124,10 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
               </details>
             </section>}
             {section === 'voice' && <VoiceSettings enabled={devicesEnabled} />}
+            {section === 'look' && (
+              <LookSettings look={look} prefersReducedMotion={prefersReducedMotion}
+                onChange={(next) => onLookChange?.(next)} />
+            )}
             {section === 'memory' && <MemoryNotes initialDraft={memoryDraft} initialQuery={memoryQuery} />}
             {section === 'attachments' && attachmentPanel}
             {section === 'projects' && <SavedProjects onReviewTask={onReviewTask} stopped={status?.stopped === true || stopPending} />}
