@@ -10,6 +10,17 @@ interface HudDockProps {
   onOpen: (id: DockDrawerId | null) => void;
   /** The content of each drawer. A drawer with no content shows nothing. */
   drawers?: Partial<Record<DockDrawerId, ReactNode>>;
+  /** The live status shown on the left of the dock. */
+  status?: DockStatusItem[];
+  /** The shortcut hints shown on the right of the dock. */
+  hints?: string;
+}
+
+export interface DockStatusItem {
+  /** What the item says, e.g. "ENGINE · MOCK". */
+  label: string;
+  /** The tone of the dot beside it. */
+  tone?: 'ok' | 'warn' | 'muted' | 'accent';
 }
 
 /**
@@ -22,7 +33,7 @@ interface HudDockProps {
  *
  * Every drawer wears the same frame as every other pop-up in the HUD.
  */
-export function HudDock({ open, onOpen, drawers = {} }: HudDockProps) {
+export function HudDock({ open, onOpen, drawers = {}, status = [], hints }: HudDockProps) {
   const drawerRef = useRef<HTMLDivElement>(null);
 
   // The drawer opens upward over its button, but it never covers the command
@@ -76,6 +87,17 @@ export function HudDock({ open, onOpen, drawers = {} }: HudDockProps) {
 
   return (
     <nav className="hud-dock" aria-label="HUD dock" data-open={open ?? 'none'}>
+      {status.length ? (
+        <div className="hud-dock-status" role="status">
+          {status.map((item) => (
+            <span key={item.label} className="hud-dock-status-item" data-tone={item.tone ?? 'accent'}>
+              <i className="hud-dock-dot" aria-hidden="true" />
+              {item.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div className="hud-dock-buttons">
       {DOCK_BUTTONS.map((button) => {
         const expanded = open === button.id;
         const content = drawers[button.id];
@@ -116,6 +138,8 @@ export function HudDock({ open, onOpen, drawers = {} }: HudDockProps) {
           </div>
         );
       })}
+      </div>
+      {hints ? <span className="hud-dock-hints">{hints}</span> : null}
     </nav>
   );
 }

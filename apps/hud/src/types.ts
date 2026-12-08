@@ -117,6 +117,8 @@ export interface AuditChain {
 export interface StatusResponse {
   provider: string;
   profile: string;
+  /** The version of the running build. */
+  version?: string;
   providers: ProviderInfo[];
   stopped: boolean;
   stopped_at: number | null;

@@ -1,6 +1,6 @@
 # MARK-58 parity matrix for M-CORE 2.0
 
-**Date:** 2026-12-08
+**Date:** 2026-12-09 (updated for the Mark-58 HUD surface slice)
 **Reference:** `FatihMakes/Mark-LVIII` — <https://github.com/FatihMakes/Mark-LVIII>
 **Archive audited:** `Mark-LVIII-main.zip`, SHA-256 `c3df6f929d01b56354198a14863ce593f8eb698ffca267f046270ceb9851691e`,
 172 entries, extracted read-only to a temporary directory outside this repository.
@@ -34,7 +34,7 @@ Emergency Stop keeps working.
 | Apps by Their Real Names (open what is installed, in any language) | shipped-58 | `readme.md:185` | `src/jarvis/control/inventory.py`, `src/jarvis/control/applications.py` | The inventory enumerates the programs this PC really has and matches a request against them by meaning. | `tests/unit/test_control_applications.py` — PASS |
 | Living HUD (numbered panels, dock, one pop-up) | shipped-58 | `readme.md:186` | `apps/hud/src/components/HudDock.tsx`, `styles.css` | **Done.** The dock is a row of round buttons at the window's foot — SETUP, CONTROLS, LOOK, PLUGINS, MEMORY, SCREEN — with drawers that open upward over their button, and one pop-up at a time: the settings panel and the dock drawer are the window's only two, and opening one closes the other. The painted ground is drawn behind the panels. | `scripts/hud_ui_review.py` (95 checks, five viewports) + HUD vitest — **PASS** |
 | Arc Core (bearing scale, turning rings, CPU/memory arcs, radar sweep, audio line) | shipped-58 | `readme.md:187` | `apps/hud/src/components/ArcCore.tsx`, `styles.css` | **Done.** A bearing scale with the degrees written on it, a segmented ring with a highlight running round it, the CPU on the left and the memory on the right as thick arcs with their figures inside them, a radar sweep, two tilted orbits, three broken rings, the hexagon, and the voice line under it. It is driven by the real measured CPU and memory and the real voice phase, never by a timer that only looks busy. | `tests/security/test_hud_arc_core.py` + HUD vitest — **PASS** |
-| Appearance panel (centre, colour, background, motion, glow, glass, parallax, scanlines, panels shown) | shipped-58 | `readme.md:188` | `apps/hud/src/components/LookSettings.tsx`, `src/jarvis/voice/settings.py` (`ui_look` equivalent) | **Partly done.** A LOOK section that applies live and is saved locally, now reachable from the dock's LOOK drawer. The Arc Core is the one centre this build draws; the two other centres and the "which panels show" choice are not built. | HUD vitest — **PASS** (the look panel); the other two centres and the panel choice — next slice |
+| Appearance panel (centre, colour, background, motion, glow, glass, parallax, scanlines, panels shown) | shipped-58 | `readme.md:188` | `apps/hud/src/components/LookSettings.tsx`, `apps/hud/src/design/look.ts` | **Done, except the third centre.** A LOOK section that applies live and is saved locally, reachable from the dock's LOOK drawer. The centre offers the Arc Core and the 3-D Reactor, the two this build can draw for real, and **"which panels show"** is a real choice that switches a panel off entirely. The reference's third centre — the drawn face — is **unavailable**: it needs model files and plugins that are not in the archive (Part 3.2). | HUD vitest + `tests/security/test_hud_mark58_surface.py` — **PASS**; the face centre — unavailable |
 | Academy plugins run unchanged | academy | `readme.md:189`; the plugins are **not** in the archive | — | Out of scope: the plugin files are member-only and are not in the archive. M-CORE will not import them. If they are ever offered separately, they run against M-CORE's own contracts, not the reference's. | — |
 | Face Lock & PIN (lock until it sees you; own PIN as a hash) | academy | `readme.md:190` | — | Out of scope as a plugin. If built at all it must be a **separately consented** M-CORE feature with its own opt-in, its own recovery path and no camera use without an explicit grant. | — |
 | Real Weather (numbers from MET Norway) | shipped-58 | `readme.md:191` | `src/jarvis/integrations/weather/` | The weather adapter answers with numbers from a fixture corpus; the live vendor call is disabled and reported as unavailable. | `tests/unit/test_weather_*` — PASS (fixture), live NOT RUN |
@@ -43,9 +43,9 @@ Emergency Stop keeps working.
 | Agents as Files (an agent is a Markdown file) | inherited | `readme.md:194` | `src/jarvis/agents/` | Agent definitions are typed records, not Markdown files. Reproducing the file format is a **behavioural** parity item, deferred. | `tests/security/test_agents_broker.py` — PASS (current form) |
 | Routines (once/weekly/every N/at start-up/after quiet; say, do, or start a task) | inherited | `readme.md:195` | `src/jarvis/scheduler/` | A scheduler with recurring items exists; a single routine engine that can also *speak* or *start a task* is not the same surface. | `tests/unit/test_scheduler_service.py` — PASS (schedule), routine-engine parity NOT RUN |
 | Quiet Hours (a window in which nothing unprompted speaks) | inherited | `readme.md:196` | `src/jarvis/policy/contract.py`, `policy.py` | Policy has quiet-window rules for unprompted work; there is no dedicated owner-facing quiet-hours setting. | policy tests — PASS (contract) |
-| Command-Center HUD (glass panels, ring gauges, sparkline, log, TASKS/ROUTINES panel) | inherited | `readme.md:197` | `apps/hud/src/components/RightPanel.tsx`, `TaskDetail.tsx` | The task queue, the log and the panels exist; **ring gauges and the sparkline do not**. | HUD vitest PASS; gauges next slice |
-| 3-D Reactor Core (software-rendered sphere) | inherited | `readme.md:198` | — | Not implemented. The Arc Core is the chosen centre instead; a second centre is not planned. | — |
-| Holographic Avatar (software-drawn head) | inherited | `readme.md:199` | — | Not implemented; the visual centre is the Arc Core. | — |
+| Command-Center HUD (glass panels, ring gauges, sparkline, log, TASKS/ROUTINES panel) | inherited | `readme.md:197` | `apps/hud/src/components/RightPanel.tsx`, `TaskDetail.tsx`, `RingGauge.tsx`, `design/gauge.ts` | The task queue, the log and the panels exist, and the **ring gauges are now built** — a 270° dial of 27 segments with the figure in the middle and the label in the open mouth, amber from 85 %, fed by the backend's own readings. The **sparkline is still not built**: the reference's 60-sample trend strip has no M-CORE counterpart in the SYSTEMS panel. | HUD vitest + `tests/security/test_hud_arc_core.py` — **PASS** (the gauges); the sparkline — **not built** |
+| 3-D Reactor Core (software-rendered sphere) | inherited | `readme.md:198` | `apps/hud/src/components/ReactorCore.tsx` | **Done.** A software-rendered sphere on a lit platform: a perspective projection at the reference's own camera distance (4.2) and pitch (17°), 5 latitudes and 6 longitudes on the sphere, 4 platform rings, and 22 motes drifting around it. It is drawn from the geometry, not from a picture, so it turns with the real state. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
+| Holographic Avatar (software-drawn head) | inherited | `readme.md:199` | — | **Unavailable, and not faked.** The reference draws the head from `core/face_model.obj` and a viseme system; the face *detector and recogniser* ONNX models live in `models/face/` in the archive, but the plugins that consume them (`plugins/face_lock.py`) are **not in the archive**, and `gui/phrases.py` is likewise absent. A face centre would need those assets and a camera permission this build does not hold. The LOOK offers the two centres that can be drawn for real. | — |
 | Real Lip-Sync (visemes from audio formants and transcript) | inherited | `readme.md:200` | — | Not implemented. | — |
 | Language-Free Mouth (articulation by Unicode reduction) | inherited | `readme.md:201` | — | Not implemented. | — |
 | Facial Acting (brows, gaze, blinking, nod) | inherited | `readme.md:202` | — | Not implemented. | — |
@@ -113,19 +113,81 @@ Emergency Stop keeps working.
 
 | Mark row | Status | Source | M-CORE 2.0 | Implementation | Test |
 | --- | --- | --- | --- | --- | --- |
-| One living screen (grid/hex/stars, guide circles, lines to the centre, pulses) | shipped-58 | `readme.md:101` | `apps/hud/src/styles.css` | **Partly done.** The ground is painted behind the panels — guide circles round the core and the cross-hair rules that frame it — and shows through the gaps between them. The reference's background styles (grid / hex / stars) and the pulses that run along the lines to the centre are not built. | `tests/security/test_hud_arc_core.py` + HUD review sheet — PASS (the ground); the reference's backdrop styles — next slice |
-| Panels as HUD modules (numbered tab, outer ruler, header line to the core) | shipped-58 | `readme.md:104` | `apps/hud/src/components/` | Panels carry a number and a header line; the classic boxed panel stays available as a setting. | HUD vitest — PASS (structure) |
+| One living screen (grid/hex/stars, guide circles, lines to the centre, pulses) | shipped-58 | `readme.md:101` | `apps/hud/src/styles.css`, `apps/hud/src/components/HudConnectors.tsx` | **Done.** The ground is painted behind the panels — guide circles round the core and the cross-hair rules that frame it — and the four backdrop styles (grid, hex, stars, plain) are painted into the workspace ground from the LOOK's own choice. From every panel a line runs at forty-five degrees into the core's ring, with a pulse travelling along it. The lines are measured from the panels that are actually on screen, so a panel switched off simply has no line. The pulse stops under `prefers-reduced-motion` and under a still LOOK. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
+| Panels as HUD modules (numbered tab, outer ruler, header line to the core) | shipped-58 | `readme.md:104` | `apps/hud/src/styles.css` (`.panel[data-hud-index]`), `App.tsx` | **Done.** Each panel carries a numbered tab at its outer edge (01, 02, 03, 04 in reading order — the left column first, then the right), a ruler down the outer edge, and a header rule that runs from the tab towards the core. The classic boxed panel stays available as a LOOK choice. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
 | Arc Core centrepiece | shipped-58 | `readme.md:107` | `apps/hud/src/components/ArcCore.tsx` | **Done.** The Arc Core draws a bearing scale with the degrees written on it, a segmented ring with a highlight running round it, the machine's own CPU and memory as thick arcs with their figures standing inside them, a radar sweep, two tilted orbits, three broken rings, the hexagon, and the voice line under it — green while it listens, amber while JARVIS speaks. Every number is a reading the backend sent. | `tests/security/test_hud_arc_core.py` + HUD vitest — PASS |
 | SYSTEMS as ring gauges (CPU, memory, GPU, disk, amber from 85 %) | shipped-58 | `readme.md:112` | `apps/hud/src/components/RingGauge.tsx`, `design/gauge.ts` | **Done.** A 270° dial of 27 segments, lit up to the value with a glow, an inner hairline ring, the figure in the middle and the label in the open mouth; amber from 85 %. CPU, memory, GPU and disk are read from `/api/system`; a load that was not measured lights nothing. | `tests/security/test_hud_arc_core.py` + HUD vitest — PASS |
-| WINDOWS panel (open apps; a click raises one) | shipped-58 | `readme.md:113` | `src/jarvis/control/inventory.py`, `GET /api/control/apps` | The panel lists what is really running; raising one goes through the scoped control path, not a click injection. | control tests — PASS |
+| WINDOWS panel (open apps; a click raises one) | shipped-58 | `readme.md:113` | `src/jarvis/control/inventory.py`, `GET /api/control/apps` | **The capability exists; the panel does not.** M-CORE can enumerate what is really running and raise a named window through the scoped control path — never a click injection — and the control tests pass. But this build's HUD has **no WINDOWS module** to show that list: the reference's panel is one of the five the reference offers, and M-CORE's HUD offers SYSTEMS, STATUS, TASKS, ACTIVITY and NEWS instead. The two reference panels with no M-CORE module are **WINDOWS/APPS** and **NETWORK**; the two M-CORE modules with no reference counterpart are **ACTIVITY** (the audit trail) and **NEWS** (the camera and local devices). | control tests — PASS (the capability); the HUD module — **not built, and listed as a gap** |
 | The dock (round buttons; drawers open upward) | shipped-58 | `readme.md:115` | `apps/hud/src/components/HudDock.tsx`, `design/dock.ts` | **Done.** A row of round buttons at the window's foot — SETUP, CONTROLS, LOOK, PLUGINS, MEMORY, SCREEN — and a drawer that opens upward over the button that opened it, wearing the shared frame. | `tests/security/test_hud_arc_core.py` + HUD vitest — PASS |
 | One pop-up at a time, fitted between header and dock | shipped-58 | `readme.md:118` | `apps/hud/src/design/dock.ts`, `App.tsx` | **Done.** The dock shows one drawer, and the settings panel and the dock drawer are the window's only two pop-ups: opening one closes the other. The drawer is fitted above the dock rather than running the full height of the window. | `tests/security/test_hud_arc_core.py` + HUD vitest — PASS |
 | Every pop-up wears the same frame (corner brackets, scanlines, lit top edge) | shipped-58 | `readme.md:120` | `apps/hud/src/design/overlay.ts`, `styles.css` | **Done.** One shared frame class worn by every pop-up: corner brackets, scanlines and a lit top edge, drawn above the content and transparent to clicks, as the reference draws it. Each part is switched off on its own. | `tests/security/test_hud_overlay_frame.py` + HUD vitest — PASS |
 | The assistant moves between the workspace and the corner view | M-CORE 2.0 addition (the corner assistant existed but nothing mounted it) | — | `apps/hud/src/design/placement.ts`, `App.tsx`, `BottomBar.tsx` | **Done.** A dock toggle moves the assistant between two views — never two panels at once — and the choice is remembered on this PC under a key of its own, so a value left by the retired build cannot move it. | HUD vitest + review sheet — PASS (the corner view is measured at all five viewports) |
-| LOOK in the dock: centre, colour presets, panels HUD/classic, background, motion (full/calm/still), glow, glass, parallax, scanlines, start-up build, which panels show | shipped-58 | `readme.md:124` | `apps/hud/src/design/tokens.ts`, `components/LookSettings.tsx`, `components/HudDock.tsx` | **Partly done.** LOOK now lives in the dock: the LOOK drawer holds the real look panel — colour presets, panels HUD/classic, background, motion, glow, glass, parallax, scanlines and the start-up build — and the Arc Core is the one centre this build draws. The other two centres (the 3-D reactor, the face) and the "which panels show" choice are not built. | HUD vitest — PASS (the look panel); the two other centres and the panel choice — next slice |
+| LOOK in the dock: centre, colour presets, panels HUD/classic, background, motion (full/calm/still), glow, glass, parallax, scanlines, start-up build, which panels show | shipped-58 | `readme.md:124` | `apps/hud/src/design/tokens.ts`, `components/LookSettings.tsx`, `components/HudDock.tsx`, `design/look.ts` | **Done, except the third centre.** LOOK lives in the dock: the LOOK drawer holds the real look panel — colour presets, panels HUD/classic, background, motion, glow, glass, parallax, scanlines and the start-up build — and **which panels show** is now a real choice: SYSTEMS, STATUS, TASKS, ACTIVITY and NEWS, each of which can be switched off, in which case the panel is **not drawn at all** rather than drawn empty. The centre offers the Arc Core and the 3-D Reactor, the two this build can draw for real. The reference's third centre — the drawn face — is **unavailable**: it needs model files that are not in the archive (see Part 3). The default panel style is now `hud`, which is the reference's own default. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
+| The dock's status strip and shortcut hints | shipped-58 | `gui/window.py:1337-1342`, `gui/window.py:2390` | `apps/hud/src/App.tsx`, `components/HudDock.tsx` | **Done.** The dock's foot carries the reference's status items on the left — `ENGINE · <provider>`, `MIC · LIVE/MUTED/READY`, `PROTOCOL · <version>` — and the reference's hint line on the right, `F4 MUTE · F11 FULLSCREEN · ESC INTERRUPT`. Every item is a real reading: the provider and the version come from the backend (`/api/status` now publishes `version`), and the microphone state is the HUD's own. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
+| The F4 / F11 / Escape shortcuts | shipped-58 | `gui/window.py:455-460` | `apps/hud/src/App.tsx` | **Done.** F4 mutes and unmutes the microphone through the existing `CaptureGate.set_muted`, so the capture is genuinely closed and its output discarded — not a label that changes. F11 toggles fullscreen. Escape interrupts the voice. F4 is skipped while the owner is typing in a field, and Escape from an open drawer closes the drawer instead of cutting the microphone. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
 | Reduced motion and accessibility | shipped-58 (implied by "motion (full / calm / still)") | `readme.md:126` | `apps/hud/src/styles.css` (`prefers-reduced-motion`), ARIA labels in the HUD | A `calm`/`still` motion setting maps to the reduced-motion contract, so the app never animates against the OS preference. | `tests/security/test_hud_design_tokens.py` — PASS |
 
 ## Part 3 — Mark 58 archive subsystems and where they stand
+
+### 3.1 The main source, module by module
+
+The archive's `Mark-LVIII-main` tree is 126 Python files. Every module that carries a
+user-visible surface is listed here, with the M-CORE path that covers it. **No Mark
+file, asset or model was copied**; the M-CORE path is M-CORE's own code, written
+against M-CORE's contracts. The reference's `gui/` is read for behaviour and appearance
+only — PyQt6 is not introduced and the Mark side is never rendered.
+
+| Reference module | What it does there | M-CORE equivalent | Outcome |
+| --- | --- | --- | --- |
+| `gui/window.py` (2 935 ln) | The main window: header, left/right panel columns, dock, drawers, the content/quiz/code-agent panels, and every cross-thread signal | `apps/hud/src/App.tsx`, `apps/hud/src/components/` | **Recreated.** The one-window workspace, the dock and its six drawers, the panels, the command bar and the settings dialog are M-CORE's own React/TypeScript. |
+| `gui/look.py` (638 ln) | The LOOK surface: centre, colour, panels, background, motion, glow, glass, effects and **PANELS SHOWN** | `apps/hud/src/design/look.ts`, `apps/hud/src/components/LookSettings.tsx` | **Recreated.** Every row of the reference's LOOK is present, including "which panels show" (`MODULE_PANELS` in `design/look.ts`). |
+| `gui/widgets.py` (1 529 ln) | Shared painted widgets: `RingGauge`, `HoloPanel`, `StateChip`, `StatusStrip`, `IconButton`, `ArcLogo`, `LogWidget`, `FileDropZone`, `TaskRow`, `RoutineRow` | `apps/hud/src/components/RingGauge.tsx`, `apps/hud/src/design/gauge.ts`, `apps/hud/src/components/ChatTranscript.tsx`, `apps/hud/src/components/TaskDetail.tsx` | **Recreated where the surface exists.** The ring gauge's geometry (27 segments, 270° from 225°, amber from 85 %) is measured against the reference's constants. |
+| `gui/hud.py` (1 011 ln) | The HUD centre: the avatar / reactor / deck core, the state line, the waveform, the boot animation | `apps/hud/src/components/TopBar.tsx` (`CorePanel`), `components/ArcCore.tsx`, `components/ReactorCore.tsx` | **Recreated.** The state line and the two centres this build can draw are M-CORE's own SVG. |
+| `gui/reactor.py` (296 ln) | `Reactor3D` — the software-rendered sphere with gyro rings and a platform | `apps/hud/src/components/ReactorCore.tsx` | **Recreated.** Camera distance 4.2, pitch 17°, 5 latitudes, 6 longitudes, 4 platform rings, 22 motes. |
+| `gui/overlays.py` (1 711 ln) | Nine floating overlays: setup, customise, hue wheel, plugin manager, plugin settings, confirm, audio devices, memory, clipboard, remote key | `apps/hud/src/components/SettingsDialog.tsx`, `ControlPanel.tsx`, `CapabilitiesPanel.tsx`, `MemoryNotes.tsx`, `LookupSettings.tsx` | **Recreated in M-CORE's own settings dialog and dock drawers.** The reference's clipboard-watcher and phone-pairing overlays have no M-CORE counterpart — see Part 4. |
+| `gui/providers_panel.py` (1 060 ln) | The engine/provider chooser | `apps/hud/src/components/SettingsDialog.tsx` (AI providers), `src/jarvis/providers/` | **Recreated.** The provider choice exists and is owner-scoped; it is M-CORE's own contract, not the reference's. |
+| `gui/lock_screen.py` (251 ln) | Covers the window while the input lock is held | — | **Not applicable.** M-CORE has no input-lock feature; the reference's lock exists to hold the computer for a plugin, and M-CORE does not ship plugins. The emergency stop covers the owner's need. |
+| `gui/theme.py`, `gui/style.py` | The palette, the accent re-derivation and the type scale | `apps/hud/src/design/tokens.ts`, `apps/hud/src/styles.css` | **Recreated.** M-CORE's own tokens, with the contrast gate the reference does not have. |
+| `gui/metrics.py` | CPU, memory, network, GPU and temperature telemetry | `src/jarvis/diagnostics/system_stats.py`, `GET /api/system` | **Recreated.** The gauges read the backend's real measurements; a load that was not measured stays empty. |
+| `ui.py` (303 ln) | The stable façade over the main window | `apps/hud/src/App.tsx` | **Not applicable as a separate layer** — M-CORE's HUD is one React tree with no façade indirection. |
+| `main.py` (158 KB) | The entry point: the live engine, the camera page, the video page, the briefing, the quiz, the code-agent panel, the log strings | `apps/hud/src/App.tsx`, `src/jarvis/voice/transports/gemini_live.py`, `src/jarvis/selfdev/` | **Recreated where the surface exists.** The code-agent panel is M-CORE's Coding Agent. The quiz and the briefing panels have no M-CORE counterpart and are listed as unavailable. |
+| `core/` (74 modules) | The service layer: tasks, routines, confirm, undo, echo, hotkey, wake word, input lock, secret store, screen view/act, cloud, weather | `src/jarvis/tasks/`, `src/jarvis/scheduler/`, `src/jarvis/policy/`, `src/jarvis/approvals/`, `src/jarvis/control/`, `src/jarvis/voice/`, `src/jarvis/diagnostics/`, `src/jarvis/selfdev/` | **Recreated behaviour by behaviour.** Each is covered row by row in Part 1; no source is copied. |
+| `core/avatar.py`, `core/avatar_mesh.py`, `core/viseme.py` | The software-drawn head, its mesh and its mouth shapes | — | **Unavailable.** The face models are Academy-only assets; the consuming plugins are not in the archive. The Reactor replaced the face as the second centre. |
+| `actions/` (24 bundled tools) | browser, code helper, computer control, desktop, dev agent, files, reminders, routines, search, window control, video, weather … | spread across `src/jarvis/control/`, `src/jarvis/integrations/`, `src/jarvis/scheduler/`, `src/jarvis/tasks/`, `src/jarvis/selfdev/` | **Recreated where M-CORE already had the capability**; each row is in Part 1. The reference's `game_updater.py`, `flight_finder.py` and `youtube_video.py` have no M-CORE counterpart. |
+| `providers/` (12 files) | The engine contract, STT, LLM and TTS engines | `src/jarvis/providers/`, `src/jarvis/voice/transports/` | **Recreated.** M-CORE has one adapter contract with Gemini, OpenAI, MiniMax, Groq and a local provider. Whisper, Piper and ElevenLabs are **not** installed and are not to be installed. |
+| `core/tasks/`, `core/routines/` | The background-task scheduler and the routine engine | `src/jarvis/tasks/`, `src/jarvis/scheduler/` | **Recreated.** Part 1 records the behavioural differences that remain. |
+| `dashboard/` | A local HTTPS dashboard with phone pairing and a remote key | `src/jarvis/mobile/` | **Recreated in part.** M-CORE's mobile API is **not** a paired phone dashboard; pairing would need its own consent, authentication and review. |
+| `memory/` | The long-term store and the config manager (which holds the LOOK defaults) | `src/jarvis/memory/`, `src/jarvis/core/credential_file.py` | **Recreated.** M-CORE keeps credentials in an owner-private file and memory in SQLite, not one JSON blob. |
+| `plugins/` | The drop-in skill loader and its template | — | **Not implemented.** The loader would need a plugin trust model; the archive ships no real plugin either. |
+| `agents/` | One Markdown file per agent | `src/jarvis/agents/` | **Recreated in typed form.** M-CORE keeps typed agent records, not Markdown files. |
+| `locales/` | Interface sentences by key, and the speech-language names | `src/jarvis/voice/language.py` | **Recreated.** M-CORE's reply-language policy is its own code. |
+| `config/`, `setup.py`, `tools/` | The API-key file, the setup script, one window-control test | `src/jarvis/core/credential_file.py`, `scripts/setup_runtime.py`, `src/jarvis/control/` | **Recreated.** **No upstream setup script was run.** The reference stores the key plaintext; M-CORE stores it owner-private and never echoes a value. |
+
+### 3.2 The models and assets actually present in the archive
+
+| Path | Bytes | Status here |
+| --- | --- | --- |
+| `models/face/face_detection_yunet_2023mar.onnx` | 232 589 | Present in the archive, **not imported** (MIT). |
+| `models/face/face_recognition_sface_2021dec_int8.onnx` | 9 896 933 | Present in the archive, **not imported** (Apache-2.0). |
+| `models/face/LICENSE-SFace-Apache-2.0.txt`, `LICENSE-YuNet-MIT.txt`, `NOTICE.md` | 11 358 / 1 085 / 843 | The licences and notices stay with their models; nothing was copied out. |
+| `models/hands/handpose_estimation_mediapipe_2023feb.onnx` | 4 099 621 | Present in the archive, **not imported** (Apache-2.0). |
+| `models/hands/palm_detection_mediapipe_2023feb.onnx` | 3 905 734 | Present in the archive, **not imported** (Apache-2.0). |
+| `models/hands/LICENSE-Apache-2.0.txt`, `NOTICE.md` | 11 357 / 792 | As above. |
+| `core/face_model.obj` | 25 286 | The canonical face mesh the avatar needs — **not imported**. |
+| `config/jarvis.ico` | 72 927 | **Not imported.** M-CORE keeps its own icon. |
+| `core/prompt.txt` | 11 405 | M-CORE has its own system prompt; the reference's is **not imported**. |
+
+**Referenced by the archive but missing from it** — this is a gap in the archive's own
+composition, and it is why the face centre is unavailable rather than merely unimplemented:
+
+| Missing file | Referenced at | Consequence |
+| --- | --- | --- |
+| `plugins/face_lock.py` | `models/face/NOTICE.md:1` | The face models have no consumer in this tree. |
+| `plugins/_hands.py` | `models/hands/NOTICE.md:1,6` | The hand models have no consumer in this tree. |
+| `gui/phrases.py` | `gui/lock_screen.py:193` | Imported inside a `try/except`, so the reference's lock screen degrades to English. |
+| `face.png` | `main.py:3077` | Vestigial — the path is threaded to `HudCanvas.__init__` and never read. |
+
+### 3.3 Areas, groups and large-but-peripheral modules
 
 | Archive area | Source | M-CORE 2.0 | Note |
 | --- | --- | --- | --- |
@@ -142,6 +204,58 @@ Emergency Stop keeps working.
 | `config/` — API keys, TLS certs | `config/api_keys.json`, `config/certs/` | `data/credentials.json`, `core/credential_file.py` | The reference stores the key **plaintext**; M-CORE stores it owner-private and never echoes a value. |
 | `core/` — 74 modules | `core/tasks/`, `core/routines/`, `core/confirm.py`, `core/undo.py`, `core/platform_support.py`, `core/echo.py`, `core/hotkey.py`, `core/wake_word.py`, `core/inputlock.py`, `core/outcome.py` … | `src/jarvis/selfdev/`, `policy/`, `approvals/`, `control/`, `voice/`, `diagnostics/` | The behaviours are recreated in M-CORE's own modules; the source is not copied. |
 | `locales/` — sentences by key | `locales/en.json`, `locales/names/language_names.json` | `src/jarvis/voice/language.py` | M-CORE's reply-language policy is its own code. |
+
+**Large modules acknowledged as out of scope, not silently skipped.** These are
+behaviourally large in the reference but carry no distinct user-visible surface beyond
+the ones listed above: `actions/browser_control.py` (1 295 ln),
+`core/cloud.py` (2 581 ln), `core/screenview.py` (2 715 ln), `core/screenact.py`
+(1 521 ln), `actions/dev_agent.py` (1 432 ln), `actions/computer_settings.py`
+(1 197 ln), `dashboard/server.py` (1 153 ln), `providers/engine_pipeline.py` (1 034 ln),
+`core/appidentity.py` (906 ln), `actions/game_updater.py` (966 ln),
+`actions/file_processor.py` (835 ln), `core/gemini.py` (770 ln),
+`providers/_tests.py` (920 ln), `core/code_checks.py` (643 ln),
+`actions/file_controller.py` (643 ln), `actions/code_helper.py` (502 ln),
+`actions/open_app.py` (491 ln), `actions/video_player.py` (530 ln),
+`providers/tts_piper.py` (467 ln), `core/tasks/engine.py` (449 ln),
+`actions/window_control.py` (422 ln), `providers/llm_openai.py` (635 ln),
+`providers/tts_system.py` (378 ln), `actions/youtube_video.py` (379 ln),
+`providers/stt_whisper.py` (316 ln), `actions/web_search.py` (386 ln),
+`core/tts.py` / `core/stt.py` (368 / 82), `core/llm_client.py` (511),
+`actions/flight_finder.py` (339), `actions/send_message.py` (375),
+`providers/audio.py` (158).
+
+### 3.4 Reference labels and shortcuts that this build reproduces
+
+Every string below is reproduced in M-CORE's own source, at the path named.
+
+| Reference string / key | Reference source | M-CORE path | Reproduced |
+| --- | --- | --- | --- |
+| `ENGINE · {engine}` | `gui/window.py:1337` | `apps/hud/src/App.tsx` (dock status) | **Yes** — the provider name is the backend's. |
+| `MIC · MUTED` / `MIC · LIVE` | `gui/window.py:1339-1340` | `apps/hud/src/App.tsx` | **Yes** — plus `MIC · READY` when the capture is idle. |
+| `PROTOCOL · LVIII` | `gui/window.py:1342` | `apps/hud/src/App.tsx`, `src/jarvis/api/server.py` | **Yes, with M-CORE's own protocol** (`PROTOCOL · 0.2.0`), because M-CORE's protocol is not LVIII. |
+| `F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT` | `gui/window.py:2390` | `apps/hud/src/App.tsx` | **Yes, verbatim.** |
+| Dock buttons `SETUP` `CONTROLS` `LOOK` `PLUGINS` `MEMORY` `SCREEN` | `gui/window.py:2368-2385` | `apps/hud/src/design/dock.ts` | **Yes, in the same order.** |
+| `F4` mute · `F11` fullscreen · `Escape` interrupt | `gui/window.py:455-460` | `apps/hud/src/App.tsx` | **Yes**, all three working. |
+| `PANELS SHOWN` | `gui/look.py:652` | `apps/hud/src/components/LookSettings.tsx` | **Yes** — over the panels this build has: SYSTEMS, STATUS, TASKS, ACTIVITY, NEWS. |
+| `CENTRE` = `ARC CORE` / `REACTOR` / `FACE` | `gui/look.py:567` | `apps/hud/src/design/look.ts` (`CENTRES`) | **Two of three.** `FACE` is unavailable (see 3.2). |
+| `PANELS` = `HUD` / `CLASSIC` | `gui/look.py:600` | `apps/hud/src/design/look.ts` | **Yes**, with `hud` as the default, as in the reference's own `UI_LOOK_DEFAULTS`. |
+| `BACKGROUND` = `GRID` / `HEX` / `STARS` / `PLAIN` | `gui/look.py:601-602` | `apps/hud/src/design/look.ts`, `styles.css` | **Yes**, all four painted into the ground. |
+| `MOTION` = `FULL` / `CALM` / `STILL` | `gui/look.py:603` | `apps/hud/src/design/look.ts` | **Yes** — `still` stops every animation, including the connector pulse. |
+| Ring gauge: 27 segments, 270° from 225°, amber from 85 % | `gui/widgets.py:976-1006` | `apps/hud/src/design/gauge.ts`, `components/RingGauge.tsx` | **Yes.** |
+| Reactor: camera 4.2, pitch 17°, 5 latitudes, 6 longitudes, 22 motes | `gui/reactor.py:39-96` | `apps/hud/src/components/ReactorCore.tsx` | **Yes.** |
+| `EMERGENCY STOP` | M-CORE's own surface | `apps/hud/src/components/BottomBar.tsx` | **Yes** — preserved, and reachable from the corner view too. |
+| `MIC ACTIVE` / `MIC MUTED`, `INTERRUPT` | `gui/window.py:1648-1654` | `apps/hud/src/components/BottomBar.tsx` | **Yes**, with M-CORE's own wording (`Mic Off`, `Interrupt`). |
+| `CODE AGENT — {folder} · {model}` | `gui/window.py:2047` | `apps/hud/src/components/SelfDevPanel.tsx` | **Yes** — M-CORE's Coding Agent, over its own project path. |
+
+**Deliberately not reproduced, with the reason.** `🔒  LOCKED` (the input lock exists
+only to hold the computer for a plugin M-CORE does not ship) · `⚙  CUSTOMISE ASSISTANT`
+(the assistant's name and voice are M-CORE's own settings, not the reference's) ·
+`🎧  AUDIO DEVICES` and `🎙  WAKE WORD` (M-CORE's own voice settings surface covers
+the same ground with its own contracts) · `◈  CLIPBOARD DETECTED` (a clipboard watcher
+is a capture surface; M-CORE does not watch the clipboard) · `◈  REMOTE ACCESS` (phone
+pairing is not in this build) · the `QUIZ` and `BRIEFING` panels (no M-CORE
+counterpart) · `PANELS SHOWN` → `APPS` (the reference's label for its `windows` key;
+M-CORE has no window-listing panel, so the key and the label are not reproduced).
 
 ## Part 4 — Academy-only items (not in the archive, not imported)
 
@@ -262,6 +376,54 @@ approval and the broker.
 | The emergency stop, the voice, the task approvals and the coding preview still work | **PASS** — 173 HUD tests and 2623 backend tests, unchanged paths |
 | The workspace is measured at five viewports in two looks | **PASS** — **95 of 95** in both captures, the first clean sheet on this branch. The sheet opens every dock drawer and measures it, so a drawer that covered the command bar — and with it the Emergency Stop — could not pass unnoticed |
 | The interaction flows still work against the real backend | **PASS** — 23 of 23 |
+
+### The one window: modules, connectors, panels shown, dock status
+
+The Mark-58 surface in M-CORE's own source, verified against the real backend.
+
+| Check | Result |
+| --- | --- |
+| Every panel carries a numbered tab, and the numbers are unique and contiguous in reading order (01, 02, 03, 04) | **PASS** — `tests/security/test_hud_mark58_surface.py` |
+| The tab, the outer ruler and the header rule are all drawn on the panel | **PASS** — the gate checks the three rules exist in the stylesheet |
+| The panels render as HUD modules by default, as the reference's own `UI_LOOK_DEFAULTS` does | **PASS** — `DEFAULT_LOOK.panels` is `hud`; HUD vitest |
+| A line runs from every panel to the core's ring, measured from the DOM rather than hard-coded | **PASS** — the gate checks the connector component measures real elements |
+| The pulse travels along the line, and stops under `prefers-reduced-motion` and under a still LOOK | **PASS** — the gate checks both rules are in the stylesheet |
+| The four backdrop styles (grid, hex, stars, plain) are painted into the workspace ground | **PASS** — the gate checks the backdrops are painted into `.mark-workspace` |
+| "Which panels show" reaches the drawing: a panel switched off is not drawn at all | **PASS** — the gate checks the module gate is used by the panels |
+| The dock's status strip is real: `ENGINE · MOCK`, `MIC · READY`, `PROTOCOL · 0.2.0` | **PASS** — the gate checks the dock is fed `status.provider`, the mute state and `status.version` |
+| `/api/status` publishes the version, so `PROTOCOL` is not a made-up string | **PASS** — `src/jarvis/api/server.py` |
+| The shortcut hints are the reference's own line, verbatim | **PASS** — the gate checks the exact string |
+| F4, F11 and Escape are real, global shortcuts | **PASS** — the gate checks the handlers; F4 mutes through `CaptureGate.set_muted` |
+| The Reactor is drawn from geometry, not from a picture | **PASS** — the gate checks the component's own projection constants |
+| The module choice survives a stored look that predates it | **PASS** — HUD vitest: an unknown or older look leaves every panel on |
+| The emergency stop, the approvals and the voice still work | **PASS** — the full backend suite and the HUD suite, unchanged paths |
+
+### What was directly seen in the open native app
+
+The native Windows app was launched from this checkout with an isolated profile and the
+mock provider, and the screenshots below are the running app, not a browser.
+
+| What | Seen | Result |
+| --- | --- | --- |
+| Window title | `JARVIS M-CORE 2.0` in the native title bar and the WebView2 document | **PASS** |
+| The HUD | The module tabs **01, 02, 03, 04**, the outer rulers, the header rules, the grid ground, the Arc Core with its bearing scale and the CPU/memory arcs, the SYSTEMS ring gauges, the STATUS and TASKS panels, and COMMUNICATIONS on the right | **PASS** |
+| Dock interaction | Clicking **LOOK** opened the drawer **upward over its own button**, showing the real look panel — Centre (Arc Core / Reactor), Colour, and the rest — with a Close button | **PASS** |
+| The second centre | Clicking **Reactor** in the LOOK drawer replaced the Arc Core with the software-rendered sphere; clicking **Arc Core** restored it | **PASS** |
+| The dock's status and hints | `ENGINE · MOCK`, `MIC · READY`, `PROTOCOL · 0.2.0` on the left of the foot, `F4 MUTE · F11 FULLSCREEN · ESC INTERRUPT` on the right | **PASS** |
+| F4 | The dock's microphone line changed `MIC · READY` → `MIC · MUTED`, and back on a second press | **PASS** |
+| Compact view | The **Corner** button moved the assistant to the corner overlay, keeping Emergency stop and an **Open workspace** button | **PASS** |
+| Emergency Stop | Reachable from the command bar and from the corner; pressing it gave the `PAUSED` badge and the honest report *"Emergency stop engaged. 0 task(s) cancelled; 0 in flight and not undone."*, and **Resume execution** restored it | **PASS** |
+| The project / Coding Agent flow | Settings → Workspace → **Self-development** shows the Coding Agent over the real project path (`…\JARVIS M-CORE 2.0\jarvis-mcore-2-mark58`), the provider chips (`codex not_authorised`, `gemini not_authorised`, …), **Blueprint checks needing evidence (52)** and **Recorded automated tests (12)** | **PASS** |
+| "Which panels show" | The LOOK section in Settings carries the choice over SYSTEMS, STATUS, TASKS, ACTIVITY and NEWS | **PASS** |
+
+**Not verified in the native app, and not claimed.** A live microphone (the mock profile
+has no capture device, so the voice panel reports *"Voice engine: Unavailable"*); a
+live or paid provider call; the Gemini live transport; the drawing of a real face
+centre; and the reference's phone dashboard. The native window's own WebView2 is not
+scriptable — `desktop.py` sets `REMOTE_DEBUGGING_PORT = None` deliberately — so the
+interaction checks above were made with real mouse and keyboard events at the
+coordinates the window's own accessibility tree reported, and each result was confirmed
+from a screenshot of the running app.
 
 | Check | Result |
 | --- | --- |

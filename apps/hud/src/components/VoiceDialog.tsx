@@ -14,6 +14,11 @@ interface VoiceDialogProps {
   dock?: HTMLElement | null;
   settingsDock?: HTMLElement | null;
   interruptRequest?: number;
+  /**
+   * The owner's mute. While it is on, the assistant says nothing and any live
+   * capture is closed, so the microphone hears nothing.
+   */
+  muted?: boolean;
   onSessionChange?: (active: boolean) => void;
   onSettings?: () => void;
   onPhase?: (phase: CoreState | null) => void;
@@ -22,7 +27,7 @@ interface VoiceDialogProps {
 }
 
 export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopped, stopPending, dock, settingsDock,
-  interruptRequest, onSessionChange, onSettings, onReply, onPhase, onCommand }: VoiceDialogProps) {
+  interruptRequest, muted = false, onSessionChange, onSettings, onReply, onPhase, onCommand }: VoiceDialogProps) {
   const player = useRef<HTMLAudioElement>(null);
   const audioContext = useRef<AudioContext | null>(null);
   const playbackRef = useRef<VoicePlayback | null>(null);
@@ -101,6 +106,23 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
   useEffect(() => {
     if (interruptRequest) mute();
   }, [interruptRequest]);
+
+  // The owner's mute closes the capture, so the microphone hears nothing while
+  // it is on. The same key that muted it unmutes it again.
+  useEffect(() => {
+    if (muted) {
+      mute();
+      if (mounted.current) {
+        setPhase('Muted');
+        setMessage('Muted. Capture closed and output discarded.');
+      }
+      return;
+    }
+    if (mounted.current && phase === 'Muted') {
+      setPhase('Microphone closed');
+      setMessage('Select Mic to start again.');
+    }
+  }, [muted]);
 
   useEffect(() => { mounted.current = true; return () => {
     mounted.current = false;

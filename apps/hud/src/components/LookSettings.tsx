@@ -4,10 +4,12 @@ import {
   BACKGROUNDS,
   CENTRES,
   DEFAULT_LOOK,
+  MODULE_PANELS,
   MOTIONS,
   PALETTES,
   PANEL_STYLES,
   checkAccent,
+  moduleOn,
   type Look,
 } from '../design/look';
 
@@ -127,6 +129,21 @@ export function LookSettings({ look, prefersReducedMotion, onChange }: LookSetti
               onChange={() => update({ panels: item.id })}
             />
             <span>{item.label}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      <fieldset className="look-field">
+        <legend>Panels shown</legend>
+        {MODULE_PANELS.map((panel) => (
+          <label key={panel.id} className="look-choice">
+            <input
+              type="checkbox"
+              checked={moduleOn(look.modules, panel.id)}
+              onChange={(event) =>
+                onChange({ ...look, modules: { ...look.modules, [panel.id]: event.target.checked } })}
+            />
+            <span>{panel.label}</span>
           </label>
         ))}
       </fieldset>

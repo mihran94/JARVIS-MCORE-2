@@ -15,14 +15,17 @@ import {
   CENTRES,
   DEFAULT_LOOK,
   LOOK_STORAGE_KEY,
+  MODULE_PANELS,
   MOTIONS,
   PALETTES,
   PANEL_STYLES,
   applyLook,
   checkAccent,
+  defaultModules,
   effectiveMotion,
   loadLook,
   lookColours,
+  moduleOn,
   readLook,
   saveLook,
   type Look,
@@ -43,7 +46,7 @@ function store(value: string | null) {
 describe('the look model', () => {
   it('starts with the documented default', () => {
     expect(DEFAULT_LOOK.palette).toBe('midnight');
-    expect(DEFAULT_LOOK.panels).toBe('classic');
+    expect(DEFAULT_LOOK.panels).toBe('hud');
     expect(DEFAULT_LOOK.motion).toBe('full');
     expect(DEFAULT_LOOK.centre).toBe('core');
   });
@@ -131,9 +134,41 @@ describe('the look model', () => {
   });
 
   it('offers only the centres, panels, backgrounds and motions this build can draw', () => {
-    expect(CENTRES.map((item) => item.id)).toContain('core');
+    expect(CENTRES.map((item) => item.id)).toEqual(['core', 'reactor']);
     expect(PANEL_STYLES.map((item) => item.id)).toEqual(['hud', 'classic']);
     expect(BACKGROUNDS.map((item) => item.id)).toEqual(['grid', 'hex', 'stars', 'plain']);
     expect(MOTIONS.map((item) => item.id)).toEqual(['full', 'calm', 'still']);
+  });
+
+  it('shows every panel by default', () => {
+    const modules = defaultModules();
+    expect(Object.keys(modules).sort()).toEqual(MODULE_PANELS.map((panel) => panel.id).sort());
+    for (const panel of MODULE_PANELS) expect(modules[panel.id]).toBe(true);
+  });
+
+  it('keeps a panel that was switched off switched off', () => {
+    const modules = { ...defaultModules(), systems: false };
+    expect(moduleOn(modules, 'systems')).toBe(false);
+    expect(moduleOn(modules, 'status')).toBe(true);
+  });
+
+  it('never loses a panel to a stored look that predates the choice', () => {
+    expect(moduleOn(undefined, 'systems')).toBe(true);
+    expect(moduleOn({}, 'systems')).toBe(true);
+    const stored = readLook(JSON.stringify({ palette: 'ember' }));
+    expect(moduleOn(stored.modules, 'systems')).toBe(true);
+  });
+
+  it('reads the panel choice back out of a stored look', () => {
+    const stored = readLook(JSON.stringify({ modules: { systems: false, status: true } }));
+    expect(stored.modules.systems).toBe(false);
+    expect(stored.modules.status).toBe(true);
+    // A panel that was never stored is on, not lost.
+    expect(stored.modules.tasks).toBe(true);
+  });
+
+  it('ignores a stored panel choice that is not a choice', () => {
+    const stored = readLook(JSON.stringify({ modules: { systems: 'yes' } }));
+    expect(stored.modules.systems).toBe(true);
   });
 });

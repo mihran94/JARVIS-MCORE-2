@@ -1,7 +1,9 @@
 import type { CoreState } from '../types';
 import { ALL_STATES, UNAVAILABLE_STATES, formatTime } from '../derive';
+import type { Centre } from '../design/look';
 import { SettingsButton } from './SettingsDialog';
 import { ArcCore } from './ArcCore';
+import { ReactorCore } from './ReactorCore';
 
 interface TopBarProps {
   geminiReady?: boolean;
@@ -76,6 +78,8 @@ interface CorePanelProps {
   memory?: number | null;
   /** The live voice phase, when the microphone is open. */
   voicePhase?: CoreState | null;
+  /** Which centrepiece to draw. */
+  centre?: Centre;
 }
 
 export function CorePanel({
@@ -85,10 +89,19 @@ export function CorePanel({
   cpu = null,
   memory = null,
   voicePhase = null,
+  centre = 'core',
 }: CorePanelProps) {
+  const figure =
+    cpu === null || memory === null
+      ? undefined
+      : `CPU ${Math.round(cpu)}%  ·  MEM ${Math.round(memory)}%`;
   return (
     <div className="core-summary" data-state={state}>
-      <ArcCore state={state} cpu={cpu} memory={memory} voicePhase={voicePhase} />
+      {centre === 'reactor' ? (
+        <ReactorCore state={state} voicePhase={voicePhase} figure={figure} />
+      ) : (
+        <ArcCore state={state} cpu={cpu} memory={memory} voicePhase={voicePhase} />
+      )}
       <div className="core-copy">
         <h2>Holographic Core</h2>
         <strong className="core-label" role="status" aria-atomic="true">{state.toUpperCase()}</strong>

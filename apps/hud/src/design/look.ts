@@ -22,8 +22,14 @@
 
 import { COLOR, contrastRatio } from './tokens';
 
-/** The centrepiece. Only the ones this build actually draws are offered. */
-export type Centre = 'core';
+/**
+ * The centrepiece. Only the ones this build actually draws are offered.
+ *
+ * The reference offers three: the Arc Core, a software-rendered 3-D reactor and
+ * a drawn face. The face needs the model files the reference ships separately,
+ * so this build offers the two it can draw for real.
+ */
+export type Centre = 'core' | 'reactor';
 
 /** A named colour preset, or the owner's own colour. */
 export type Palette = 'midnight' | 'ember' | 'forest' | 'violet' | 'custom';
@@ -50,6 +56,41 @@ export interface Look {
   parallax: boolean;
   scanlines: boolean;
   startUpBuild: boolean;
+  /** Which panels are shown. A panel that is off is not drawn at all. */
+  modules: Record<string, boolean>;
+}
+
+/**
+ * The panels the owner can show or hide.
+ *
+ * The reference offers the same choice under the same name — "PANELS SHOWN" —
+ * over the panels this build actually has. Every panel is on by default, and a
+ * panel that is switched off is not drawn, rather than drawn empty.
+ */
+export const MODULE_PANELS: readonly { id: string; label: string }[] = [
+  { id: 'systems', label: 'SYSTEMS' },
+  { id: 'status', label: 'STATUS' },
+  { id: 'tasks', label: 'TASKS' },
+  { id: 'activity', label: 'ACTIVITY' },
+  { id: 'news', label: 'NEWS' },
+];
+
+/** Every module is on unless the owner switched it off. */
+export function defaultModules(): Record<string, boolean> {
+  const modules: Record<string, boolean> = {};
+  for (const panel of MODULE_PANELS) modules[panel.id] = true;
+  return modules;
+}
+
+/**
+ * Whether a module is shown.
+ *
+ * An unknown module is on, so a panel is never lost by a stored look that
+ * predates it.
+ */
+export function moduleOn(modules: Record<string, boolean> | undefined, id: string): boolean {
+  if (!modules) return true;
+  return modules[id] !== false;
 }
 
 export interface PaletteChoice {
@@ -77,7 +118,10 @@ export const PALETTES: readonly PaletteChoice[] = [
 ];
 
 /** The centres this build can draw. The Arc Core is the one this build draws. */
-export const CENTRES: readonly { id: Centre; label: string }[] = [{ id: 'core', label: 'Arc Core' }];
+export const CENTRES: readonly { id: Centre; label: string }[] = [
+  { id: 'core', label: 'Arc Core' },
+  { id: 'reactor', label: 'Reactor' },
+];
 
 export const PANEL_STYLES: readonly { id: PanelStyle; label: string }[] = [
   { id: 'hud', label: 'HUD modules' },
@@ -97,12 +141,18 @@ export const MOTIONS: readonly { id: Motion; label: string }[] = [
   { id: 'still', label: 'Still' },
 ];
 
-/** The look a fresh install starts with. */
+/**
+ * The look a fresh install starts with.
+ *
+ * The panels start as HUD modules, which is the reference's own default: its
+ * look ships "panels": "hud". A stored look keeps whatever the owner chose,
+ * so this only decides what a fresh install sees.
+ */
 export const DEFAULT_LOOK: Look = {
   centre: 'core',
   palette: 'midnight',
   accent: COLOR.accentPrimary,
-  panels: 'classic',
+  panels: 'hud',
   background: 'grid',
   motion: 'full',
   glow: true,
@@ -110,6 +160,7 @@ export const DEFAULT_LOOK: Look = {
   parallax: false,
   scanlines: false,
   startUpBuild: false,
+  modules: defaultModules(),
 };
 
 /** Where the look is kept. It holds nothing personal, so it stays on this machine. */
@@ -195,10 +246,26 @@ export function readLook(raw: string | null): Look {
       parallax: typeof value.parallax === 'boolean' ? value.parallax : DEFAULT_LOOK.parallax,
       scanlines: typeof value.scanlines === 'boolean' ? value.scanlines : DEFAULT_LOOK.scanlines,
       startUpBuild: typeof value.startUpBuild === 'boolean' ? value.startUpBuild : DEFAULT_LOOK.startUpBuild,
+      modules: readModules(value.modules),
     };
   } catch {
     return DEFAULT_LOOK;
   }
+}
+
+/**
+ * The panel choices from a stored look.
+ *
+ * A look stored before this choice existed has no modules, so every panel is
+ * on. A stored value that is not an object is ignored the same way.
+ */
+function readModules(value: unknown): Record<string, boolean> {
+  const modules = defaultModules();
+  if (!value || typeof value !== 'object') return modules;
+  for (const [key, shown] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof shown === 'boolean') modules[key] = shown;
+  }
+  return modules;
 }
 
 /** Read the stored look. A storage that refuses is treated as no stored look. */

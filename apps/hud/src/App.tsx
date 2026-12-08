@@ -11,7 +11,7 @@ import type {
   TaskView,
 } from './types';
 import { deriveCoreState, diskLoad, formatGpu, gpuLoad, matchLocalCommand, matchStudioConfirmation } from './derive';
-import { applyLook, loadLook, saveLook, type Look } from './design/look';
+import { applyLook, loadLook, moduleOn, saveLook, type Look } from './design/look';
 import type { DockDrawerId } from './design/dock';
 import {
   readStoredCorner,
@@ -30,6 +30,7 @@ import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
 import { VoiceDialog } from './components/VoiceDialog';
 import { BottomBar } from './components/BottomBar';
 import { HudDock } from './components/HudDock';
+import { HudConnectors } from './components/HudConnectors';
 import { RingGauge } from './components/RingGauge';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ControlPanel } from './components/ControlPanel';
@@ -88,6 +89,7 @@ export default function App() {
   const [audioDock, setAudioDock] = useState<HTMLDivElement | null>(null);
   const [voiceSessionActive, setVoiceSessionActive] = useState(false);
   const [voiceInterrupt, setVoiceInterrupt] = useState(0);
+  const [voiceMuted, setVoiceMuted] = useState(false);
   const [voicePhase, setVoicePhase] = useState<CoreState | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [memoryDraft, setMemoryDraft] = useState('');
@@ -638,6 +640,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', interrupt);
   }, [voiceSessionActive, settingsOpen]);
 
+  // The two shortcuts the dock advertises: F4 mutes the microphone and F11
+  // takes the window full screen. Both work whether a voice session is open
+  // or not, and neither fires while the owner is typing into a field.
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (event.key === 'F4') {
+        event.preventDefault();
+        setVoiceMuted((value) => !value);
+        return;
+      }
+      if (event.key === 'F11') {
+        event.preventDefault();
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => undefined);
+        } else {
+          void document.documentElement.requestFullscreen().catch(() => undefined);
+        }
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+
   const onCancelSelected = useCallback(() => {
     if (!selectedTask) return;
     onCancel(selectedTask.task.task_id);
@@ -742,6 +770,12 @@ export default function App() {
 
       <main className="grid prime-workspace mark-workspace" tabIndex={0} aria-label="JARVIS workspace">
 
+        <HudConnectors
+          coreSelector=".core-summary"
+          panelSelector=".mark-workspace .panel"
+          animated={look.motion !== 'still' && !prefersReducedMotion}
+        />
+
         <section className="panel prime-assistant" aria-label="JARVIS assistant">
           <CorePanel
             voiceAvailable={devicesAvailable && geminiReady}
@@ -750,11 +784,12 @@ export default function App() {
             cpu={system?.cpu_percent ?? null}
             memory={system?.ram_percent ?? null}
             voicePhase={devicesAvailable ? voicePhase : null}
+            centre={look.centre}
           />
           <Notice notice={notice} />
         </section>
 
-        <div className="panel prime-chat">
+        <div className="panel prime-chat" data-hud-index="04" data-hud-side="right">
           <ChatTranscript turns={turns} onDraftNote={(draft) => {
             setMemoryDraft(draft.slice(0, 4000));
             setMemoryQuery('');
@@ -826,7 +861,8 @@ export default function App() {
         </div>
 
         <div className="hud-side">
-          <section className="panel dashboard-summary" aria-labelledby="mark-systems">
+          {moduleOn(look.modules, 'systems') && (
+          <section className="panel dashboard-summary" data-hud-index="01" data-hud-side="left" aria-labelledby="mark-systems">
             <h2 id="mark-systems">Systems</h2>
             <div className="mark-gauges">
               <RingGauge label="CPU" value={system?.cpu_percent ?? null} />
@@ -840,7 +876,9 @@ export default function App() {
               <div><dt>Temperature</dt><dd>Unavailable</dd></div>
             </dl>
           </section>
-          <section className="panel dashboard-summary" aria-labelledby="mark-status">
+          )}
+          {moduleOn(look.modules, 'status') && (
+          <section className="panel dashboard-summary" data-hud-index="02" data-hud-side="left" aria-labelledby="mark-status">
             <h2 id="mark-status">Status</h2>
             <dl className="mark-status-list">
               <div><dt>Platform</dt><dd>{system?.os ?? 'Unavailable'}</dd></div>
@@ -852,7 +890,9 @@ export default function App() {
               <button className="btn" onClick={() => openSettings('workspace', 'computer')}>Computer Use</button>
             </div>
           </section>
-          <section className="panel mission-panel" aria-label="Mission Control">
+          )}
+          {moduleOn(look.modules, 'tasks') && (
+          <section className="panel mission-panel" data-hud-index="03" data-hud-side="left" aria-label="Mission Control">
           <h2>Tasks</h2>
           <label className="current-work">Current work
             <select aria-label="Current work" value={selectedTaskId ?? ''} onChange={(event) => setSelectedTaskId(event.target.value || null)}>
@@ -869,9 +909,13 @@ export default function App() {
             onCancel={onCancel}
           />
           </section>
+          )}
+          {moduleOn(look.modules, 'news') && (
           <details className="workspace-inspector"><summary>News and camera</summary><NewsPanel enabled={connected && status?.stopped === false && !stopPending} />
           <LocalDevices enabled={cameraEnabled} workspace />
           </details>
+          )}
+          {moduleOn(look.modules, 'activity') && (
           <RightPanel
             audit={audit?.events ?? []}
             task={selectedTask}
@@ -879,6 +923,7 @@ export default function App() {
             onApprove={onApprove}
             onDeny={onDeny}
           />
+          )}
         </div>
 
         {/* The dock: the window's foot. One drawer at a time, opening upward
@@ -886,6 +931,18 @@ export default function App() {
         <HudDock
           open={dockDrawer}
           onOpen={openDock}
+          status={[
+            {
+              label: `ENGINE · ${(status?.provider ?? 'unknown').toUpperCase()}`,
+              tone: connected ? 'ok' : 'muted',
+            },
+            {
+              label: voiceMuted ? 'MIC · MUTED' : voiceSessionActive ? 'MIC · LIVE' : 'MIC · READY',
+              tone: voiceMuted ? 'warn' : voiceSessionActive ? 'ok' : 'muted',
+            },
+            { label: `PROTOCOL · ${status?.version ?? '—'}`, tone: 'accent' },
+          ]}
+          hints="F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT"
           drawers={{
             setup: (
               <div className="hud-drawer-section">

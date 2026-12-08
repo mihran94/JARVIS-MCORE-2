@@ -243,7 +243,11 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.get('/api/status')
     def status() -> dict[str, Any]:
-        return app.orchestrator.status()
+        report = app.orchestrator.status()
+        # The HUD's dock shows the protocol it is talking, so the version has to
+        # come from the running build rather than from the page.
+        report['version'] = __version__
+        return report
 
     # ------------------------------------------------------------- providers
     from ..providers.gemini_free_tier import FreeTierGemini

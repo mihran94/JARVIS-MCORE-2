@@ -88,6 +88,7 @@ def _fixture_payloads() -> dict[str, Any]:
         "/api/status": {
             "provider": "mock",
             "profile": "lite",
+            "version": "0.2.0",
             "providers": [
                 {
                     "provider_id": "mock",

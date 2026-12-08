@@ -95,4 +95,27 @@ describe('the dock', () => {
     const { container } = renderDock({ open: 'plugins' });
     expect(container.querySelectorAll('.hud-drawer')).toHaveLength(0);
   });
+
+  it('shows the live status on the left of the dock', () => {
+    renderDock({
+      status: [
+        { label: 'ENGINE · MOCK', tone: 'ok' },
+        { label: 'MIC · MUTED', tone: 'warn' },
+      ],
+    });
+    expect(screen.getByText('ENGINE · MOCK')).toBeInTheDocument();
+    expect(screen.getByText('MIC · MUTED')).toBeInTheDocument();
+    expect(screen.getByText('ENGINE · MOCK').closest('.hud-dock-status-item')).toHaveAttribute('data-tone', 'ok');
+  });
+
+  it('shows the shortcut hints on the right of the dock', () => {
+    renderDock({ hints: 'F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT' });
+    expect(screen.getByText('F4 MUTE · F11 FULLSCREEN · ESC INTERRUPT')).toBeInTheDocument();
+  });
+
+  it('shows no status or hints when there are none', () => {
+    const { container } = renderDock();
+    expect(container.querySelector('.hud-dock-status')).toBeNull();
+    expect(container.querySelector('.hud-dock-hints')).toBeNull();
+  });
 });

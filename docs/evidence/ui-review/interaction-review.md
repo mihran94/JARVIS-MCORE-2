@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `c2f70f771bd4470e62a19dc7381e847dfda81fb4`
-**Backend:** http://127.0.0.1:52202/
+**Build SHA:** `19730f1f494d97b120fc78c4a5c8ca9ded7c02a2`
+**Backend:** http://127.0.0.1:57611/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 23 passed, 0 failed, 23 total.
@@ -10,8 +10,24 @@
 
 The tree was not clean when this review was captured:
 
-- ` M docs/evidence/ui-review-look/contact-sheet.svg`
-- ` M docs/evidence/ui-review-look/ui-review.md`
+- ` M apps/hud/src/App.tsx`
+- ` M apps/hud/src/__tests__/HudDock.test.tsx`
+- ` M apps/hud/src/__tests__/look.test.ts`
+- ` M apps/hud/src/components/HudDock.tsx`
+- ` M apps/hud/src/components/LookSettings.tsx`
+- ` M apps/hud/src/components/SelfDevPanel.tsx`
+- ` M apps/hud/src/components/TopBar.tsx`
+- ` M apps/hud/src/components/VoiceDialog.tsx`
+- ` M apps/hud/src/design/look.ts`
+- ` M apps/hud/src/styles.css`
+- ` M apps/hud/src/types.ts`
+- ` M scripts/hud_ui_review.py`
+- ` M src/jarvis/api/server.py`
+- `?? apps/hud/src/__tests__/ReactorCore.test.tsx`
+- `?? apps/hud/src/__tests__/SelfDevPanel.test.tsx`
+- `?? apps/hud/src/components/HudConnectors.tsx`
+- `?? apps/hud/src/components/ReactorCore.tsx`
+- `?? tests/security/test_hud_mark58_surface.py`
 
 ## Results
 
@@ -37,7 +53,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 52202 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 57611 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
