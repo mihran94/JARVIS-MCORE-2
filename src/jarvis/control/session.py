@@ -10,6 +10,7 @@ again immediately before the effect.
 from __future__ import annotations
 
 import time
+from threading import Lock
 
 from pydantic import BaseModel, ConfigDict
 
@@ -104,20 +105,31 @@ class ControlLease:
     """
 
     def __init__(self) -> None:
-        self._holder: str | None = None
+        self._binding: tuple[str, object] | None = None
+        self._lock = Lock()
+
+    @property
+    def binding(self) -> tuple[str, object] | None:
+        """A new token is created on every acquisition, including after Resume."""
+        return self._binding
 
     @property
     def holder(self) -> str | None:
-        return self._holder
+        binding = self._binding
+        return binding[0] if binding is not None else None
 
     def acquire(self, holder: str) -> None:
-        if self._holder is not None and self._holder != holder:
-            raise Refused(f'Desktop input lease is held by {self._holder!r}; only one controller at a time')
-        self._holder = holder
+        with self._lock:
+            current = self.holder
+            if current is None:
+                self._binding = (holder, object())
+            elif current != holder:
+                raise Refused(f'Desktop input lease is held by {current!r}; only one controller at a time')
 
     def release(self, holder: str | None = None) -> None:
-        if holder is None or self._holder == holder:
-            self._holder = None
+        with self._lock:
+            if holder is None or self.holder == holder:
+                self._binding = None
 
 
 class ControlSessionManager:

@@ -81,3 +81,49 @@ def test_unobserved_launch_is_uncertain_and_never_replayed(app):
     with pytest.raises(InvalidState):
         app.orchestrator.run(task_id)
     assert fake.launches == 1
+
+
+@pytest.mark.parametrize('bad_url', [
+    'http://flow.google.com/',
+    'https://flow.google.com.evil.example/',
+    'https://flow.google.com/?redirect=elsewhere',
+    'https://flow.google.com/project/../',
+])
+def test_flow_launch_rejects_noncanonical_destinations(app, bad_url):
+    with pytest.raises(ValidationFailed):
+        app.orchestrator.submit_typed_action(
+            tool_id='control.app_open', typed_args={'app_id': 'chrome', 'flow_url': bad_url},
+        )
+
+
+@pytest.mark.parametrize('origin_granted', [False, True])
+def test_flow_launch_needs_exact_approval_and_origin_scope(app, monkeypatch, origin_granted):
+    url = 'https://flow.google.com/project/1d589b2d-db46-490e-ad03-b67fc9c3c201'
+    fake = WindowsLaunchFixture()
+    app.control.register(fake)
+    app.control.sessions.start(
+        allowed_apps=('chrome',), allowed_categories=('window',),
+        allowed_origins=('https://flow.google.com',) if origin_granted else (),
+    )
+    opened = []
+
+    def launch(destination, check_dispatch, check_active):
+        check_dispatch()
+        opened.append(destination)
+        check_active()
+        return ControlTarget(target_id='chrome-window', app_id='chrome', pid=150, hwnd=30, url=destination)
+
+    monkeypatch.setattr(fake, 'launch_flow', launch, raising=False)
+    initial = app.orchestrator.submit_typed_action(
+        tool_id='control.app_open', typed_args={'app_id': 'chrome', 'flow_url': url},
+    )
+    action = initial['actions'][0]
+    assert action['risk'] == 'R2' and action['status'] == 'proposed'
+    assert action['typed_args']['flow_url'] == url and not opened
+    app.orchestrator.approve_action(action['action_id'], action['action_hash'])
+    outcome = app.orchestrator.run(initial['task']['task_id'])['actions'][0]
+    if origin_granted:
+        assert outcome['status'] == 'succeeded' and opened == [url]
+        assert outcome['result']['output']['target']['url'] == url
+    else:
+        assert outcome['result']['error_code'] == 'app_open_outside_scope' and not opened

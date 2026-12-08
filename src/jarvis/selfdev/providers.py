@@ -12,6 +12,7 @@ tested end to end without a credential, and it is always labelled ``mock``.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from ..core.redaction import redact
 from .models import Budget, PromptBundle, ProviderCapability, ProviderResponse
 
 #: Provider identifiers this engine knows about.
-KNOWN_PROVIDERS: tuple[str, ...] = ('mock', 'minimax', 'openai', 'gemini', 'codex', 'ollama')
+KNOWN_PROVIDERS: tuple[str, ...] = ('mock', 'minimax', 'openai', 'gemini', 'groq', 'codex', 'ollama')
 
 #: Official HTTP chat-completions endpoints. No model id is hard-coded: the owner must
 #: supply one, because model ids and prices change.
@@ -30,6 +31,7 @@ HTTP_ENDPOINTS: dict[str, tuple[str, str]] = {
     'minimax': ('https://api.minimax.chat/v1/text/chatcompletion_v2', 'MINIMAX_API_KEY'),
     'openai': ('https://api.openai.com/v1/chat/completions', 'OPENAI_API_KEY'),
     'gemini': ('https://generativelanguage.googleapis.com/v1beta/models', 'GEMINI_API_KEY'),
+    'groq': ('https://api.groq.com/openai/v1/chat/completions', 'GROQ_API_KEY'),
 }
 
 #: Authorised CLI assistants, mapped to the environment variable that holds a credential.
@@ -239,6 +241,16 @@ class HttpSelfDevProvider:
                 detail='no model id is configured; model ids must be verified against the provider docs',
                 transport='http',
             )
+        if self.provider_id == 'groq':
+            return ProviderCapability(
+                provider_id=self.provider_id,
+                configured=True,
+                available=False,
+                status='budget_not_verified',
+                detail='Groq coding needs a verified per-request cost bound before live use',
+                model=self.model,
+                transport='http',
+            )
         return ProviderCapability(
             provider_id=self.provider_id,
             configured=True,
@@ -254,6 +266,13 @@ class HttpSelfDevProvider:
         if not status.available:
             return ProviderResponse(
                 provider_id=self.provider_id, text='', error=status.detail, transport='http'
+            )
+        if not math.isfinite(budget.max_cost) or budget.max_cost <= 0:
+            return ProviderResponse(
+                provider_id=self.provider_id,
+                text='',
+                error='Cloud coding requires a positive approved budget; no request was sent',
+                transport='http',
             )
         import urllib.error
         import urllib.request

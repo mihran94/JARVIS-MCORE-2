@@ -285,7 +285,6 @@ def test_chat_and_local_voice_controls_across_window_sizes(page) -> None:
         if compact:
             assert log.get_by_text('check my pc status', exact=True).is_visible()
 
-        page.locator('footer').get_by_role('button', name='Voice', exact=True).click()
         voice = page.get_by_role('region', name='Voice controls')
         voice.get_by_role('button', name='Voice settings', exact=True).click()
         settings = page.get_by_role('dialog', name='Settings', exact=True)
@@ -294,9 +293,10 @@ def test_chat_and_local_voice_controls_across_window_sizes(page) -> None:
         assert len(checks) == int(compact)
         check.click()
         settings.get_by_text('Microphone now closed', exact=False).wait_for()
-        settings.get_by_role('button', name='Close', exact=True).click()
-        voice.get_by_role('button', name='Close').click()
-        assert voice.is_hidden()
+        settings.get_by_role('button', name='Reset HUD', exact=True).click()
+        assert voice.is_visible()
+        assert settings.is_hidden()
+        assert log.get_by_text(text, exact=True).is_visible()
 
     assert checks == [{'device_id': 'fixture-mic'}] * 2
 
@@ -312,11 +312,24 @@ def test_voice_workspace_layout_and_settings(page) -> None:
     page.route('**/api/gemini/turn', lambda route: (calls.append(route.request.url), route.abort()))
     page.reload()
     page.get_by_text('Backend: online (live)', exact=True).wait_for()
-    page.locator('footer.bottombar').get_by_role('button', name='Voice', exact=True).click()
     voice = page.get_by_role('region', name='Voice controls')
+    dock = page.get_by_role('group', name='Audio controls')
+    mic = dock.get_by_role('button', name='Mic', exact=True)
+    mic.wait_for()
     for width, height in ((1280, 720), (900, 720), (640, 600), (1920, 1080)):
         page.set_viewport_size({'width': width, 'height': height})
-        assert voice.get_by_role('button', name='Mute / interrupt').is_visible()
+        assert dock.get_by_role('button', name='Interrupt', exact=True).is_visible()
+        assert voice.get_by_role('button', name='Mute replies').is_visible()
+        assert mic.is_visible()
+        assert mic.get_attribute('aria-pressed') == 'false'
+        if width >= 900:
+            assert page.get_by_role('log', name='Conversation').bounding_box()['x'] > voice.bounding_box()['x']
+        if width >= 1280:
+            systems = page.get_by_role('region', name='Systems').bounding_box()
+            news = page.get_by_role('region', name='World News').bounding_box()
+            command = page.locator('footer.bottombar').bounding_box()
+            assert systems['x'] < news['x'] < command['x']
+            assert voice.bounding_box()['y'] < news['y']
         assert page.locator('footer.bottombar').get_by_role('button', name='Emergency stop').is_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
@@ -331,6 +344,92 @@ def test_voice_workspace_layout_and_settings(page) -> None:
     assert settings.get_by_role('combobox', name='Conversation microphone').is_visible()
     assert settings.get_by_role('button', name='Test mic and mute locally').is_visible()
     assert calls == []
+
+
+def test_news_panel_refreshes_without_starting_voice(page) -> None:
+    refreshes = []
+    page.route('**/api/news/refresh', lambda route: (
+        refreshes.append(route.request.method),
+        route.fulfill(json={'updated_at': 1796700000, 'items': [{
+            'headline': 'Fixture world news', 'source': 'BBC News',
+            'published_at': 1796700000, 'url': 'https://www.bbc.com/news/fixture',
+        }]}),
+    ))
+    news = page.get_by_role('region', name='World News')
+    news.get_by_text('Refresh to load BBC world headlines.').wait_for()
+    assert refreshes == []
+    news.get_by_role('button', name='Refresh news').click()
+    assert news.get_by_role('link', name='Fixture world news').get_attribute('href') == 'https://www.bbc.com/news/fixture'
+    assert refreshes == ['POST']
+    assert page.get_by_role('button', name='Mic', exact=True).get_attribute('aria-pressed') == 'false'
+
+
+def test_private_notes_and_cached_news_commands_stay_local(page) -> None:
+    provider_calls = []
+    page.route('**/api/gemini/status', lambda route: route.fulfill(json={'ready': True}))
+    page.route('**/api/gemini/turn', lambda route: (provider_calls.append(route.request.url), route.abort()))
+    page.route('**/api/news', lambda route: route.fulfill(json={'updated_at': 1796700000, 'items': [{
+        'headline': 'Fixture headline for local chat', 'source': 'BBC News',
+        'published_at': None, 'url': 'https://www.bbc.com/news/fixture',
+    }]}))
+    page.reload()
+    page.get_by_text('Gemini: configured (Free tier)', exact=True).wait_for()
+    command = page.get_by_role('textbox', name='Command or goal')
+    command.fill('/remember தமிழ் நீல வானம்')
+    command.press('Enter')
+    page.get_by_text('Private note saved on this PC.', exact=True).wait_for()
+    command.fill('/memory நீல')
+    command.press('Enter')
+    dialog = page.get_by_role('dialog', name='Settings', exact=True)
+    dialog.get_by_text('தமிழ் நீல வானம்', exact=True).wait_for()
+    dialog.get_by_role('button', name='Edit', exact=True).click()
+    dialog.get_by_role('textbox', name='Edit note').fill('தமிழ் பச்சை வானம்')
+    dialog.get_by_role('button', name='Save changes').click()
+    dialog.get_by_text('தமிழ் பச்சை வானம்', exact=True).wait_for()
+    dialog.get_by_role('button', name='Close', exact=True).click()
+    command.fill('/news')
+    command.press('Enter')
+    page.get_by_role('log', name='Conversation').get_by_text('1. Fixture headline for local chat', exact=True).wait_for()
+    assert provider_calls == []
+
+
+def test_files_are_previewed_locally_and_shared_only_once(page) -> None:
+    calls = []
+    page.route('**/api/gemini/status', lambda route: route.fulfill(json={'ready': True}))
+    page.route('**/api/gemini/turn', lambda route: (
+        calls.append(route.request.post_data_json),
+        route.fulfill(json={'text': 'Fixture response'}),
+    ))
+    page.reload()
+    page.get_by_text('Gemini: configured (Free tier)', exact=True).wait_for()
+    page.get_by_role('button', name='Attach', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Settings', exact=True)
+    dialog.get_by_label('Choose text files').set_input_files([
+        {'name': 'note.txt', 'mimeType': 'text/plain', 'buffer': 'Previewed தமிழ்'.encode()},
+        {'name': '.secret.txt', 'mimeType': 'text/plain', 'buffer': b'skip this file'},
+    ])
+    dialog.get_by_text('Previewed தமிழ்', exact=True).wait_for()
+    assert dialog.get_by_text('1 file(s) skipped', exact=False).is_visible()
+    assert calls == []
+    dialog.get_by_role('button', name='Close', exact=True).click()
+    command = page.get_by_role('textbox', name='Command or goal')
+    command.fill('Normal chat')
+    command.press('Enter')
+    page.get_by_text('Fixture response', exact=True).wait_for()
+    assert 'attachments' not in calls[0]
+    page.get_by_role('button', name='Attach (1)', exact=True).click()
+    dialog.get_by_role('checkbox', name='Send selected text with my next Gemini Chat message').check()
+    dialog.get_by_role('button', name='Close', exact=True).click()
+    command.fill('Review the attached note')
+    command.press('Enter')
+    page.get_by_role('button', name='Attach', exact=True).wait_for()
+    page.get_by_role('log', name='Conversation').get_by_text('Fixture response', exact=True).last.wait_for()
+    assert calls[1]['attachments'] == [{'name': 'note.txt', 'text': 'Previewed தமிழ்'}]
+    command.fill('Next chat')
+    command.press('Enter')
+    page.get_by_role('log', name='Conversation').get_by_text('Next chat', exact=True).wait_for()
+    page.wait_for_function("document.querySelectorAll('.chat-message:not(.owner)').length === 3 && !document.body.innerText.includes('Submitting…')")
+    assert len(calls) == 3 and 'attachments' not in calls[2]
 
 
 def test_verified_free_tier_chat_across_window_sizes(page) -> None:
@@ -532,3 +631,39 @@ def test_local_camera_preview_uses_only_fake_video_and_releases_it(
         assert start.is_enabled()
     finally:
         fake_camera.close()
+
+
+def test_workbench_projects_editor_artifacts_and_business_drafts(page) -> None:
+    provider_calls = []
+    page.route('**/api/gemini/turn', lambda route: (provider_calls.append(route.request.url), route.abort()))
+    page.get_by_role('button', name='Settings', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Settings', exact=True)
+    dialog.get_by_role('button', name='Saved projects', exact=True).click()
+    dialog.get_by_label('Project name').fill('Caption project')
+    dialog.get_by_label('Windows folder path').fill(r'C:\Projects\Captions')
+    dialog.get_by_label('Preferred editor').select_option('capcut')
+    dialog.get_by_role('button', name='Save project', exact=True).click()
+    dialog.get_by_text('Project bookmark saved.', exact=True).wait_for()
+    page.reload()
+    page.get_by_role('button', name='Settings', exact=True).click()
+    dialog.get_by_role('button', name='Saved projects', exact=True).click()
+    dialog.get_by_text(r'C:\Projects\Captions', exact=True).wait_for()
+    assert dialog.get_by_role('button', name='Request Notepad launch').is_visible()
+
+    dialog.get_by_role('button', name='Video editors', exact=True).click()
+    dialog.get_by_label('Timeline title').fill('Caption project')
+    dialog.get_by_label('Caption timing').fill('0 | 1 | வணக்கம்\n1 | 2 | தமிழ்')
+    dialog.get_by_role('button', name='Export handoff').click()
+    dialog.get_by_text(re.compile(r'captions\.srt$')).wait_for()
+    dialog.get_by_label('Video editor', exact=True).select_option('aftereffects')
+    dialog.get_by_role('button', name='Export handoff').click()
+    dialog.get_by_text(re.compile(r'editable-captions\.jsx$')).wait_for()
+
+    dialog.get_by_role('button', name='Business drafts', exact=True).click()
+    dialog.get_by_label('Draft template').select_option('reply')
+    dialog.get_by_label('Confirmed request or scope').fill('Tamil captions for a 30-second clip.')
+    dialog.get_by_role('button', name='Prepare draft').click()
+    draft = dialog.get_by_label('Review and edit draft').input_value()
+    assert 'Tamil captions for a 30-second clip.' in draft
+    assert 'provide a quote here on Fiverr' in draft
+    assert provider_calls == []

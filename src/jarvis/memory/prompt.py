@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from ..core.errors import ValidationFailed
 from ..core.redaction import redact_text
-from .models import MemoryRole, MemoryStatus, TrustLevel
+from .models import MemoryCategory, MemoryRole, MemoryStatus, TrustLevel
 from .poisoning import safe_reference, scan_content
 
 #: Hard ceiling for the assembled context. The result never exceeds this.
@@ -148,6 +148,8 @@ def build_prompt_context(
         trust=TrustLevel.TRUSTED,
         limit=MAX_OWNER_DIRECTIVES,
     ):
+        if item.category is MemoryCategory.PRIVATE_NOTE:
+            continue
         owner_entries.append(
             PromptEntry(
                 item.memory_id,

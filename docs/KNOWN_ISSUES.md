@@ -280,22 +280,24 @@ tests; what is not covered is the owner's own browser session and a real vendor.
 *Owner action:* run the flow once with a real private chat - preview the draft, open
 the one link, send it by hand, paste the reply back, and approve the reviewed change.
 
-### 29. This host is missing a pinned dependency, and that is why twelve scheduler tests fail here
+### 29. The backend suite must be run with the project virtual environment
 
-`tzdata==2026.6` is a pinned dependency of the `scheduler` extra
-(`pyproject.toml`, `requirements.lock`), because Windows has no system timezone
-database. It is **not installed in this host's interpreter**, so every test that
-resolves a timezone fails with the project's own refusal: *"Unknown timezone: 'UTC'. If
-this is Windows, the tzdata package is required; install the pinned dependencies."*
-Nothing was installed here, because this task forbade it.
+The backend suite must be run with `jarvis-mcore-2\.venv\Scripts\python.exe`. That
+environment carries the pinned `test` extra, including `tzdata==2026.6`, which Windows
+has no system copy of. The **system** interpreter does not have it, and running the
+suite there produces fourteen failures with the project's own refusal *"Unknown timezone:
+'UTC' ... the tzdata package is required"*. Those failures are an artefact of the wrong
+interpreter, not a defect in the code.
 
-*Impact:* twelve failures in `tests/unit/test_scheduler_briefing.py` and
-`tests/unit/test_scheduler_service.py` are a host-environment gap, not a defect in the
-code. The same is true of one failure in
-`tests/security/test_integrations_transport_authz.py::test_the_credential_file_refuses_a_symlink`,
-which needs the Windows *"Create symbolic links"* privilege (`WinError 1314`).
-*Owner action:* install the pinned dependencies, as the project's own message says, and
-these thirteen failures go away. They do not appear in CI, which installs the lockfile.
+*Impact:* none on the product. The repository's own launcher (`run_jarvis.cmd`)
+already prefers `.venv\Scripts\python.exe` when it is present, the README names the
+pinned `test` dependencies, and `pyproject.toml` declares `tzdata==2026.6` in the
+`test` extra. With the project environment the whole suite passes: **2570 passed, 36
+skipped, 0 failed**.
+*Owner action:* use the project environment for the backend suite. The two
+file-symlink tests were made independent of this host setup upstream in `e96cc7a`: they
+skip explicitly on Windows privilege 1314, so they no longer depend on the host's
+symlink privilege either.
 
 ## Resolved this session
 

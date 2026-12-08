@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { api, HudError, setCsrfToken } from './api';
+import { api, HudError, setCsrfToken, type ChatAttachment, type VoiceTurnStatus } from './api';
 import type {
   AuditResponse,
   CoreState,
@@ -10,7 +10,7 @@ import type {
   SystemStats,
   TaskView,
 } from './types';
-import { deriveCoreState, matchLocalCommand } from './derive';
+import { deriveCoreState, formatGpu, matchLocalCommand, matchStudioConfirmation } from './derive';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
@@ -24,10 +24,23 @@ import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
 import { LocalDevices } from './components/LocalDevices';
 import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
+import { NewsPanel } from './components/NewsPanel';
+import { AttachmentPanel } from './components/AttachmentPanel';
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
 
 const POLL_INTERVAL_MS = 5000;
 const WS_RETRY_MS = 3000;
+
+function speakStudioReadback(text: string) {
+  const speech = window.speechSynthesis;
+  const tamil = speech?.getVoices().find((voice) => voice.localService && voice.lang.toLowerCase().startsWith('ta'));
+  if (!tamil || typeof SpeechSynthesisUtterance !== 'function') return;
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.voice = tamil;
+  utterance.lang = tamil.lang;
+  speech.cancel();
+  speech.speak(utterance);
+}
 
 export default function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -45,13 +58,24 @@ export default function App() {
   const [stopPending, setStopPending] = useState(false);
   const stopInFlight = useRef(false);
   const [geminiReady, setGeminiReady] = useState(false);
+  const [lastVoiceTurn, setLastVoiceTurn] = useState<VoiceTurnStatus | null>(null);
   const [chatMode, setChatMode] = useState(true);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const turnSequence = useRef(0);
-  const [voiceOpen, setVoiceOpen] = useState(false);
+  const codingReview = useRef<{ id: number; provider: string; label: string; message: string; expires: number } | null>(null);
+  const studioVoicePending = useRef<number | null>(null);
+  const [audioDock, setAudioDock] = useState<HTMLDivElement | null>(null);
+  const [voiceSessionActive, setVoiceSessionActive] = useState(false);
+  const [voiceInterrupt, setVoiceInterrupt] = useState(0);
   const [voicePhase, setVoicePhase] = useState<CoreState | null>(null);
-  const [settingsSection, setSettingsSection] = useState<'providers' | 'workspace' | 'voice'>('providers');
+  const [settingsSection, setSettingsSection] = useState<'providers' | 'workspace' | 'voice' | 'memory' | 'attachments' | 'media'>('providers');
+  const [memoryDraft, setMemoryDraft] = useState('');
+  const [memoryQuery, setMemoryQuery] = useState('');
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [attachmentsArmed, setAttachmentsArmed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<'overview' | 'computer' | 'browser' | 'codex' | 'tasks' | 'missions' | 'development' | 'diagnostics'>('overview');
+  const [voiceSettingsDock, setVoiceSettingsDock] = useState<HTMLDivElement | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   const sessionRef = useRef<SessionInfo | null>(null);
@@ -87,9 +111,10 @@ export default function App() {
         api.system(),
         api.capabilities(),
         api.audit(40),
-        api.geminiStatus().catch(() => ({ ready: false })),
+        api.geminiStatus().catch(() => ({ ready: false, last_voice_turn: null })),
       ]);
       setGeminiReady(nextGemini.ready);
+      setLastVoiceTurn(nextGemini.last_voice_turn ?? null);
       setStatus(nextStatus);
       setSystem(nextSystem);
       setCapabilities(nextCapabilities);
@@ -238,6 +263,7 @@ export default function App() {
   const onStop = useCallback(async () => {
     if (stopInFlight.current) return;
     stopInFlight.current = true;
+    codingReview.current = null;
     setStopPending(true);
     try {
       const report = await api.emergencyStop();
@@ -266,10 +292,73 @@ export default function App() {
     [guarded],
   );
 
+  useEffect(() => {
+    if (!connected || status?.stopped || stopPending) {
+      studioVoicePending.current = null;
+    }
+  }, [connected, status?.stopped, stopPending]);
+
+  const prepareEpisode = useCallback((reply: (message: string) => void) => {
+    void guarded(async () => {
+      try {
+        const job = await api.prepareStudioEpisode();
+        const restored = job.restored_clips.length ? ` Restored ${job.restored_clips.length} verified browser downloads.` : '';
+        if (job.status === 'draft_verified') {
+          reply(`${job.title}. Verified ${job.clip_count} clips and the editable Tamil captions in the saved CapCut draft.${restored}`);
+          return;
+        }
+        if (job.status === 'flow_download_required') {
+          reply(`Flow download needed for ${job.missing_clips.join(', ')}.${restored}`);
+          return;
+        }
+        reply(`${job.clip_count} clips ready. The saved CapCut timeline does not yet match the Tamil captions at ${job.subtitle_path}.`);
+      } catch (error) {
+        reply(error instanceof Error ? error.message : 'Could not prepare the episode.');
+        throw error;
+      }
+    });
+  }, [guarded]);
+
+  const confirmStudioEpisode = useCallback((confirmation: 'confirm' | 'cancel', reply: (message: string) => void) => {
+    const expires = studioVoicePending.current;
+    studioVoicePending.current = null;
+    if (expires === null || expires < Date.now()) {
+      reply('உறுதி செய்யக் காத்திருக்கும் காவலன் கட்டளை இல்லை. மீண்டும் கட்டளையைச் சொல்லுங்கள்.');
+      return;
+    }
+    if (confirmation === 'cancel') {
+      reply('காவலன் கட்டளை ரத்து செய்யப்பட்டது.');
+      return;
+    }
+    prepareEpisode(reply);
+  }, [prepareEpisode]);
+
   const onSubmit = useCallback(
     (raw: string) => {
       const text = raw.trim();
       if (!text) return;
+
+      const openMemory = text.match(/^\/memory(?:\s+([\s\S]+))?$/i);
+      if (openMemory) {
+        setMemoryDraft('');
+        setMemoryQuery((openMemory[1] ?? '').trim().slice(0, 200));
+        setSettingsSection('memory');
+        setSettingsOpen(true);
+        return;
+      }
+      const remember = text.match(/^\/remember(?:\s+([\s\S]+))?$/i);
+      if (remember) {
+        const content = remember[1]?.trim();
+        if (!content) {
+          setNotice({ kind: 'warn', text: 'Enter /remember followed by the note you want to save.' });
+          return;
+        }
+        void guarded(async () => {
+          await api.saveNote(content);
+          setNotice({ kind: 'ok', text: 'Private note saved on this PC.' });
+        });
+        return;
+      }
 
       const id = ++turnSequence.current;
       setTurns((current) => [...current.slice(-29), { id, prompt: text, reply: null }]);
@@ -277,10 +366,126 @@ export default function App() {
         setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
       };
 
-      const local = matchLocalCommand(text);
+      if (/^\/(?:windows|open-windows)$/i.test(text)) {
+        void guarded(async () => {
+          try {
+            const result = await api.controlTargets('windows');
+            if (result.adapter_id !== 'windows') {
+              reply('Windows window inventory unavailable. No other adapter was used.');
+              return;
+            }
+            const windows = result.targets.filter(target => target.window_title?.trim());
+            reply(windows.length
+              ? 'Visible window titles only. No window contents read.\n\n' + windows.slice(0, 12).map((target, index) =>
+                  String(index + 1) + '. ' + target.window_title!.replace(/[\r\n]/g, ' ').slice(0, 160)).join('\n')
+              : 'No window titles are available. No window contents were read.');
+          } catch {
+            reply('Could not read the Windows window inventory.');
+          }
+        });
+        return;
+      }
+
+      const codingConfirmation = text.match(/^\/send-code\s+(\d+)$/i);
+      if (codingConfirmation) {
+        const draft = codingReview.current;
+        if (!draft || draft.id !== Number(codingConfirmation[1]) || Date.now() >= draft.expires) {
+          reply('No matching coding draft to send. Prepare a new one with /code.');
+          return;
+        }
+        codingReview.current = null;
+        if (status?.stopped !== false || stopInFlight.current) {
+          reply('Coding request not sent. JARVIS is stopped or not connected.');
+          return;
+        }
+        void guarded(async () => {
+          try {
+            const response = await api.requestCodingDraft(draft.provider, draft.message);
+            reply(response.reply
+              ? draft.label + ': ' + response.status + ' (' + response.model + ')\n\n' + response.reply + '\n\nDraft only. No files were changed.'
+              : draft.label + ': ' + response.status + '. No provider was substituted.');
+          } catch (error) {
+            reply(error instanceof Error ? error.message + ' Not retried.' : 'Delivery unknown. Not retried.');
+            throw error;
+          }
+        });
+        return;
+      }
+
+      const codeCommand = text.match(/^\/code(?:\s+([\s\S]+))?$/i);
+      const namedProvider = text.match(/\b(minimax|openai|groq)\b/i)?.[1]?.toLowerCase();
+      const namedCoding = namedProvider && /\b(?:code|coding|prompt|patch)\b|கோட்|கோடு|குறியீடு/iu.test(text);
+      if (codeCommand || namedCoding) {
+        codingReview.current = null;
+        let selection = '';
+        try { selection = localStorage.getItem('jarvis.coding.provider') ?? ''; } catch { /* No stored choice. */ }
+        const providers: Record<string, string> = { minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq' };
+        const target = namedProvider ?? selection;
+        if (!Object.hasOwn(providers, target)) {
+          reply('Choose a coding provider in Settings → AI providers, or name MiniMax, OpenAI, or Groq.');
+          return;
+        }
+        const goal = (codeCommand ? codeCommand[1] : text)?.trim();
+        if (!goal || goal.length > 2750) {
+          reply('Enter a coding request of 1 to 2750 characters after /code.');
+          return;
+        }
+        const label = providers[target];
+        const message = 'Propose a concise, reviewable software change for the request below. Return code or a patch and relevant tests for human review; do not claim changes were applied.\n\n' + goal;
+        codingReview.current = { id, provider: target, label, message, expires: Date.now() + 120000 };
+        reply('Draft for ' + label + ' (not sent). Only the text below will be shared; no files or chat history.\n\n' + message + '\n\nTo send once, type /send-code ' + id + ' within two minutes.');
+        return;
+      }
+
+      const studioConfirmation = matchStudioConfirmation(text);
+      if (studioConfirmation) {
+        confirmStudioEpisode(studioConfirmation, reply);
+        return;
+      }
+
+      const studioCommand = matchLocalCommand(text);
+      if (studioCommand?.kind === 'prepare-studio-episode') {
+        reply(studioCommand.message);
+        prepareEpisode(reply);
+        return;
+      }
+      if (studioCommand?.kind === 'open-video-workspace') {
+        setSettingsSection('media');
+        setSettingsOpen(true);
+        reply(studioCommand.message);
+        return;
+      }
+
+      if (/^\/help$/i.test(text)) {
+        reply('/memory [search] opens private notes. /remember <note> saves a note locally. /attach previews files. /news shows cached BBC headlines. /windows lists window titles locally. /code <request> previews a coding prompt. Say “show tasks” to open the task queue.');
+        return;
+      }
+      if (/^\/(?:attach|files|folders)$/i.test(text)) {
+        setSettingsSection('attachments');
+        setSettingsOpen(true);
+        reply('Files & folders opened.');
+        return;
+      }
+      if (/^\/news$/i.test(text)) {
+        void guarded(async () => {
+          try {
+            const headlines = (await api.news()).items ?? [];
+            reply(headlines.length
+              ? headlines.map((item, index) => `${index + 1}. ${item.headline}`).join('\n')
+              : 'No headlines cached. Use Refresh news in World News first.');
+          } catch (error) {
+            reply('Could not read the cached headlines.');
+            throw error;
+          }
+        });
+        return;
+      }
+
+      const local = studioCommand;
       if (local) {
         reply(local.message);
-        if (local.kind === 'focus-tasks') {
+        if (local.kind === 'focus-tasks' || local.kind === 'show-tool-report' || local.kind === 'open-computer-use') {
+          setWorkspaceView(local.kind === 'open-computer-use' ? 'computer' : local.kind === 'focus-tasks' ? 'tasks' : 'overview');
           setSettingsSection('workspace'); setSettingsOpen(true);
           setNotice({ kind: 'ok', text: local.message });
           return;
@@ -294,8 +499,8 @@ export default function App() {
           onStop();
           return;
         }
-        if (local.kind === 'mute-voice') { setVoiceOpen(false); setVoicePhase(null); }
-        if (local.kind === 'open-voice') setVoiceOpen(true);
+        if (local.kind === 'mute-voice') setVoiceInterrupt((value) => value + 1);
+        if (local.kind === 'open-voice') audioDock?.querySelector<HTMLButtonElement>('.dock-mic')?.focus();
         setNotice({ kind: 'warn', text: local.message });
         return;
       }
@@ -303,8 +508,17 @@ export default function App() {
       void guarded(async () => {
         try {
           if (geminiReady && chatMode) {
-            const response = await api.geminiTurn(text);
+            const selected = attachmentsArmed && attachments.length ? attachments : undefined;
+            if (selected) {
+              setAttachmentsArmed(false);
+              setAttachments([]);
+            }
+            const response = await api.geminiTurn(text, undefined, undefined, undefined, selected);
             reply(response.text);
+            return;
+          }
+          if (attachmentsArmed) {
+            reply('Select Gemini Chat with a verified Free tier key to send the staged files.');
             return;
           }
           const locale = /[\u0B80-\u0BFF]/.test(text) ? 'ta' : 'en';
@@ -323,13 +537,25 @@ export default function App() {
         }
       });
     },
-    [guarded, onStop, geminiReady, chatMode],
+    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, prepareEpisode, confirmStudioEpisode, status?.stopped],
   );
 
   const core = deriveCoreState(status, connected, loaded);
   const devicesAvailable = connected && wsOpen && session !== null
     && session.expires_at * 1000 > now.getTime() && status?.stopped === false && !stopPending;
-  const cameraEnabled = devicesAvailable && !settingsOpen && !voiceOpen;
+  const cameraEnabled = devicesAvailable && !settingsOpen && !voiceSessionActive;
+
+  useEffect(() => {
+    if (!voiceSessionActive || settingsOpen) return;
+    const interrupt = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+        event.preventDefault();
+        setVoiceInterrupt((value) => value + 1);
+      }
+    };
+    window.addEventListener('keydown', interrupt);
+    return () => window.removeEventListener('keydown', interrupt);
+  }, [voiceSessionActive, settingsOpen]);
 
   const onCancelSelected = useCallback(() => {
     if (!selectedTask) return;
@@ -344,6 +570,17 @@ export default function App() {
     setNotice({ kind, text });
   }, []);
 
+  const resetHud = () => {
+    setVoiceInterrupt((value) => value + 1);
+    setSelectedTaskId(null);
+    setSelectedTask(null);
+    setChatMode(true);
+    setSettingsOpen(false);
+    setNotice({ kind: 'ok', text: 'HUD reset. Saved settings and conversation kept.' });
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    void refreshAll();
+  };
+
   return (
     <>
       <a className="skip-link" href="#command-input">
@@ -357,45 +594,115 @@ export default function App() {
         provider={status?.provider ?? null}
         stopped={status?.stopped ?? false}
         now={now}
-        onOpenSettings={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+        onOpenSettings={() => { setWorkspaceView('overview'); setSettingsSection('providers'); setSettingsOpen(true); }}
       />
 
-      <main className="grid" tabIndex={0} aria-label="JARVIS workspace">
+      <main className="grid prime-workspace mark-workspace" tabIndex={0} aria-label="JARVIS workspace">
 
-        <section className="panel center" aria-label="Chat and selected task">
-          <CorePanel state={devicesAvailable && voicePhase ? voicePhase : core.state} detail={devicesAvailable && voicePhase ? `Voice: ${voicePhase}` : core.detail} />
-          <ChatTranscript turns={turns} />
-      {voiceOpen && (
-        <VoiceDialog
-          enabled={devicesAvailable && !settingsOpen}
-          onPhase={setVoicePhase}
-          geminiReady={geminiReady}
-          onReply={(prompt, reply) => {
-            const id = ++turnSequence.current;
-            setTurns((current) => [...current.slice(-29), { id, prompt, reply }]);
-          }}
-          stopped={status?.stopped ?? false}
-          stopPending={stopPending}
-          onClose={() => setVoiceOpen(false)}
-          onSettings={() => { setSettingsSection('voice'); setSettingsOpen(true); }}
-          onStop={onStop}
-        />
-      )}
-
-
+        <section className="panel prime-assistant" aria-label="JARVIS assistant">
+          <CorePanel voiceAvailable={devicesAvailable && geminiReady} state={devicesAvailable && voicePhase ? voicePhase : core.state} detail={devicesAvailable && voicePhase ? `Voice: ${voicePhase}` : core.detail} />
           <Notice notice={notice} />
         </section>
 
+        <div className="panel prime-chat">
+          <ChatTranscript turns={turns} onDraftNote={(draft) => {
+            setMemoryDraft(draft.slice(0, 4000));
+            setMemoryQuery('');
+            setSettingsSection('memory');
+            setSettingsOpen(true);
+          }} />
+        <div className="voice-composer-stack">
+        <VoiceDialog
+          settingsDock={voiceSettingsDock}
+          enabled={devicesAvailable && !settingsOpen}
+          onPhase={setVoicePhase}
+          geminiReady={geminiReady}
+          lastVoiceTurn={lastVoiceTurn}
+          onCommand={(prompt) => {
+            const command = matchLocalCommand(prompt);
+            const confirmation = matchStudioConfirmation(prompt);
+            if (!confirmation && command?.kind !== 'open-video-workspace' && command?.kind !== 'prepare-studio-episode' && command?.kind !== 'show-tool-report' && command?.kind !== 'open-computer-use') {
+              return false;
+            }
+            const id = ++turnSequence.current;
+            setTurns((current) => [...current.slice(-29), { id, prompt, reply: null, source: 'microphone' }]);
+            const reply = (message: string) => {
+              setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
+            };
+            if (confirmation) {
+              confirmStudioEpisode(confirmation, reply);
+            } else if (command?.kind === 'prepare-studio-episode') {
+              studioVoicePending.current = Date.now() + 60_000;
+              const understood = 'நான் புரிந்தது: காவலன் clips மற்றும் CapCut draft-ஐச் சரிபார்க்க வேண்டும். Export செய்ய வேண்டாம்.';
+              reply(`${understood} சரி என்றால் Mic அழுத்தி “காவலன் உறுதி” என்று சொல்லுங்கள் அல்லது chat-ல் தட்டச்சு செய்யுங்கள்.`);
+              speakStudioReadback(`${understood} தயவுசெய்து உறுதி செய்யுங்கள்.`);
+            } else if (command) {
+              reply(command.message);
+              const isWorkspace = command.kind === 'show-tool-report' || command.kind === 'open-computer-use';
+              if (isWorkspace) setWorkspaceView(command.kind === 'open-computer-use' ? 'computer' : 'overview');
+              setSettingsSection(isWorkspace ? 'workspace' : 'media');
+              setSettingsOpen(true);
+            }
+            return true;
+          }}
+          onReply={(prompt, reply, replyDelayMs) => {
+            const id = ++turnSequence.current;
+            setTurns((current) => [...current.slice(-29), { id, prompt, reply, source: 'microphone', replyDelayMs }]);
+          }}
+          stopped={status?.stopped ?? false}
+          stopPending={stopPending}
+          dock={audioDock}
+          interruptRequest={voiceInterrupt}
+          onSessionChange={setVoiceSessionActive}
+        />
+        <BottomBar
+        stopped={status?.stopped ?? false}
+        busy={busy}
+        canCancelTask={canCancelTask}
+        geminiReady={geminiReady}
+        chatMode={chatMode}
+        onChatMode={setChatMode}
+        audioDockRef={setAudioDock}
+        onAttachments={() => { setSettingsSection('attachments'); setSettingsOpen(true); }}
+        attachmentCount={attachments.length}
+        attachmentsArmed={attachmentsArmed}
+        stopPending={stopPending}
+        onSubmit={onSubmit}
+        onStop={onStop}
+        onResume={onResume}
+        onCancelTask={onCancelSelected}
+        />
+        </div>
+        </div>
+
         <div className="hud-side">
-          <section className="panel dashboard-summary" aria-label="System and tools">
-            <h2>Command center</h2>
-            <p>CPU: {system?.cpu_percent == null ? 'Unavailable' : `${system.cpu_percent}%`} · RAM: {system?.ram_percent == null ? 'Unavailable' : `${system.ram_percent}%`}</p>
-            <p>Weather: not connected</p>
+          <details className="workspace-inspector"><summary>System details</summary>
+          <section className="panel dashboard-summary" aria-labelledby="mark-systems">
+            <h2 id="mark-systems">Systems</h2>
+            <div className="mark-meters">
+              <SystemMeter label="CPU" value={system?.cpu_percent ?? null} />
+              <SystemMeter label="Memory" value={system?.ram_percent ?? null} />
+            </div>
+            <dl className="mark-status-list">
+              <div><dt>GPU</dt><dd>{system ? formatGpu(system.gpu) : 'Unavailable'}</dd></div>
+              <div><dt>Temperature</dt><dd>Unavailable</dd></div>
+            </dl>
+          </section>
+          </details>
+          <section className="panel dashboard-summary" aria-labelledby="mark-status">
+            <h2 id="mark-status">Status</h2>
+            <dl className="mark-status-list">
+              <div><dt>Platform</dt><dd>{system?.os ?? 'Unavailable'}</dd></div>
+              <div><dt>Backend</dt><dd>{connected ? 'Online' : 'Offline'}</dd></div>
+              <div><dt>Voice engine</dt><dd>{geminiReady ? 'Gemini Live' : 'Unavailable'}</dd></div>
+              <div><dt>Project tier</dt><dd>{geminiReady ? 'Free tier' : 'Unconfirmed'}</dd></div>
+            </dl>
             <div className="btn-row">
-              <button className="btn" onClick={() => { setSettingsSection('workspace'); setSettingsOpen(true); }}>Computer Use &amp; self-development</button>
+              <button className="btn" onClick={() => { setWorkspaceView('computer'); setSettingsSection('workspace'); setSettingsOpen(true); }}>Computer Use</button>
             </div>
           </section>
           <section className="panel mission-panel" aria-label="Mission Control">
+          <h2>Tasks</h2>
           <label className="current-work">Current work
             <select aria-label="Current work" value={selectedTaskId ?? ''} onChange={(event) => setSelectedTaskId(event.target.value || null)}>
               <option value="">Select a task</option>
@@ -411,7 +718,9 @@ export default function App() {
             onCancel={onCancel}
           />
           </section>
+          <details className="workspace-inspector"><summary>News and camera</summary><NewsPanel enabled={connected && status?.stopped === false && !stopPending} />
           <LocalDevices enabled={cameraEnabled} workspace />
+          </details>
           <RightPanel
             audit={audit?.events ?? []}
             task={selectedTask}
@@ -420,24 +729,9 @@ export default function App() {
             onDeny={onDeny}
           />
         </div>
+
+
       </main>
-
-
-
-      <BottomBar
-        stopped={status?.stopped ?? false}
-        busy={busy}
-        canCancelTask={canCancelTask}
-        geminiReady={geminiReady}
-        chatMode={chatMode}
-        onChatMode={setChatMode}
-        onOpenVoice={() => setVoiceOpen(true)}
-        stopPending={stopPending}
-        onSubmit={onSubmit}
-        onStop={onStop}
-        onResume={onResume}
-        onCancelTask={onCancelSelected}
-      />
 
       {settingsOpen && (
         <SettingsDialog
@@ -445,23 +739,50 @@ export default function App() {
           status={status}
           stopPending={stopPending}
           onClose={() => setSettingsOpen(false)}
+          onReviewTask={(id) => {
+            setSelectedTaskId(id);
+            setSettingsOpen(false);
+            void refreshAll();
+          }}
+          onResetHud={resetHud}
           onStop={onStop}
           initialSection={settingsSection}
-          devicesEnabled={devicesAvailable}
+          memoryDraft={settingsSection === 'memory' ? memoryDraft : ''}
+          memoryQuery={settingsSection === 'memory' ? memoryQuery : ''}
+          attachmentPanel={<AttachmentPanel attachments={attachments} armed={attachmentsArmed}
+            onChange={setAttachments} onArmed={setAttachmentsArmed} />}
+          devicesEnabled={devicesAvailable && !voiceSessionActive}
+          voiceControlsRef={setVoiceSettingsDock}
+          showToolReport={workspaceView === 'overview'}
         >
-      <section className="grid-extra" tabIndex={0} aria-label="Workspace tools">
-        <LeftPanel
-          system={system}
-          status={status}
-          selectedTaskId={selectedTaskId}
-          onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-        />
-
-        <ControlPanel onNotice={notify} />
-        <SelfDevPanel onNotice={notify} />
-        <CapabilitiesPanel onNotice={notify} />
-        <MissionWorkflowsPanel ownerId={session?.owner_id ?? null} connected={connected} />
-      </section>
+          <section className="workspace-hub" aria-label="Workspace tools">
+            <h3>Workspace</h3>
+            <div className="workspace-nav" role="group" aria-label="Workspace views">
+              {([
+                ['overview', 'Overview'], ['computer', 'Computer Use'], ['browser', 'Browser / Chrome'], ['codex', 'Codex'], ['tasks', 'Tasks & system'],
+                ['missions', 'Missions'], ['development', 'Self-development'], ['diagnostics', 'Diagnostics'],
+              ] as const).map(([id, label]) => (
+                <button key={id} type="button" className="btn small" aria-pressed={workspaceView === id}
+                  onClick={() => setWorkspaceView(id)}>{label}</button>
+              ))}
+            </div>
+            {workspaceView === 'overview' && <p className="muted">Pick an area to see its controls. Opening a view never starts work.</p>}
+            <div className="workspace-view" hidden={workspaceView !== 'computer'}>
+              <ControlPanel mode="desktop" onNotice={notify} executionBlocked={status?.stopped !== false || stopPending} />
+            </div>
+            {workspaceView === 'browser' && <div className="workspace-view">
+              <ControlPanel mode="browser" onNotice={notify} executionBlocked={status?.stopped !== false || stopPending} />
+            </div>}
+            {workspaceView === 'codex' && <div className="workspace-view"><SelfDevPanel providerOnly="codex" onNotice={notify} /></div>}
+            <div className="workspace-view" hidden={workspaceView !== 'tasks'}>
+              <LeftPanel system={system} status={status} selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId} />
+            </div>
+            <div className="workspace-view" hidden={workspaceView !== 'missions'}>
+              <MissionWorkflowsPanel ownerId={session?.owner_id ?? null} connected={connected} />
+            </div>
+            <div className="workspace-view" hidden={workspaceView !== 'development'}><SelfDevPanel onNotice={notify} /></div>
+            <div className="workspace-view" hidden={workspaceView !== 'diagnostics'}><CapabilitiesPanel onNotice={notify} /></div>
+          </section>
         </SettingsDialog>
       )}
 
@@ -469,5 +790,17 @@ export default function App() {
         {session?.owner_id ?? 'no session'}
       </span>
     </>
+  );
+}
+
+function SystemMeter({ label, value }: {label: string; value: number | null}) {
+  return (
+    <div className="mark-meter">
+      {value === null ? <span className="mark-meter-empty">N/A</span> : <>
+        <meter aria-label={label} min={0} max={100} value={value} />
+        <b>{value.toFixed(0)}%</b>
+      </>}
+      <span>{label}</span>
+    </div>
   );
 }

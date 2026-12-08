@@ -69,18 +69,21 @@ python scripts/dot_demo.py
 
 ### The environment on this host
 
-Two failures in this repository's suite are caused by this machine, not by the code, and
-they are recorded here rather than explained away:
+The backend suite must be run with the project's own virtual environment,
+`jarvis-mcore-2\.venv\Scripts\python.exe`. It carries the pinned `test` extra, including
+`tzdata==2026.6`, which Windows has no system copy of. The system interpreter does not
+have it, and running the suite there produces fourteen timezone failures that are an
+artefact of the wrong interpreter rather than a defect in the code. The repository's own
+launcher (`run_jarvis.cmd`) already prefers `.venv\Scripts\python.exe` when it is
+present, and the README names the pinned `test` dependencies.
 
-* **13 failures need a pinned dependency or a Windows privilege.** `tzdata==2026.6` is a
-  pinned dependency of the `scheduler` extra, and Windows has no system timezone
-  database; the package is not installed in this interpreter, so the twelve scheduler
-  tests fail with the project's own *"Unknown timezone: 'UTC' ... the tzdata package is
-  required"* refusal. One more test needs the Windows *"Create symbolic links"*
-  privilege (`WinError 1314`). Nothing was installed here, because this task forbade
-  it. The repository's own `tests/conftest.py` installs the package **only** on a CI
-  runner and never on a developer's machine.
-* The full suite therefore ends with those thirteen failures, and nothing else.
+The two file-symlink tests were made independent of that host setup upstream in
+`e96cc7a`: they now skip explicitly on Windows privilege 1314 and on unsupported
+filesystems, while the metadata-driven refusal-before-IO regressions still run.
+
+* **`python -m pytest -q` with the project `.venv`: 2570 passed, 36 skipped, 0 failed**
+  in 386.41s on the merged tree at `1a3893e`.
+* The Dot subset with the same interpreter: **94 passed** in 60.85s.
 
 ---
 

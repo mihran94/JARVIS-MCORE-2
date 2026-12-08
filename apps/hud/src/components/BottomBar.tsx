@@ -5,7 +5,10 @@ interface BottomBarProps {
   busy: boolean;
   stopPending?: boolean;
   canCancelTask: boolean;
-  onOpenVoice: () => void;
+  audioDockRef?: (element: HTMLDivElement | null) => void;
+  onAttachments?: () => void;
+  attachmentCount?: number;
+  attachmentsArmed?: boolean;
   geminiReady?: boolean;
   chatMode?: boolean;
   onChatMode?: (enabled: boolean) => void;
@@ -20,7 +23,10 @@ export function BottomBar({
   busy,
   stopPending = false,
   canCancelTask,
-  onOpenVoice,
+  audioDockRef,
+  onAttachments,
+  attachmentCount = 0,
+  attachmentsArmed = false,
   geminiReady = false,
   chatMode = false,
   onChatMode,
@@ -65,7 +71,8 @@ export function BottomBar({
   }, []);
 
   return (
-    <footer className="bottombar" ref={footerRef}>
+    <footer className="bottombar" ref={footerRef} aria-labelledby="command-title">
+      <h2 id="command-title">Command</h2>
       <form
         className="command"
         autoComplete="off"
@@ -99,13 +106,16 @@ export function BottomBar({
           onChange={(event) => onChatMode?.(event.target.value === 'chat')}>
           <option value="chat">Gemini Chat</option><option value="task">Task</option>
         </select>}
-        <button type="button" className="btn voice-trigger" onClick={onOpenVoice}>Voice</button>
         <button type="submit" className="btn primary" disabled={busy || value.trim().length === 0}>
-          Send
+          {attachmentsArmed && geminiReady && chatMode ? 'Send with files' : 'Send'}
         </button>
       </form>
 
       <div className="dock-tools">
+        <div className="audio-dock" ref={audioDockRef} role="group" aria-label="Audio controls" />
+        {onAttachments && <button type="button" className="btn" onClick={onAttachments}>
+          {attachmentCount ? `Attach (${attachmentCount})` : 'Attach'}
+        </button>}
         <button
           type="button"
           className="btn"

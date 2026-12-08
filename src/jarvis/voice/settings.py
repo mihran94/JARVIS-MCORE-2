@@ -199,6 +199,11 @@ class ProviderSettingsService:
             return 'the spending cap is zero and a request on this path can incur charges'
         return ''
 
+    def request_coding_draft(self, provider_id: str, message: str) -> dict[str, Any]:
+        from ..providers.reply_probe import probe_provider_reply
+
+        return probe_provider_reply(provider_id, self._credentials.get, message, coding_draft=True)
+
     # ------------------------------------------------------------------- writes
     def set_authorised(self, provider_id: str, value: bool) -> ProviderSettings:
         """The owner's switch for one provider."""

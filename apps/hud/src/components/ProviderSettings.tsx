@@ -7,6 +7,9 @@ interface ProviderSettingsProps {
   onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
 }
 
+const CODING_KEY = 'jarvis.coding.provider';
+const CODING_LABELS: Record<string, string> = {minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq'};
+
 const PROVIDER_ORDER = ['gemini_live', 'minimax', 'openai', 'groq', 'local'];
 
 function order(rows: ProviderSettings[]): ProviderSettings[] {
@@ -27,6 +30,9 @@ function order(rows: ProviderSettings[]): ProviderSettings[] {
  */
 export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
   const [rows, setRows] = useState<ProviderSettings[]>([]);
+  const [coding, setCoding] = useState(() => {
+    try { return localStorage.getItem(CODING_KEY) ?? ''; } catch { return ''; }
+  });
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
@@ -91,30 +97,59 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
     return <p className="muted">Reading the provider settings…</p>;
   }
 
-  return (
-    <div className="provider-settings">
-      {rows.map((row) => (
+  const options = rows.filter(row => Object.hasOwn(CODING_LABELS, row.provider_id));
+  const primary = rows.find(row => row.provider_id === 'gemini_live');
+  const secondary = options.find(row => row.provider_id === coding);
+  const fields = (row: ProviderSettings) => (
         <section className="provider-row" key={row.provider_id} data-testid={'provider-' + row.provider_id}>
           <div className="row-head">
             <span>
-              {row.title}
-              {row.is_primary ? ' (primary)' : ''}
+              {row.provider_id === 'gemini_live' ? 'Gemini Live · Primary' : CODING_LABELS[row.provider_id]}
             </span>
             <span className="badge" data-s={row.owner_enabled ? 'RUNNING' : 'BLOCKED'}>
               {row.owner_enabled ? 'enabled' : 'disabled'}
             </span>
           </div>
-          <div className="muted">
-            credential: {row.credential} · transport: {row.transport_available ? 'wired' : 'not wired'} ·
-            live audio: {row.live_audio ? 'yes' : 'no'} · languages: {row.languages.join(', ') || 'none'}
-          </div>
-          {row.free_tier_verified && <p className="notice" data-kind="ok">Verified Free tier · Gemini Chat and Voice enabled</p>}
-          <div className="muted">
-            spending cap: {row.spending_cap} · spent: {row.spent} · a request on this path{' '}
-            {row.can_incur_charges ? 'can incur charges' : 'is free'}
-          </div>
-          {row.blocked_reason && !row.free_tier_verified ? <div className="not-configured">blocked: {row.blocked_reason}</div> : null}
+          <p className="muted">{row.provider_id === 'gemini_live'
+            ? row.free_tier_verified && row.owner_enabled ? 'Free-tier voice and conversation configured.' : 'Voice and conversation. Verify the Free tier before use.'
+            : 'Use the main chat for coding requests. Nothing is sent from Settings.'}</p>
           <div className="provider-actions">
+            <label className="visually-hidden" htmlFor={'key-' + row.provider_id}>
+              API key for {row.provider_id === 'gemini_live' ? 'Gemini' : CODING_LABELS[row.provider_id]}
+            </label>
+            <input
+              id={'key-' + row.provider_id}
+              className="cap-input"
+              type="password"
+              autoComplete="off"
+              placeholder={row.credential === 'present' ? 'stored — type to replace' : 'credential'}
+              value={credentials[row.provider_id] ?? ''}
+              onChange={(event) =>
+                setCredentials((previous) => ({ ...previous, [row.provider_id]: event.target.value }))
+              }
+            />
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy || !(credentials[row.provider_id] ?? '').trim()}
+              onClick={() => {
+                const value = (credentials[row.provider_id] ?? '').trim();
+                if (!value) {
+                  onNotice('warn', 'Paste the credential first.');
+                  return;
+                }
+                void change(row.provider_id, { credential: value }).then(() =>
+                  setCredentials((previous) => ({ ...previous, [row.provider_id]: '' })),
+                );
+              }}
+            >
+              Save
+            </button>
+          </div>
+          <details className="provider-advanced">
+            <summary>Advanced</summary>
+            <p className="muted">Credential: {row.credential} · spending cap: {row.spending_cap} · {row.spending_cap === 0 ? 'Paid requests blocked' : 'Paid requests can use this cap'}</p>
+            <div className="provider-actions">
             <button
               type="button"
               className="btn small"
@@ -152,37 +187,6 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
             >
               Save the cap
             </button>
-            <label className="visually-hidden" htmlFor={'key-' + row.provider_id}>
-              Credential for {row.title}
-            </label>
-            <input
-              id={'key-' + row.provider_id}
-              className="cap-input"
-              type="password"
-              autoComplete="off"
-              placeholder={row.credential === 'present' ? 'stored — type to replace' : 'credential'}
-              value={credentials[row.provider_id] ?? ''}
-              onChange={(event) =>
-                setCredentials((previous) => ({ ...previous, [row.provider_id]: event.target.value }))
-              }
-            />
-            <button
-              type="button"
-              className="btn small"
-              disabled={busy}
-              onClick={() => {
-                const value = (credentials[row.provider_id] ?? '').trim();
-                if (!value) {
-                  onNotice('warn', 'Paste the credential first.');
-                  return;
-                }
-                void change(row.provider_id, { credential: value }).then(() =>
-                  setCredentials((previous) => ({ ...previous, [row.provider_id]: '' })),
-                );
-              }}
-            >
-              Save the credential
-            </button>
             {row.credential === 'present' ? (
               <button
                 type="button"
@@ -202,9 +206,30 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
             >
               Check
             </button>
-          </div>
+            </div>
+          </details>
         </section>
-      ))}
+  );
+
+  return (
+    <div className="provider-settings">
+      <h4>Voice &amp; conversation</h4>
+      {primary ? fields(primary) : <p>Gemini Live is unavailable.</p>}
+      <h4>Coding &amp; creative</h4>
+      <label className="mic-input">Add provider
+        <select value={secondary?.provider_id ?? ''} disabled={busy} onChange={(event) => {
+          const value = event.target.value;
+          if (value && !options.some(row => row.provider_id === value)) return;
+          setCoding(value);
+          setCredentials({});
+          try { localStorage.setItem(CODING_KEY, value); }
+          catch { onNotice('warn', 'Provider choice could not be saved for next time.'); }
+        }}>
+          <option value="">Select a provider</option>
+          {options.map(row => <option key={row.provider_id} value={row.provider_id}>{CODING_LABELS[row.provider_id]}</option>)}
+        </select>
+      </label>
+      {secondary && fields(secondary)}
     </div>
   );
 }

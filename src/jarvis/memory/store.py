@@ -290,7 +290,8 @@ class MemoryStore:
                 'version = version + 1 WHERE memory_id = ? AND owner_id = ?',
                 (content, _dumps(list(flags)), stamp, memory_id, self.owner_id),
             )
-        self.index.reindex_document(memory_id, content)
+        if existing.category is not MemoryCategory.PRIVATE_NOTE:
+            self.index.reindex_document(memory_id, content)
         item = self.get(memory_id)
         self._audit('memory.corrected', item, {'version': item.version})
         return item
@@ -376,6 +377,7 @@ class MemoryStore:
         trust: TrustLevel | None = None,
         source: MemorySource | None = None,
         role: MemoryRole | None = None,
+        text_contains: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[MemoryItem]:
@@ -394,6 +396,9 @@ class MemoryStore:
                 params.append(value.value if hasattr(value, 'value') else value)
         clauses.append('owner_id = ?')
         params.append(self.owner_id)
+        if text_contains:
+            clauses.append('instr(lower(content), lower(?)) > 0')
+            params.append(text_contains)
         where = f' WHERE {" AND ".join(clauses)}'
         params.extend([limit, offset])
         rows = self.db.query(
@@ -482,7 +487,8 @@ class MemoryStore:
                 f'VALUES ({", ".join("?" * len(_COLUMNS))})',
                 values,
             )
-        self.index.index_document(item.memory_id, item.content)
+        if item.category is not MemoryCategory.PRIVATE_NOTE:
+            self.index.index_document(item.memory_id, item.content)
 
     def _audit(self, event: str, item: MemoryItem, metadata: dict[str, Any]) -> None:
         if self.audit is None:

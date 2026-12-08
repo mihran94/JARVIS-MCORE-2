@@ -9,6 +9,9 @@ quota unknown.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 LINK = 'https://chatgpt.com/c/9f1c2d3e-4b5a-6789-abcd-ef0123456789'
@@ -130,6 +133,34 @@ def test_the_fallback_route_keeps_an_unknown_quota_unknown(api_client) -> None:
     assert remote, 'the voice alternatives must be listed'
     assert all(item['quota'] == 'unknown' for item in remote)
     assert all(item['request_preview'] == 'suggest one improvement' for item in body['alternatives'])
+
+
+def test_the_fallback_route_reports_the_owners_own_configuration(api_client, app) -> None:
+    """The route must read the owner's settings, or no alternative can be approved."""
+    root = Path(app.root)
+    (root / 'providers.json').write_text(
+        json.dumps({'gemini_live': {'authorised': True, 'cap': 5.0}}),
+        encoding='utf-8',
+    )
+    (root / 'credentials.json').write_text(
+        json.dumps({'voice:gemini_live': {'credential': 'present'}}),
+        encoding='utf-8',
+    )
+    client, csrf = api_client
+
+    response = post(
+        client,
+        csrf,
+        '/api/dot/fallback',
+        {'current_provider_id': 'gemini_live', 'request_text': 'suggest one improvement'},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    gemini = next(item for item in body['alternatives'] if item['provider_id'] == 'gemini_live')
+    assert gemini['configured'] is True
+    assert gemini['usable_now'] is True
+    assert 'present' not in response.text
 
 
 def test_the_fallback_route_stops_on_a_reported_limit(api_client) -> None:

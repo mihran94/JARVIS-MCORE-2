@@ -4,6 +4,7 @@ import { api, HudError } from '../api';
 import type { SelfDevBundle, SelfDevGap, SelfDevProviderInfo } from '../types';
 
 interface SelfDevPanelProps {
+  providerOnly?: 'codex';
   onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
 }
 
@@ -14,10 +15,12 @@ const STATUS_TONE: Record<string, string> = {
   unimplemented: 'BLOCKED',
 };
 
-export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
+export function SelfDevPanel({ onNotice, providerOnly }: SelfDevPanelProps) {
   const [gaps, setGaps] = useState<SelfDevGap[]>([]);
   const [providers, setProviders] = useState<SelfDevProviderInfo[]>([]);
-  const [selectedProvider, setSelectedProvider] = useState('mock');
+  const [providerChoice, setSelectedProvider] = useState('mock');
+  const selectedProvider = providerOnly ?? providerChoice;
+  const selectedInfo = providers.find(p => p.provider_id === selectedProvider);
   const [bundle, setBundle] = useState<SelfDevBundle | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,9 +41,10 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
   }, [refresh]);
 
   const run = async (gapId?: string) => {
+    if (providerOnly && !selectedInfo?.available) return;
     setBusy(true);
     try {
-      const result = await api.runSelfDev({ gap_id: gapId ?? null, provider_id: selectedProvider, max_retries: 1 });
+      const result = await api.runSelfDev({ gap_id: gapId ?? null, provider_id: selectedProvider, max_retries: providerOnly ? 0 : 1 });
       setBundle(result);
       if (result.status === 'prepared') {
         onNotice('ok', `Change bundle prepared in ${result.workspace}. Owner review is required; nothing was activated.`);
@@ -62,7 +66,8 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
 
   return (
     <section className="panel block" aria-label="Self development">
-      <h2>Self-development</h2>
+      <h2>{providerOnly ? 'Codex' : 'Self-development'}</h2>
+      {providerOnly && <p className="not-configured">{selectedInfo?.available ? 'Codex available for a reviewed change bundle.' : selectedInfo?.detail ?? 'Codex readiness not reported.'}</p>}
       <p className="muted">
         Prepares a verified change bundle in an isolated worktree. It never commits to the runtime
         branch, merges, pushes, activates or deploys.
@@ -75,7 +80,7 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
         </span>
       </div>
       <div className="chip-row">
-        {providers.map((provider) => (
+        {providers.filter(provider => !providerOnly || provider.provider_id === providerOnly).map((provider) => (
           <button
             key={provider.provider_id}
             type="button"
@@ -89,7 +94,9 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
         ))}
       </div>
 
-      <h3>Missing capabilities</h3>
+      <details className="workspace-technical">
+      <summary>Blueprint checks needing evidence ({actionable.length})</summary>
+      <p className="muted">This checklist is an evidence inventory, not a live check of your PC.</p>
       {actionable.length === 0 ? (
         <p className="not-configured">No low-risk missing capability was found.</p>
       ) : (
@@ -101,7 +108,7 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
                   {gap.requirement_id} {gap.title}
                 </span>
                 <span className="badge" data-s={STATUS_TONE[gap.status] ?? 'BLOCKED'}>
-                  {gap.status}
+                  {gap.status === 'unimplemented' ? 'No evidence recorded' : 'Partial evidence'}
                 </span>
               </div>
               <div className="muted">{gap.reason}</div>
@@ -109,7 +116,7 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
                 <button
                   type="button"
                   className="btn small"
-                  disabled={busy}
+                  disabled={busy || (Boolean(providerOnly) && !selectedInfo?.available)}
                   onClick={() => void run(gap.gap_id)}
                 >
                   Prepare change bundle
@@ -120,7 +127,9 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
         </ul>
       )}
 
-      <h3>Verified by tests</h3>
+      </details>
+      <details className="workspace-technical">
+      <summary>Recorded automated tests ({implemented.length})</summary>
       <ul className="list">
         {implemented.map((gap) => (
           <li key={gap.gap_id}>
@@ -135,6 +144,7 @@ export function SelfDevPanel({ onNotice }: SelfDevPanelProps) {
         ))}
       </ul>
 
+      </details>
       {bundle ? (
         <>
           <h3>Latest change bundle</h3>
