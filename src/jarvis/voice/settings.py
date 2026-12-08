@@ -200,8 +200,26 @@ class ProviderSettingsService:
         return ''
 
     def request_coding_draft(self, provider_id: str, message: str) -> dict[str, Any]:
+        """Prepare a coding draft through a supported provider.
+
+        The provider's own switch and spending cap are checked **before** the call, so
+        a disabled provider or a zero cap is refused here rather than billed for.
+        """
+        from ..core.errors import Refused
         from ..providers.reply_probe import probe_provider_reply
 
+        row = self.settings_for(provider_id)
+        if not row.credential_present:
+            raise Refused(f'{provider_id} has no saved credential', code='coding_credential_missing')
+        if not row.owner_enabled:
+            raise Refused(
+                f'{provider_id} is not enabled for this owner', code='coding_provider_disabled'
+            )
+        if row.can_incur_charges and row.spending_cap <= 0.0:
+            raise Refused(
+                f'{provider_id} has a zero spending cap, so a request on this path can incur charges',
+                code='coding_budget_blocked',
+            )
         return probe_provider_reply(provider_id, self._credentials.get, message, coding_draft=True)
 
     # ------------------------------------------------------------------- writes

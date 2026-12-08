@@ -216,6 +216,23 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         return response
 
     # ------------------------------------------------------------------ reads
+    def coding_gate() -> Any:
+        """The server-owned coding draft gate, built once per API.
+
+        It lives on the API state rather than in the browser, so the pending draft
+        survives between the preview and the send and cannot be replaced by a client.
+        """
+        gate = getattr(api.state, 'coding_drafts', None)
+        if gate is None:
+            from ..providers.coding_draft import CodingDraftGate
+
+            def send(draft: Any) -> dict[str, Any]:
+                return app.provider_settings.request_coding_draft(draft.provider_id, draft.text)
+
+            gate = CodingDraftGate(send=send)
+            api.state.coding_drafts = gate
+        return gate
+
     @api.get('/api/capabilities')
     def capabilities() -> dict[str, Any]:
         return app.orchestrator.capabilities()
@@ -275,15 +292,48 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             'spending_cap_total': round(sum(row['spending_cap'] for row in rows), 6),
         }
 
-    @api.post('/api/providers/{provider_id}/coding-draft')
-    def request_coding_draft(provider_id: str, body: dict[str, Any]) -> Any:
+    @api.post('/api/providers/{provider_id}/coding-preview')
+    def request_coding_preview(provider_id: str, body: dict[str, Any]) -> Any:
+        """Record the exact coding request and show it. Nothing is sent.
+
+        The server owns the pending draft, so the text the owner reads is the text that
+        will be sent - and only that text. The approval id is what authorises the send.
+        """
         if app.repos.is_stopped():
             return _error('stopped', 'Emergency stop is engaged.', 409)
         if provider_id not in {'minimax', 'openai', 'groq'}:
             return _error('unsupported_provider', 'Select a supported coding provider.', 400)
         if set(body) != {'message'} or not isinstance(body['message'], str) or not body['message'].strip() or len(body['message']) > 3000:
             return _error('request_invalid', 'Enter a coding request of 1 to 3000 characters.', 422)
-        return app.provider_settings.request_coding_draft(provider_id, body['message'])
+        draft = coding_gate().preview(provider_id=provider_id, text=body['message'])
+        return {
+            'approval_id': draft.approval_id,
+            'provider_id': draft.provider_id,
+            'destination': draft.destination,
+            'text': draft.text,
+            'redactions': list(draft.redactions),
+            'sent': False,
+            'note': 'This is the exact text that will be sent. Nothing was sent.',
+        }
+
+    @api.post('/api/providers/{provider_id}/coding-draft')
+    def request_coding_draft(provider_id: str, body: dict[str, Any]) -> Any:
+        """Send a recorded coding request once, with the owner's approval.
+
+        The request body carries the approval id, not the text: the server sends what it
+        recorded, so a caller cannot send a message the owner never saw.
+        """
+        if app.repos.is_stopped():
+            return _error('stopped', 'Emergency stop is engaged.', 409)
+        if provider_id not in {'minimax', 'openai', 'groq'}:
+            return _error('unsupported_provider', 'Select a supported coding provider.', 400)
+        if set(body) != {'approval_id'} or not isinstance(body['approval_id'], str) or not body['approval_id']:
+            return _error('request_invalid', 'Send the approval id of a prepared draft.', 422)
+        try:
+            result = coding_gate().send(body['approval_id'])
+        except Refused as exc:
+            return _error(exc.code, exc.message, 403)
+        return result
 
     @api.post('/api/providers/{provider_id}')
     def update_provider(provider_id: str, body: ProviderSettingsRequest) -> dict[str, Any]:
@@ -746,6 +796,23 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         result = operations[body.operation](body.target)
         return {'operation': body.operation, 'adapter_id': body.adapter_id, 'result': result,
                 'note': 'Local observation only. Screen content is untrusted data; no provider call.'}
+
+    @api.post('/api/control/window/pilot')
+    def window_pilot(body: EngineObserveRequest) -> dict[str, Any]:
+        """Observe exactly one window the owner chose, read-only.
+
+        This is a pilot: it reads one named window's structure and nothing else. It
+        never captures the screen, never reads pixels and never acts. It goes through
+        the ordinary control session, so the consent, scope, expiry and lease guards
+        apply, and it stops when Emergency Stop is engaged.
+        """
+        from ..control.pilot import observe_one
+        from ..control.sdk import ComputerUseEngine
+
+        if app.repos.is_stopped():
+            raise Refused('Emergency Stop blocks observation', code='emergency_stopped')
+        engine = ComputerUseEngine(app.control, adapter_id=body.adapter_id, orchestrator=app.orchestrator)
+        return observe_one(engine, body.target)
 
     @api.get('/api/control/status')
     def control_status() -> dict[str, Any]:

@@ -417,6 +417,15 @@ it('opens Browser and Codex as separate routes without a task or fallback', asyn
 
 it('previews a named coding request and sends it only once after exact confirmation', async () => {
   const calls = stubFetch({
+    '/api/providers/minimax/coding-preview': {
+      approval_id: 'approval-1',
+      provider_id: 'minimax',
+      destination: 'https://api.minimax.io/v1/chat/completions',
+      text: 'Propose a concise, reviewable software change.',
+      redactions: [],
+      sent: false,
+      note: 'This is the exact text that will be sent. Nothing was sent.',
+    },
     '/api/providers/minimax/coding-draft': { status: 'Draft received', model: 'fixture', reply: 'Suggested change' },
   });
   render(<App />);
@@ -426,9 +435,14 @@ it('previews a named coding request and sends it only once after exact confirmat
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   };
   const writes = () => calls.mock.calls.filter(([url]) => String(url).endsWith('/coding-draft'));
+  const previews = () => calls.mock.calls.filter(([url]) => String(url).endsWith('/coding-preview'));
   submit('Jarvis, ask MiniMax for code to rename a demo label');
   const preview = await screen.findByText(/Draft for MiniMax \(not sent\)/);
+  // The preview is a read: it prepares the request and sends nothing.
+  expect(previews()).toHaveLength(1);
   expect(writes()).toHaveLength(0);
+  // The owner reads the server's copy of the text, not a local approximation.
+  expect(preview.textContent).toContain('Propose a concise, reviewable software change.');
   const confirmation = preview.textContent?.match(/\/send-code \d+/)?.[0];
   expect(confirmation).toBeTruthy();
   submit(confirmation!);

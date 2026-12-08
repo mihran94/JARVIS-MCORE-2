@@ -403,6 +403,20 @@ def capture(
                         timeout=30_000,
                     )
                     if mode == "compact":
+                        toggle = page.locator('[data-testid="mode-toggle"]')
+                        if not toggle.count():
+                            # This build has no view-mode toggle, so the corner view
+                            # cannot be driven. That is recorded as a failed check
+                            # with its reason, and the rest of the sheet continues.
+                            sheet.add(
+                                f"{width}x{height}",
+                                mode,
+                                "compact_view",
+                                False,
+                                "this build has no view-mode toggle, so the corner view "
+                                "could not be driven",
+                            )
+                            continue
                         page.click('[data-testid="mode-toggle"]')
                         page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
                     elif page.locator('[data-testid="compact-corner"]').count():

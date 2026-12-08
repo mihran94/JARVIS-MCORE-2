@@ -2,8 +2,9 @@
 
 import json
 import re
-from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
 from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -83,7 +84,8 @@ def _run(spec, get_key, message, coding_draft):
     except HTTPError as exc:
         try:
             data=json.loads(exc.read(65536))
-            if not isinstance(data,dict): data={}
+            if not isinstance(data,dict):
+                data={}
             return name,classify(exc.code,data)
         except Exception:
             return name,classify(exc.code,{})

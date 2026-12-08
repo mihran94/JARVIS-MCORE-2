@@ -62,7 +62,7 @@ export default function App() {
   const [chatMode, setChatMode] = useState(true);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const turnSequence = useRef(0);
-  const codingReview = useRef<{ id: number; provider: string; label: string; message: string; expires: number } | null>(null);
+  const codingReview = useRef<{ id: number; provider: string; label: string; approvalId: string; message: string; expires: number } | null>(null);
   const studioVoicePending = useRef<number | null>(null);
   const [audioDock, setAudioDock] = useState<HTMLDivElement | null>(null);
   const [voiceSessionActive, setVoiceSessionActive] = useState(false);
@@ -400,7 +400,7 @@ export default function App() {
         }
         void guarded(async () => {
           try {
-            const response = await api.requestCodingDraft(draft.provider, draft.message);
+            const response = await api.requestCodingDraft(draft.provider, draft.approvalId);
             reply(response.reply
               ? draft.label + ': ' + response.status + ' (' + response.model + ')\n\n' + response.reply + '\n\nDraft only. No files were changed.'
               : draft.label + ': ' + response.status + '. No provider was substituted.');
@@ -432,8 +432,27 @@ export default function App() {
         }
         const label = providers[target];
         const message = 'Propose a concise, reviewable software change for the request below. Return code or a patch and relevant tests for human review; do not claim changes were applied.\n\n' + goal;
-        codingReview.current = { id, provider: target, label, message, expires: Date.now() + 120000 };
-        reply('Draft for ' + label + ' (not sent). Only the text below will be shared; no files or chat history.\n\n' + message + '\n\nTo send once, type /send-code ' + id + ' within two minutes.');
+        void guarded(async () => {
+          try {
+            // The server records the request and answers with the exact text that will
+            // be sent. The owner reads that copy, so what is shown is what goes out.
+            const preview = await api.previewCodingDraft(target, message);
+            codingReview.current = {
+              id,
+              provider: target,
+              label,
+              approvalId: preview.approval_id,
+              message: preview.text,
+              expires: Date.now() + 120000,
+            };
+            reply('Draft for ' + label + ' (not sent). Only the text below will be shared; no files or chat history.\n\n'
+              + preview.text
+              + (preview.redactions.length ? '\n\nRemoved before sending: ' + preview.redactions.join(', ') + '.' : '')
+              + '\n\nTo send once, type /send-code ' + id + ' within two minutes.');
+          } catch (error) {
+            reply(error instanceof Error ? error.message + ' Not retried.' : 'No draft prepared. Not retried.');
+          }
+        });
         return;
       }
 

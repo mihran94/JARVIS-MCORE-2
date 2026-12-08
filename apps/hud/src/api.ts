@@ -17,6 +17,7 @@ import type {
   ControlSession,
   ControlStatus,
   ControlTarget,
+  CodingPreview,
   ProviderSettings,
   ProviderSettingsRequest,
   SessionInfo,
@@ -260,9 +261,15 @@ export const api = {
   // ---------------------------------------------------------------- providers
   providers: () =>
     request<{ providers: ProviderSettings[]; live_requests_possible: boolean }>('/api/providers'),
-  requestCodingDraft: (providerId: string, message: string) =>
+  previewCodingDraft: (providerId: string, message: string) =>
+    request<CodingPreview>(
+      `/api/providers/${encodeURIComponent(providerId)}/coding-preview`,
+      { method: 'POST', body: JSON.stringify({ message }) },
+    ),
+  requestCodingDraft: (providerId: string, approvalId: string) =>
     request<{ status: string; model: string | null; reply: string | null }>(
-      `/api/providers/${encodeURIComponent(providerId)}/coding-draft`, { method: 'POST', body: JSON.stringify({ message }) },
+      `/api/providers/${encodeURIComponent(providerId)}/coding-draft`,
+      { method: 'POST', body: JSON.stringify({ approval_id: approvalId }) },
     ),
   updateProvider: (providerId: string, body: ProviderSettingsRequest) =>
     request<{ provider: ProviderSettings }>(`/api/providers/${encodeURIComponent(providerId)}`, {
