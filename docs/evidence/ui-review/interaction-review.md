@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `7c44458e090d9d362c23b1324aca52486b1f10ca`
-**Backend:** http://127.0.0.1:50623/
+**Build SHA:** `c2f70f771bd4470e62a19dc7381e847dfda81fb4`
+**Backend:** http://127.0.0.1:52202/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 23 passed, 0 failed, 23 total.
@@ -10,27 +10,8 @@
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/components/TopBar.tsx`
-- ` M apps/hud/src/derive.ts`
-- ` M apps/hud/src/design/look.ts`
-- ` M apps/hud/src/styles.css`
-- ` M docs/KNOWN_ISSUES.md`
-- ` M docs/MARK58_PARITY_MATRIX.md`
-- ` M docs/TEST_EVIDENCE.md`
 - ` M docs/evidence/ui-review-look/contact-sheet.svg`
 - ` M docs/evidence/ui-review-look/ui-review.md`
-- `?? apps/hud/src/__tests__/ArcCore.test.tsx`
-- `?? apps/hud/src/__tests__/HudDock.test.tsx`
-- `?? apps/hud/src/__tests__/RingGauge.test.tsx`
-- `?? apps/hud/src/__tests__/dock.test.ts`
-- `?? apps/hud/src/__tests__/gauge.test.ts`
-- `?? apps/hud/src/components/ArcCore.tsx`
-- `?? apps/hud/src/components/HudDock.tsx`
-- `?? apps/hud/src/components/RingGauge.tsx`
-- `?? apps/hud/src/design/dock.ts`
-- `?? apps/hud/src/design/gauge.ts`
-- `?? tests/security/test_hud_arc_core.py`
 
 ## Results
 
@@ -56,7 +37,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 50623 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 52202 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
