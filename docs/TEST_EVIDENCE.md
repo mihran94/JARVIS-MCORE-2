@@ -888,3 +888,117 @@ system Notepad is a known application on Windows and is not known on Linux, so t
 evidence behind its row is spelled differently. The assertion now states the rule
 that does not depend on the platform - a simulated exercise never upgrades a
 capability status and the evidence is never a live exercise.
+
+# Session evidence - 2026-12-08, the one-window HUD: the Arc Core, the ring gauges and the dock
+
+Branch `feature/mark58-parity-audit` in the isolated working copy
+`jarvis-mcore-2-mark58`. The live checkout was not touched.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` (HUD) | **PASS** - no errors |
+| `npm run test` (HUD, vitest) | **PASS** - **174 passed**, 0 failed (132 before this slice; 42 new) |
+| `npm run build` (HUD) | **PASS** - 64 modules, `dist/` written |
+| `pytest -q -p no:randomly` (backend, project venv) | **PASS** - **2623 passed, 36 skipped, 0 failed** (2610 before this slice; 13 new gates) |
+| `ruff check src tests scripts` | **PASS** - all checks passed |
+| `python scripts/hud_ui_review.py --out docs/evidence/ui-review` | **PASS** - **95 passed, 0 failed, 95 checks** (66/4 of 70 before this slice) |
+| `python scripts/hud_ui_review.py --out docs/evidence/ui-review-look --look-file ...` | **PASS** - **95 passed, 0 failed, 95 checks** |
+| `python scripts/hud_interaction_review.py --out docs/evidence/ui-review` | **PASS** - **23 passed, 0 failed, 23 checks** |
+
+Both UI sheets were captured against the **real** JARVIS backend, started by the
+review script itself, with the owner session opened from the one-time URL. The
+Mark 58 side of the comparison is read from the archive's source and README and
+is labelled as such; the reference was never rendered, because PyQt6 is absent
+and was not installed.
+
+## The new tests and what they prove
+
+**`apps/hud/src/__tests__/gauge.test.ts`** (8 cases): the dial is 27 segments
+over 270°, starting at 225° so the mouth is open at the bottom; the segments
+light up to the value (50 % lights 14 of 27); a missing reading lights nothing
+and reads `N/A`; the dial turns amber at exactly 85 % and not at 84.9 %; a
+reading is clamped into the dial; a point at 0° is east and north is up; and an
+arc that falls in angle is drawn clockwise, the way the dial is read.
+
+**`apps/hud/src/__tests__/dock.test.ts`** (6 cases): the dock is the six named
+buttons in order; every button has a drawer and a title; the drawer rule
+replaces the open drawer, closes the drawer that is pressed again, and never
+names two drawers at once.
+
+**`apps/hud/src/__tests__/RingGauge.test.tsx`** (8 cases): the component draws
+27 segments, lights 14 of them at 50 %, shows the figure in the middle and the
+label in the mouth, turns amber at 85 %, stays plain at 84 %, lights nothing and
+says `N/A` without a reading, names its reading for a screen reader, and takes a
+figure other than a percentage.
+
+**`apps/hud/src/__tests__/ArcCore.test.tsx`** (7 cases): the core draws the
+bearing scale with eight degree labels, the 60-part segmented ring, the radar
+sweep, two tilted orbits and three broken rings; it draws two load arcs, CPU on
+the left and memory on the right, with their figures standing inside them; a
+machine that has not been read lights no arc at all; the name is written in the
+gap and the state is written once, not twice; and the voice line is green while
+it listens, amber while JARVIS speaks and idle otherwise.
+
+**`apps/hud/src/__tests__/HudDock.test.tsx`** (12 cases): the dock is the six
+round buttons with their words; pressing a button opens its drawer; pressing
+the open button again closes it; one drawer is shown at a time; the drawer
+stands inside the slot of the button that opened it; it wears the shared
+overlay frame; it closes from its own close button and with Escape, and Escape
+while the dock is closed does nothing; the open button says so through
+`aria-expanded`; and a drawer with no content shows nothing.
+
+**`tests/security/test_hud_arc_core.py`** (13 gates): the dial's numbers are
+the documented ones and the amber threshold is 85 %; a gauge without a reading
+lights nothing; the gauge wears its figure, its label, its hairline and its
+glow; the core draws every part the reference names and exactly two load arcs;
+the core has no timer, no random value and is fed the backend's CPU and memory
+readings; the gauges are fed the backend too and an unread load stays empty;
+the core's turning parts run only under `prefers-reduced-motion: no-preference`
+and are stopped by both the reduced-motion media query and a still LOOK; the
+dock is the six named buttons; the dock shows one drawer at a time; the drawer
+opens upward over its button; the drawer wears the shared frame; and the
+settings panel and the dock drawer are the window's only two pop-ups, so
+opening one closes the other.
+
+## What the sheet now measures that it did not before
+
+The sheet measures the same seven rows per view as before - overflow, the
+emergency stop rendered, the emergency stop inside the viewport, the command
+input reachable, no control clipped, no element escaping its panel, and no
+script error - at the same five viewports, and it now also **opens every dock
+drawer and measures it**. Two things changed:
+
+* **The four failures are gone.** The `span.core-orbit` overhang that used to
+  fail at four of the five viewports was the small core lens in the workspace.
+  The workspace now draws the Arc Core instead, and the review passes at
+  **95 of 95** in both captures, the first clean sheet in this branch.
+* **One real defect was found and fixed by the sheet.** The first capture of
+  this slice failed five rows with `button: CONTROLS` clipped: the dock's
+  widest word did not fit inside its button. The label was measured in the
+  running browser (46.3 px of text in a 40 px content box), the button and the
+  label were given real slack, and the capture was taken again.
+* **A second real defect was found by the drawer checks.** A screenshot of a
+  closed dock cannot show that a drawer opens upward over its button, stays
+  on screen, leaves the command input clear, and never has two open at once, so
+  the sheet now opens each of the six drawers and measures it - five more
+  checks per viewport, 25 in all. At 390 px a drawer covered the command bar,
+  which is where the **Emergency Stop** lives, so the stop could not be
+  pressed while a drawer was open. The drawer is now fitted above the command
+  bar, the stop is reachable again at every viewport, and the sheet says so in
+  every row.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised`
+  and the spending cap stays at zero.
+* No real microphone, speaker, camera or desktop input. The voice line follows
+  the **phase** the backend reports - green while listening, amber while
+  speaking - because the backend sends no audio amplitude. A waveform is not
+  invented to stand in for one.
+* No Windows display scaling run, no HUD review on the owner's own screen, and
+  no Windows browser.
+* The reference was never rendered: PyQt6 is absent and was not installed, so
+  the Mark 58 side of every comparison is read from its source and README.
+

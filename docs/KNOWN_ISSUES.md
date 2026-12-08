@@ -317,14 +317,17 @@ symlink privilege either.
   rendered screen. The corner panel now has its own class, and the review measures whether
   any element escapes its panel, so the defect cannot come back unnoticed.
 
-* **The decorative core orbit still overhangs its panel.** The review sheet reports
-  `span.core-orbit` escaping its panel at four of the five viewports, in both the default
-  and the LOOK captures. The cause is deliberate: `.core-orbit` is `position: absolute`
-  with `inset: -7%` (and `-5%` inside the holographic panel), so the orbit overhangs the
-  core it belongs to, the way the reference draws its tilted orbits. The correction is a
-  **design decision** that has not been taken: either clip the decoration, or let the
-  checker exempt a decorative overhang. Nothing in this slice changes it, and it is
-  recorded here rather than guessed at.
+* **The decorative core orbit no longer overhangs the workspace.** The review sheet used to
+  report `span.core-orbit` escaping its panel at four of the five viewports, in both the
+  default and the LOOK captures. The cause was the small core lens in the workspace:
+  `.core-orbit` is `position: absolute` with `inset: -7%`, so the orbit overhangs the
+  core it belongs to, the way the reference draws its tilted orbits. The workspace now
+  draws the **Arc Core** instead, whose tilted orbits are part of the drawing rather than
+  an element that overflows its box, and the review passes at **95 of 95** in both
+  captures. The corner assistant still uses the small lens, where the overhang is inside
+  the corner's own fixed surface and escapes no panel. The design question the old entry
+  raised - clip the decoration, or exempt a decorative overhang from the checker - is
+  therefore no longer open for the workspace, and the checker was left unchanged.
 
 * **The backend prints its one-time URL before the socket is listening.** `serve` prints
   the bootstrap URL and only then calls `uvicorn.run`, so a consumer that reads the URL

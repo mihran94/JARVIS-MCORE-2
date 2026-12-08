@@ -1,6 +1,7 @@
 import type { CoreState } from '../types';
 import { ALL_STATES, UNAVAILABLE_STATES, formatTime } from '../derive';
 import { SettingsButton } from './SettingsDialog';
+import { ArcCore } from './ArcCore';
 
 interface TopBarProps {
   geminiReady?: boolean;
@@ -69,12 +70,25 @@ interface CorePanelProps {
   state: CoreState;
   detail: string;
   voiceAvailable?: boolean;
+  /** The machine's CPU load, straight from the backend. */
+  cpu?: number | null;
+  /** The machine's memory load, straight from the backend. */
+  memory?: number | null;
+  /** The live voice phase, when the microphone is open. */
+  voicePhase?: CoreState | null;
 }
 
-export function CorePanel({ state, detail, voiceAvailable = false }: CorePanelProps) {
+export function CorePanel({
+  state,
+  detail,
+  voiceAvailable = false,
+  cpu = null,
+  memory = null,
+  voicePhase = null,
+}: CorePanelProps) {
   return (
     <div className="core-summary" data-state={state}>
-      <CoreLens state={state} />
+      <ArcCore state={state} cpu={cpu} memory={memory} voicePhase={voicePhase} />
       <div className="core-copy">
         <h2>Holographic Core</h2>
         <strong className="core-label" role="status" aria-atomic="true">{state.toUpperCase()}</strong>

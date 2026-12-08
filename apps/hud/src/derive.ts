@@ -5,7 +5,7 @@
  * "no status on screen is invented" is checkable in one place.
  */
 
-import type { CoreState, StatusResponse, TaskSummary } from './types';
+import type { CoreState, StatusResponse, SystemStats, TaskSummary } from './types';
 
 /** States the Phase 1 HUD can actually enter. Listening and speaking need audio. */
 export const UNAVAILABLE_STATES: ReadonlySet<CoreState> = new Set<CoreState>(['listening', 'speaking']);
@@ -78,6 +78,43 @@ export function formatBytes(value: number | null | undefined): string {
 export function formatPercent(value: number | null | undefined): string {
   if (value === null || value === undefined) return 'not probed';
   return `${Number(value).toFixed(1)} %`;
+}
+
+/**
+ * A load the backend measured, as a percentage and as the figure behind it.
+ *
+ * A load that was not measured is `null`, never zero: a gauge that cannot
+ * read must not look like an idle machine.
+ */
+export interface Load {
+  percent: number | null;
+  text: string;
+}
+
+/** How full the system disk is. */
+export function diskLoad(system: SystemStats | null): Load {
+  const total = system?.disk_total_bytes ?? 0;
+  if (!system || total <= 0) return { percent: null, text: 'N/A' };
+  const used = Math.max(0, total - Math.max(0, system.disk_free_bytes));
+  return { percent: Math.min(100, (used / total) * 100), text: formatBytes(used) };
+}
+
+/**
+ * How full the graphics memory is.
+ *
+ * The backend measures the card's memory, not its load, so this is the one
+ * number the GPU gauge can honestly show.
+ */
+export function gpuLoad(system: SystemStats | null): Load {
+  const gpu = system?.gpu;
+  if (!gpu || gpu === 'none_detected' || gpu === 'not_probed' || gpu.length === 0) {
+    return { percent: null, text: 'N/A' };
+  }
+  const total = gpu.reduce((sum, device) => sum + Math.max(0, device.vram_total_bytes), 0);
+  const free = gpu.reduce((sum, device) => sum + Math.max(0, device.vram_free_bytes), 0);
+  if (total <= 0) return { percent: null, text: 'N/A' };
+  const used = Math.max(0, total - free);
+  return { percent: Math.min(100, (used / total) * 100), text: formatBytes(used) };
 }
 
 export function formatTime(timestamp: number | null | undefined): string {

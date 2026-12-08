@@ -299,11 +299,15 @@ def _uncommitted() -> list[str]:
     except (OSError, subprocess.SubprocessError):
         return ["the working tree could not be read"]
     # The review's own output is not an uncommitted change to the source: it is
-    # what this run produces. Everything else in the tree is listed.
+    # what this run produces. Everything else in the tree is listed - including
+    # the second capture's own folder, which is evidence just as much as the
+    # first one's.
     return [
         line
         for line in result.stdout.splitlines()
-        if line.strip() and "docs/evidence/ui-review/" not in line
+        if line.strip()
+        and "docs/evidence/ui-review/" not in line
+        and "docs/evidence/ui-review-look/" not in line
     ]
 
 
@@ -357,6 +361,51 @@ MEASURE = """
     inputVisible: Boolean(inputBox && inputBox.width > 0 && inputBox.height > 0),
     mode: document.querySelector("[data-testid='compact-corner']") ? 'compact' : 'workspace',
   };
+}
+"""
+
+
+MEASURE_DOCK = """
+async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const buttons = Array.from(document.querySelectorAll('.hud-dock-button'));
+  const results = [];
+  for (const button of buttons) {
+    button.click();
+    await sleep(220);
+    const drawer = document.querySelector('.hud-drawer');
+    const slot = button.closest('.hud-dock-slot');
+    const input = document.querySelector('#command-input');
+    let opensUpward = false;
+    let insideViewport = false;
+    let clearOfInput = true;
+    let oneAtATime = false;
+    if (drawer && slot) {
+      const box = drawer.getBoundingClientRect();
+      const slotBox = slot.getBoundingClientRect();
+      opensUpward = box.height > 0 && box.bottom <= slotBox.top + 2;
+      insideViewport = box.top >= 0 && box.bottom <= window.innerHeight + 1;
+      oneAtATime = document.querySelectorAll('.hud-drawer').length === 1;
+      if (input) {
+        const inputBox = input.getBoundingClientRect();
+        const overlaps =
+          box.left < inputBox.right && box.right > inputBox.left &&
+          box.top < inputBox.bottom && box.bottom > inputBox.top;
+        clearOfInput = !overlaps;
+      }
+    }
+    results.push({
+      id: String(button.getAttribute('data-testid') || ''),
+      visible: Boolean(drawer),
+      opensUpward: opensUpward,
+      insideViewport: insideViewport,
+      clearOfInput: clearOfInput,
+      oneAtATime: oneAtATime,
+    });
+    button.click();
+    await sleep(120);
+  }
+  return results;
 }
 """
 
@@ -477,6 +526,66 @@ def capture(
                         not problems,
                         "no error" if not problems else "; ".join(problems[:3]),
                     )
+
+                    # The dock's drawers are measured with the dock closed as
+                    # well: a drawer that opens off screen, or over the command
+                    # input, is a defect no screenshot of a closed dock would
+                    # show.
+                    if mode == "workspace":
+                        drawers = page.evaluate(MEASURE_DOCK)
+                        names = [item["id"] for item in drawers]
+                        sheet.add(
+                            label,
+                            mode,
+                            "every dock drawer opens",
+                            bool(drawers) and all(item["visible"] for item in drawers),
+                            f"{sum(1 for item in drawers if item['visible'])} of {len(drawers)} opened: {', '.join(names)}",
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "every dock drawer opens upward over its button",
+                            all(item["opensUpward"] for item in drawers),
+                            "each drawer stands above its own button"
+                            if all(item["opensUpward"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["opensUpward"]
+                            ),
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "every dock drawer stays inside the viewport",
+                            all(item["insideViewport"] for item in drawers),
+                            "all drawers are on screen"
+                            if all(item["insideViewport"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["insideViewport"]
+                            ),
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "no dock drawer covers the command input",
+                            all(item["clearOfInput"] for item in drawers),
+                            "the command input stays clear"
+                            if all(item["clearOfInput"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["clearOfInput"]
+                            ),
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "one dock drawer is open at a time",
+                            all(item["oneAtATime"] for item in drawers),
+                            "one drawer at a time"
+                            if all(item["oneAtATime"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["oneAtATime"]
+                            ),
+                        )
+                        page.wait_for_timeout(300)
 
                     name = f"{mode}-{width}x{height}.png"
                     page.screenshot(path=str(out_dir / name), full_page=False)

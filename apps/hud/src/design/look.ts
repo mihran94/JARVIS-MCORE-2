@@ -76,8 +76,8 @@ export const PALETTES: readonly PaletteChoice[] = [
   { id: 'violet', label: 'Violet', accent: COLOR.accentSecondary, secondary: COLOR.accentPrimary },
 ];
 
-/** The centres this build can draw. The Arc Core arrives with the next slice. */
-export const CENTRES: readonly { id: Centre; label: string }[] = [{ id: 'core', label: 'Core lens' }];
+/** The centres this build can draw. The Arc Core is the one this build draws. */
+export const CENTRES: readonly { id: Centre; label: string }[] = [{ id: 'core', label: 'Arc Core' }];
 
 export const PANEL_STYLES: readonly { id: PanelStyle; label: string }[] = [
   { id: 'hud', label: 'HUD modules' },

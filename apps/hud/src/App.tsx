@@ -10,8 +10,9 @@ import type {
   SystemStats,
   TaskView,
 } from './types';
-import { deriveCoreState, formatGpu, matchLocalCommand, matchStudioConfirmation } from './derive';
+import { deriveCoreState, diskLoad, formatGpu, gpuLoad, matchLocalCommand, matchStudioConfirmation } from './derive';
 import { applyLook, loadLook, saveLook, type Look } from './design/look';
+import type { DockDrawerId } from './design/dock';
 import {
   readStoredCorner,
   readStoredMode,
@@ -28,15 +29,25 @@ import { TaskDetail } from './components/TaskDetail';
 import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
 import { VoiceDialog } from './components/VoiceDialog';
 import { BottomBar } from './components/BottomBar';
+import { HudDock } from './components/HudDock';
+import { RingGauge } from './components/RingGauge';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ControlPanel } from './components/ControlPanel';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
+import { LookSettings } from './components/LookSettings';
+import { MemoryNotes } from './components/MemoryNotes';
 import { LocalDevices } from './components/LocalDevices';
 import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
 import { NewsPanel } from './components/NewsPanel';
 import { AttachmentPanel } from './components/AttachmentPanel';
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
+
+/** The sections of the settings panel. */
+type SettingsSection = 'providers' | 'workspace' | 'voice' | 'memory' | 'attachments' | 'media';
+
+/** The areas of the workspace hub. */
+type WorkspaceView = 'overview' | 'computer' | 'browser' | 'codex' | 'tasks' | 'missions' | 'development' | 'diagnostics';
 
 const POLL_INTERVAL_MS = 5000;
 const WS_RETRY_MS = 3000;
@@ -78,12 +89,15 @@ export default function App() {
   const [voiceSessionActive, setVoiceSessionActive] = useState(false);
   const [voiceInterrupt, setVoiceInterrupt] = useState(0);
   const [voicePhase, setVoicePhase] = useState<CoreState | null>(null);
-  const [settingsSection, setSettingsSection] = useState<'providers' | 'workspace' | 'voice' | 'memory' | 'attachments' | 'media'>('providers');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [memoryDraft, setMemoryDraft] = useState('');
   const [memoryQuery, setMemoryQuery] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentsArmed, setAttachmentsArmed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The dock shows one drawer at a time, and the settings panel is the other
+  // pop-up: the window never has two of them open.
+  const [dockDrawer, setDockDrawer] = useState<DockDrawerId | null>(null);
   const [look, setLook] = useState<Look>(() => loadLook(typeof localStorage === 'undefined' ? null : localStorage));
   // The view mode is remembered: the owner who left the assistant in the corner finds
   // it in the corner next time, and the one who left it in the workspace finds the
@@ -93,7 +107,7 @@ export default function App() {
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
     () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  const [workspaceView, setWorkspaceView] = useState<'overview' | 'computer' | 'browser' | 'codex' | 'tasks' | 'missions' | 'development' | 'diagnostics'>('overview');
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('overview');
   const [voiceSettingsDock, setVoiceSettingsDock] = useState<HTMLDivElement | null>(null);
   const [now, setNow] = useState(() => new Date());
 
@@ -115,6 +129,28 @@ export default function App() {
       return;
     }
     setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Unexpected error' });
+  }, []);
+
+  // One pop-up at a time. The settings panel and the dock drawer are the
+  // window's two pop-ups, and only one of them is ever open.
+  const openSettings = useCallback((section: SettingsSection, view?: WorkspaceView) => {
+    setDockDrawer(null);
+    setSettingsSection(section);
+    if (view) setWorkspaceView(view);
+    setSettingsOpen(true);
+  }, []);
+
+  const openDock = useCallback((id: DockDrawerId | null) => {
+    if (id !== null) setSettingsOpen(false);
+    setDockDrawer(id);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => undefined);
+    }
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -361,8 +397,7 @@ export default function App() {
       if (openMemory) {
         setMemoryDraft('');
         setMemoryQuery((openMemory[1] ?? '').trim().slice(0, 200));
-        setSettingsSection('memory');
-        setSettingsOpen(true);
+        openSettings('memory');
         return;
       }
       const remember = text.match(/^\/remember(?:\s+([\s\S]+))?$/i);
@@ -488,8 +523,7 @@ export default function App() {
         return;
       }
       if (studioCommand?.kind === 'open-video-workspace') {
-        setSettingsSection('media');
-        setSettingsOpen(true);
+        openSettings('media');
         reply(studioCommand.message);
         return;
       }
@@ -499,8 +533,7 @@ export default function App() {
         return;
       }
       if (/^\/(?:attach|files|folders)$/i.test(text)) {
-        setSettingsSection('attachments');
-        setSettingsOpen(true);
+        openSettings('attachments');
         reply('Files & folders opened.');
         return;
       }
@@ -523,13 +556,15 @@ export default function App() {
       if (local) {
         reply(local.message);
         if (local.kind === 'focus-tasks' || local.kind === 'show-tool-report' || local.kind === 'open-computer-use') {
-          setWorkspaceView(local.kind === 'open-computer-use' ? 'computer' : local.kind === 'focus-tasks' ? 'tasks' : 'overview');
-          setSettingsSection('workspace'); setSettingsOpen(true);
+          openSettings(
+            'workspace',
+            local.kind === 'open-computer-use' ? 'computer' : local.kind === 'focus-tasks' ? 'tasks' : 'overview',
+          );
           setNotice({ kind: 'ok', text: local.message });
           return;
         }
         if (local.kind === 'open-settings') {
-          setSettingsSection('providers'); setSettingsOpen(true);
+          openSettings('providers');
           setNotice({ kind: 'ok', text: local.message });
           return;
         }
@@ -575,10 +610,18 @@ export default function App() {
         }
       });
     },
-    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, prepareEpisode, confirmStudioEpisode, status?.stopped],
+    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, prepareEpisode, confirmStudioEpisode, status?.stopped, openSettings],
   );
 
   const core = deriveCoreState(status, connected, loaded);
+  // The view mode, read as a whole: the workspace branch below already knows
+  // it is not the corner, but the dock's screen drawer still has to say which
+  // view the owner is in.
+  const viewMode: Mode = mode;
+  // The gauges read the machine, never a guess: a load the backend did not
+  // measure stays empty.
+  const disk = diskLoad(system);
+  const gpu = gpuLoad(system);
   const devicesAvailable = connected && wsOpen && session !== null
     && session.expires_at * 1000 > now.getTime() && status?.stopped === false && !stopPending;
   const cameraEnabled = devicesAvailable && !settingsOpen && !voiceSessionActive;
@@ -668,9 +711,9 @@ export default function App() {
           corner={corner}
           onCornerChange={setCorner}
           onExpand={() => setMode('workspace')}
-          onOpenVoice={() => { setSettingsSection('voice'); setSettingsOpen(true); }}
+          onOpenVoice={() => openSettings('voice')}
           turns={turns}
-          onOpenSettings={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+          onOpenSettings={() => openSettings('providers')}
           state={core.state}
           detail={core.detail}
           stopped={status?.stopped ?? false}
@@ -694,13 +737,20 @@ export default function App() {
         provider={status?.provider ?? null}
         stopped={status?.stopped ?? false}
         now={now}
-        onOpenSettings={() => { setWorkspaceView('overview'); setSettingsSection('providers'); setSettingsOpen(true); }}
+        onOpenSettings={() => openSettings('providers', 'overview')}
       />
 
       <main className="grid prime-workspace mark-workspace" tabIndex={0} aria-label="JARVIS workspace">
 
         <section className="panel prime-assistant" aria-label="JARVIS assistant">
-          <CorePanel voiceAvailable={devicesAvailable && geminiReady} state={devicesAvailable && voicePhase ? voicePhase : core.state} detail={devicesAvailable && voicePhase ? `Voice: ${voicePhase}` : core.detail} />
+          <CorePanel
+            voiceAvailable={devicesAvailable && geminiReady}
+            state={devicesAvailable && voicePhase ? voicePhase : core.state}
+            detail={devicesAvailable && voicePhase ? `Voice: ${voicePhase}` : core.detail}
+            cpu={system?.cpu_percent ?? null}
+            memory={system?.ram_percent ?? null}
+            voicePhase={devicesAvailable ? voicePhase : null}
+          />
           <Notice notice={notice} />
         </section>
 
@@ -708,8 +758,7 @@ export default function App() {
           <ChatTranscript turns={turns} onDraftNote={(draft) => {
             setMemoryDraft(draft.slice(0, 4000));
             setMemoryQuery('');
-            setSettingsSection('memory');
-            setSettingsOpen(true);
+            openSettings('memory');
           }} />
         <div className="voice-composer-stack">
         <VoiceDialog
@@ -740,8 +789,7 @@ export default function App() {
               reply(command.message);
               const isWorkspace = command.kind === 'show-tool-report' || command.kind === 'open-computer-use';
               if (isWorkspace) setWorkspaceView(command.kind === 'open-computer-use' ? 'computer' : 'overview');
-              setSettingsSection(isWorkspace ? 'workspace' : 'media');
-              setSettingsOpen(true);
+              openSettings(isWorkspace ? 'workspace' : 'media');
             }
             return true;
           }}
@@ -765,7 +813,7 @@ export default function App() {
         audioDockRef={setAudioDock}
         mode={mode}
         onToggleMode={() => setMode(mode === 'workspace' ? 'corner' : 'workspace')}
-        onAttachments={() => { setSettingsSection('attachments'); setSettingsOpen(true); }}
+        onAttachments={() => openSettings('attachments')}
         attachmentCount={attachments.length}
         attachmentsArmed={attachmentsArmed}
         stopPending={stopPending}
@@ -778,19 +826,20 @@ export default function App() {
         </div>
 
         <div className="hud-side">
-          <details className="workspace-inspector"><summary>System details</summary>
           <section className="panel dashboard-summary" aria-labelledby="mark-systems">
             <h2 id="mark-systems">Systems</h2>
-            <div className="mark-meters">
-              <SystemMeter label="CPU" value={system?.cpu_percent ?? null} />
-              <SystemMeter label="Memory" value={system?.ram_percent ?? null} />
+            <div className="mark-gauges">
+              <RingGauge label="CPU" value={system?.cpu_percent ?? null} />
+              <RingGauge label="MEM" value={system?.ram_percent ?? null} />
+              <RingGauge label="GPU" value={gpu.percent} detail={gpu.percent === null ? undefined : gpu.text} />
+              <RingGauge label="DISK" value={disk.percent} detail={disk.percent === null ? undefined : disk.text} />
             </div>
             <dl className="mark-status-list">
               <div><dt>GPU</dt><dd>{system ? formatGpu(system.gpu) : 'Unavailable'}</dd></div>
+              <div><dt>Disk</dt><dd>{disk.text}</dd></div>
               <div><dt>Temperature</dt><dd>Unavailable</dd></div>
             </dl>
           </section>
-          </details>
           <section className="panel dashboard-summary" aria-labelledby="mark-status">
             <h2 id="mark-status">Status</h2>
             <dl className="mark-status-list">
@@ -800,7 +849,7 @@ export default function App() {
               <div><dt>Project tier</dt><dd>{geminiReady ? 'Free tier' : 'Unconfirmed'}</dd></div>
             </dl>
             <div className="btn-row">
-              <button className="btn" onClick={() => { setWorkspaceView('computer'); setSettingsSection('workspace'); setSettingsOpen(true); }}>Computer Use</button>
+              <button className="btn" onClick={() => openSettings('workspace', 'computer')}>Computer Use</button>
             </div>
           </section>
           <section className="panel mission-panel" aria-label="Mission Control">
@@ -832,6 +881,60 @@ export default function App() {
           />
         </div>
 
+        {/* The dock: the window's foot. One drawer at a time, opening upward
+            over the button that opened it. */}
+        <HudDock
+          open={dockDrawer}
+          onOpen={openDock}
+          drawers={{
+            setup: (
+              <div className="hud-drawer-section">
+                <dl className="mark-status-list">
+                  <div><dt>Backend</dt><dd>{connected ? (wsOpen ? 'Online (live)' : 'Online (polling)') : 'Offline'}</dd></div>
+                  <div><dt>Task planner</dt><dd>{status?.provider ?? 'Unknown'}</dd></div>
+                  <div><dt>Voice engine</dt><dd>{geminiReady ? 'Gemini Live' : 'Unavailable'}</dd></div>
+                  <div><dt>Execution</dt><dd>{status?.stopped ? 'Stopped' : 'Enabled'}</dd></div>
+                  <div><dt>Platform</dt><dd>{system?.os ?? 'Unavailable'}</dd></div>
+                </dl>
+                <div className="btn-row">
+                  <button type="button" className="btn small" onClick={() => openSettings('providers')}>AI providers</button>
+                  <button type="button" className="btn small" onClick={() => openSettings('voice')}>Voice</button>
+                  <button type="button" className="btn small" onClick={() => openSettings('workspace', 'overview')}>Workspace</button>
+                </div>
+              </div>
+            ),
+            controls: (
+              <ControlPanel mode="desktop" onNotice={notify} executionBlocked={status?.stopped !== false || stopPending} />
+            ),
+            look: (
+              <LookSettings look={look} prefersReducedMotion={prefersReducedMotion} onChange={setLook} />
+            ),
+            plugins: (
+              <CapabilitiesPanel onNotice={notify} />
+            ),
+            memory: (
+              <MemoryNotes initialDraft={memoryDraft} initialQuery={memoryQuery} />
+            ),
+            screen: (
+              <div className="hud-drawer-section">
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn small"
+                    data-testid="dock-screen-mode"
+                    aria-pressed={viewMode === 'corner'}
+                    onClick={() => setMode(viewMode === 'workspace' ? 'corner' : 'workspace')}
+                  >
+                    {viewMode === 'corner' ? 'Show the workspace' : 'Show the corner'}
+                  </button>
+                  <button type="button" className="btn small" onClick={toggleFullscreen}>Fullscreen</button>
+                  <button type="button" className="btn small" onClick={resetHud}>Reset the HUD</button>
+                </div>
+                <p className="muted">One window: the core, the systems and the dock share a single screen.</p>
+              </div>
+            ),
+          }}
+        />
 
       </main>
       </>
@@ -897,17 +1000,5 @@ export default function App() {
         {session?.owner_id ?? 'no session'}
       </span>
     </>
-  );
-}
-
-function SystemMeter({ label, value }: {label: string; value: number | null}) {
-  return (
-    <div className="mark-meter">
-      {value === null ? <span className="mark-meter-empty">N/A</span> : <>
-        <meter aria-label={label} min={0} max={100} value={value} />
-        <b>{value.toFixed(0)}%</b>
-      </>}
-      <span>{label}</span>
-    </div>
   );
 }
