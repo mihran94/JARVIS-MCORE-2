@@ -154,3 +154,7 @@ body:has(.mark-workspace)::after { opacity: .28; }
   padding: .35rem .5rem;
   font: inherit;
 }
+
+.dot-handoff-fields { display: grid; gap: .45rem; margin-block: .7rem; }
+.dot-handoff-panel .cap-input { box-sizing: border-box; inline-size: 100%; max-inline-size: 100%; }
+.dot-handoff-text { overflow-wrap: anywhere; white-space: pre-wrap; }

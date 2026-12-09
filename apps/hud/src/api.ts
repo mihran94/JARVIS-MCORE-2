@@ -6,6 +6,8 @@
  */
 
 import type {
+  DotHandoffPreview,
+  DotReplyPreview,
   BuiltInPlugin,
   MobileBindAuthorisation,
   MobileBindStatus,
@@ -186,6 +188,12 @@ export const api = {
   }),
   cancelGemini: (turnId: string) => request('/api/gemini/cancel', {method: 'POST', body: JSON.stringify({turn_id: turnId})}),
 
+  previewDotHandoff: (link: string, goal: string) => request<DotHandoffPreview>('/api/dot/preview', {
+    method: 'POST', body: JSON.stringify({ link, goal }),
+  }),
+  previewDotReply: (handoffId: string, text: string) => request<DotReplyPreview>('/api/dot/reply', {
+    method: 'POST', body: JSON.stringify({ handoff_id: handoffId, text }),
+  }),
   plugins: () => request<{plugins: BuiltInPlugin[]}>('/api/plugins'),
   setPlugin: (id: string, enabled: boolean) => request<{plugins: BuiltInPlugin[]}>(`/api/plugins/${encodeURIComponent(id)}`, {
     method: 'PUT', body: JSON.stringify({ enabled }),

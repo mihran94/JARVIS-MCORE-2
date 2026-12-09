@@ -548,3 +548,21 @@ export interface BuiltInPlugin {
   enabled: boolean;
   description: string;
 }
+
+export interface DotHandoffPreview {
+  handoff_id: string;
+  destination: { url: string };
+  text: string;
+  sent: boolean;
+  dispatched: boolean;
+  redactions: string[];
+}
+
+export interface DotReplyPreview {
+  handoff_id: string;
+  kind: string;
+  text: string;
+  rejected: string[];
+  auto_run: boolean;
+  activated: boolean;
+}

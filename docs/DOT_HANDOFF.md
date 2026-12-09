@@ -53,6 +53,16 @@ there, send it **by hand**, and paste the reply back. Everything the chat contai
 treated as untrusted advice, and nothing that comes back is ever run without an
 explicit owner approval.
 
+## Native desktop review panel
+
+Open **Settings → Dot handoff**. Paste the one private conversation link you
+intend to use and enter the topic. **Preview draft** shows the sanitized text
+and the exact destination. You can copy that text and send it manually in that
+conversation. Paste the response into **Review reply** for a local, untrusted
+preview. The panel does not open or read ChatGPT, dispatch a task, stage a
+worktree, approve a draft, or run a command. It does not retain the link or
+reply after the panel is closed.
+
 ## The shape of the flow
 
 ```
