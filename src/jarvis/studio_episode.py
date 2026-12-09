@@ -194,6 +194,42 @@ def _saved_draft_matches(recipe: StudioRecipe, media_directory: Path) -> bool:
         return False
 
 
+def check_studio_episode(recipe: StudioRecipe) -> dict[str, Any]:
+    """Inspect only the configured local media, SRT and saved draft; never restore or write."""
+    media_directory = checked_directory(recipe.media_directory)
+    missing = []
+    for clip in recipe.clips:
+        destination = media_directory / clip.filename
+        try:
+            digest = _digest(destination)
+        except FileNotFoundError:
+            missing.append(clip.filename)
+        else:
+            if digest != clip.sha256:
+                raise Refused(f'The saved clip differs: {clip.filename}', code='studio_media_mismatch')
+
+    subtitle_path = media_directory / recipe.subtitle_filename
+    try:
+        _check_file(subtitle_path)
+        subtitle = subtitle_path.read_text(encoding='utf-8-sig')
+    except FileNotFoundError:
+        subtitle_status = 'missing'
+    except UnicodeError:
+        subtitle_status = 'mismatch'
+    else:
+        subtitle_status = 'matching' if subtitle.strip() == _srt(recipe).strip() else 'mismatch'
+
+    timeline_matches = _saved_draft_matches(recipe, media_directory)
+    return {
+        'title': recipe.title,
+        'clip_count': len(recipe.clips) - len(missing),
+        'missing_clips': missing,
+        'subtitle_status': subtitle_status,
+        'timeline_matches': timeline_matches,
+        'verified': not missing and subtitle_status == 'matching' and timeline_matches,
+    }
+
+
 def prepare_studio_episode(recipe: StudioRecipe, check_active: Callable[[], None]) -> dict[str, Any]:
     """Recover verified cached assets, prepare the SRT and check the native draft."""
     media_directory = checked_directory(recipe.media_directory)

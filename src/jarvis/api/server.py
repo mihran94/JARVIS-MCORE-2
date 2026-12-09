@@ -31,7 +31,7 @@ from ..integrations.news import NewsClient
 from ..integrations.transports import NewsHttpTransport
 from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
 from ..providers.coding_draft import CODING_PROVIDERS, CodingDraft, CodingDraftGate
-from ..studio_episode import load_studio_recipe, prepare_studio_episode
+from ..studio_episode import check_studio_episode, load_studio_recipe, prepare_studio_episode
 from ..voice.language import detect_language
 from ..voice_console import voice_doctor
 from ..voice_console import voice_turn as run_voice_turn
@@ -697,6 +697,14 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         return {'path': str(export_media_handoff(app.workspace, body))}
 
     studio_lock = Lock()
+
+    @api.get('/api/workbench/episode/check')
+    def check_episode() -> dict[str, Any]:
+        with studio_lock:
+            if app.repos.is_stopped():
+                raise Refused('Resume execution before checking the episode.', code='emergency_stopped')
+            recipe = load_studio_recipe(Path(app.root) / 'studio-episode.json')
+            return check_studio_episode(recipe)
 
     @api.post('/api/workbench/episode/prepare')
     def prepare_episode() -> dict[str, Any]:

@@ -592,3 +592,22 @@ it('offers a local NVIDIA coding preview without live send or provider fallback'
   expect(calls.mock.calls.some(([url, init]) => init?.method === 'POST'
     && ['/api/tasks','/api/gemini/turn','/api/providers/nvidia/coding-draft'].includes(String(url)))).toBe(false);
 });
+
+
+it('checks a saved CapCut draft from chat without preparing files or submitting a task', async () => {
+  const calls = stubFetch({
+    '/api/workbench/episode/check': {
+      title: 'Fixture episode', clip_count: 0, missing_clips: ['Scene 01.mp4'],
+      subtitle_status: 'missing', timeline_matches: true, verified: false,
+    },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Jarvis, check the CapCut draft' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText(/Missing media: Scene 01.mp4.*Tamil SRT file is missing.*No files changed/)).toBeVisible();
+  expect(calls.mock.calls.filter(([url]) => url === '/api/workbench/episode/check')).toHaveLength(1);
+  expect(calls.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});

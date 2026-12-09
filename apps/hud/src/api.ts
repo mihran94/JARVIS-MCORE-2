@@ -153,6 +153,14 @@ export const api = {
   ),
   exportEditorHandoff: (body: { title: string; target: MediaEditor; timeline: string }) =>
     request<{ path: string }>('/api/workbench/media', { method: 'POST', body: JSON.stringify(body) }),
+  checkStudioEpisode: () => request<{
+    title: string;
+    clip_count: number;
+    missing_clips: string[];
+    subtitle_status: 'matching' | 'missing' | 'mismatch';
+    timeline_matches: boolean;
+    verified: boolean;
+  }>('/api/workbench/episode/check'),
   prepareStudioEpisode: () => request<{
     title: string;
     status: 'draft_verified' | 'flow_download_required' | 'capcut_edit_required';

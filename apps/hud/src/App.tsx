@@ -342,6 +342,27 @@ export default function App() {
     }
   }, [connected, status?.stopped, stopPending]);
 
+  const checkEpisode = useCallback((reply: (message: string) => void) => {
+    void guarded(async () => {
+      try {
+        const job = await api.checkStudioEpisode();
+        if (job.verified) {
+          reply(`${job.title}. Verified ${job.clip_count} clips and the Tamil captions in the saved CapCut draft. No files changed.`);
+          return;
+        }
+        const findings = [`${job.clip_count} verified local clips.`];
+        if (job.missing_clips.length) findings.push(`Missing media: ${job.missing_clips.join(', ')}.`);
+        if (job.subtitle_status === 'missing') findings.push('The Tamil SRT file is missing.');
+        if (job.subtitle_status === 'mismatch') findings.push('The Tamil SRT does not match the episode recipe.');
+        if (!job.timeline_matches) findings.push('The saved CapCut timeline could not be verified against the recipe.');
+        reply(`${job.title}. ${findings.join(' ')} No files changed.`);
+      } catch (error) {
+        reply(error instanceof Error ? error.message : 'Could not check the saved episode.');
+        throw error;
+      }
+    });
+  }, [guarded]);
+
   const prepareEpisode = useCallback((reply: (message: string) => void) => {
     void guarded(async () => {
       try {
@@ -509,6 +530,10 @@ export default function App() {
       }
 
       const studioCommand = matchLocalCommand(text);
+      if (studioCommand?.kind === 'check-studio-episode') {
+        checkEpisode(reply);
+        return;
+      }
       if (studioCommand?.kind === 'prepare-studio-episode') {
         reply(studioCommand.message);
         prepareEpisode(reply);
@@ -631,7 +656,7 @@ export default function App() {
         }
       });
     },
-    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, prepareEpisode, confirmStudioEpisode, status?.stopped, openSettings],
+    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, checkEpisode, prepareEpisode, confirmStudioEpisode, status?.stopped, openSettings],
   );
 
   const core = deriveCoreState(status, connected, loaded);
@@ -774,7 +799,7 @@ export default function App() {
           onCommand={(prompt) => {
             const command = matchLocalCommand(prompt);
             const confirmation = matchStudioConfirmation(prompt);
-            if (!confirmation && command?.kind !== 'open-video-workspace' && command?.kind !== 'prepare-studio-episode' && command?.kind !== 'show-tool-report' && command?.kind !== 'open-computer-use') {
+            if (!confirmation && command?.kind !== 'open-video-workspace' && command?.kind !== 'prepare-studio-episode' && command?.kind !== 'check-studio-episode' && command?.kind !== 'show-tool-report' && command?.kind !== 'open-computer-use') {
               return false;
             }
             const id = ++turnSequence.current;
@@ -784,9 +809,11 @@ export default function App() {
             };
             if (confirmation) {
               confirmStudioEpisode(confirmation, reply);
+            } else if (command?.kind === 'check-studio-episode') {
+              checkEpisode(reply);
             } else if (command?.kind === 'prepare-studio-episode') {
               studioVoicePending.current = Date.now() + 60_000;
-              const understood = 'நான் புரிந்தது: காவலன் clips மற்றும் CapCut draft-ஐச் சரிபார்க்க வேண்டும். Export செய்ய வேண்டாம்.';
+              const understood = 'காவலன் clips-ஐ cached downloads-லிருந்து தேவைப்பட்டால் மீட்டெடுத்து, தமிழ் SRT file இல்லையென்றால் உருவாக்குவேன். CapCut draft-ஐ edit அல்லது export செய்ய மாட்டேன்.';
               reply(`${understood} சரி என்றால் Mic அழுத்தி “காவலன் உறுதி” என்று சொல்லுங்கள் அல்லது chat-ல் தட்டச்சு செய்யுங்கள்.`);
               speakStudioReadback(`${understood} தயவுசெய்து உறுதி செய்யுங்கள்.`);
             } else if (command) {

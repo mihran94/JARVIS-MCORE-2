@@ -141,14 +141,19 @@ export function describeChain(chain: { intact: boolean; broken_at: number | null
  */
 export interface LocalCommand {
   pattern: RegExp;
-  kind: 'focus-tasks' | 'show-tool-report' | 'open-computer-use' | 'open-settings' | 'stop-all' | 'mute-voice' | 'open-voice' | 'open-video-workspace' | 'prepare-studio-episode';
+  kind: 'focus-tasks' | 'show-tool-report' | 'open-computer-use' | 'open-settings' | 'stop-all' | 'mute-voice' | 'open-voice' | 'open-video-workspace' | 'prepare-studio-episode' | 'check-studio-episode';
   message: string;
 }
 
 export const LOCAL_COMMANDS: readonly LocalCommand[] = [
   {
-    pattern: /^(?:(?:jarvis|jeeves|ஜார்விஸ்)[,،]?\s*)?(?:prepare\s+(?:the\s+)?(?:kaavalan|kavalan)\s+(?:episode|draft|track)|(?:kaavalan|kavalan)\s+draft\s+ready\s+pannu|காவலன்\s+(?:டிராஃப்ட்|டிராப்ட்|டிராஃப்டை|டிராப்டை|டிராக்|டிராக்கை)\s+தயார்\s+(?:செய்|பண்ணு)|காவலன்\s+தயார்\s+செய்|check\s+(?:the\s+)?capcut\s+draft|(?:கேப்கட்(?:டை|டில்)?|capcut)\s+(?:ஓபன்\s+பண்ணி\s+)?(?:டிராஃப்ட்(?:டை)?|டிராப்ட்(?:டை)?|டிராஃபை|draft)\s+(?:செக்\s+பண்ணு|சரிபார்))[-.!।]?$/i,
+    pattern: /^(?:(?:jarvis|jeeves|ஜார்விஸ்)[,،]?\s*)?(?:prepare\s+(?:the\s+)?(?:kaavalan|kavalan)\s+(?:episode|draft|track)|(?:kaavalan|kavalan)\s+draft\s+ready\s+pannu|காவலன்\s+(?:டிராஃப்ட்|டிராப்ட்|டிராஃப்டை|டிராப்டை|டிராக்|டிராக்கை)\s+தயார்\s+(?:செய்|பண்ணு)|காவலன்\s+தயார்\s+செய்)[-.!।]?$/i,
     kind: 'prepare-studio-episode',
+    message: 'Preparing the episode media and Tamil subtitle file. The CapCut draft will not be edited or exported.',
+  },
+  {
+    pattern: /^(?:(?:jarvis|jeeves|ஜார்விஸ்)[,،]?\s*)?(?:\/check-capcut|check\s+(?:the\s+)?capcut\s+draft|(?:கேப்கட்(?:டை|டில்)?|capcut)\s+(?:ஓபன்\s+பண்ணி\s+)?(?:டிராஃப்ட்(?:டை)?|டிராப்ட்(?:டை)?|டிராஃபை|draft)\s+(?:செக்\s+பண்ணு|சரிபார்))[-.!।]?$/i,
+    kind: 'check-studio-episode',
     message: 'Checking the episode clips, Tamil subtitles and saved CapCut draft.',
   },
   {
