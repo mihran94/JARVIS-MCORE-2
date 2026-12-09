@@ -782,6 +782,10 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
                 await websocket.send_json(payload)
         except (WebSocketDisconnect, RuntimeError):
             pass
+        except asyncio.CancelledError:
+            # The server is shutting down and cancelled this wait. That is a
+            # normal end to the connection, not an error to report.
+            pass
         finally:
             hub.unsubscribe(entry)
 
