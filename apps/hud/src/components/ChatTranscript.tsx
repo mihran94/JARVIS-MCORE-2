@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export interface ChatTurn {
   id: number;
@@ -12,23 +12,65 @@ export function ChatTranscript({ turns, onDraftNote }: { turns: ChatTurn[]; onDr
   const log = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [unread, setUnread] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const searchField = useRef<HTMLInputElement>(null);
+  const previousScroll = useRef(0);
+  const previousTurns = useRef<ChatTurn[] | null>(null);
+  const term = query.trim().normalize('NFC').toLowerCase();
+  const matches = useMemo(() => term ? turns.filter(({ prompt, reply }) =>
+    [prompt, reply].some((text) => text?.normalize('NFC').toLowerCase().includes(term)),
+  ) : turns, [turns, term]);
+
+  useLayoutEffect(() => {
+    if (searchOpen) searchField.current?.focus();
+    else if (log.current && !atBottom.current) log.current.scrollTop = previousScroll.current;
+  }, [searchOpen]);
+
+  useLayoutEffect(() => {
+    if (term && log.current) log.current.scrollTop = 0;
+  }, [term]);
+
   useLayoutEffect(() => {
     const element = log.current;
-    if (!element) return;
-    if (atBottom.current) element.scrollTop = element.scrollHeight;
+    if (!element || previousTurns.current === turns) return;
+    previousTurns.current = turns;
+    if (atBottom.current && !searchOpen) element.scrollTop = element.scrollHeight;
     else setUnread(true);
-  }, [turns]);
+  }, [searchOpen, turns]);
 
   return (
     <section className="chat-surface" aria-labelledby="chat-title">
-      <div className="chat-heading"><h2 id="chat-title">Communications</h2>{unread && <button type="button" className="btn small" onClick={() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; atBottom.current = true; setUnread(false); }}>New message</button>}</div>
+      <div className="chat-heading">
+        <h2 id="chat-title">Communications</h2>
+        <div className="chat-history-controls">
+          {turns.length > 0 && <button type="button" className="btn small" aria-expanded={searchOpen}
+            aria-controls="chat-history-search" onClick={() => {
+              if (searchOpen) setQuery('');
+              else previousScroll.current = log.current?.scrollTop ?? 0;
+              setSearchOpen(!searchOpen);
+            }}>{searchOpen ? 'Close search' : 'Find in chat'}</button>}
+          {unread && !searchOpen && <button type="button" className="btn small" onClick={() => {
+            if (log.current) log.current.scrollTop = log.current.scrollHeight;
+            atBottom.current = true;
+            setUnread(false);
+          }}>New message</button>}
+        </div>
+      </div>
+      {searchOpen && <div className="chat-history-search" id="chat-history-search">
+        <input ref={searchField} type="search" aria-label="Search this session’s chat" placeholder="Search this session"
+          value={query} onChange={(event) => setQuery(event.target.value)} />
+        <span className="muted" role="status">{term ? `${matches.length} matching turn(s)` : 'Current session only'}</span>
+      </div>}
       <div className="chat-transcript" role="log" aria-label="Conversation" ref={log} tabIndex={0} onScroll={(event) => {
+        if (searchOpen) return;
         const node = event.currentTarget;
         atBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 24;
         if (atBottom.current) setUnread(false);
       }}>
         {turns.length === 0 && <p className="muted">Send a message or start speaking with Mic.</p>}
-        {turns.map(({ id, prompt, reply, source, replyDelayMs }) => (
+        {term && matches.length === 0 && <p className="muted">No matching messages.</p>}
+        {matches.map(({ id, prompt, reply, source, replyDelayMs }) => (
           <div className="chat-turn" key={id}>
             <div className="chat-message owner">
               <strong>{source === 'microphone' ? 'Microphone' : 'You'}</strong><span dir="auto">{prompt}</span>

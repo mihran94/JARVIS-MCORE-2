@@ -404,7 +404,7 @@ export default function App() {
       }
 
       const id = ++turnSequence.current;
-      setTurns((current) => [...current.slice(-29), { id, prompt: text, reply: null }]);
+      setTurns((current) => [...current, { id, prompt: text, reply: null }]);
       const reply = (message: string) => {
         setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
       };
@@ -775,7 +775,7 @@ export default function App() {
               return false;
             }
             const id = ++turnSequence.current;
-            setTurns((current) => [...current.slice(-29), { id, prompt, reply: null, source: 'microphone' }]);
+            setTurns((current) => [...current, { id, prompt, reply: null, source: 'microphone' }]);
             const reply = (message: string) => {
               setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
             };
@@ -796,7 +796,7 @@ export default function App() {
           }}
           onReply={(prompt, reply, replyDelayMs) => {
             const id = ++turnSequence.current;
-            setTurns((current) => [...current.slice(-29), { id, prompt, reply, source: 'microphone', replyDelayMs }]);
+            setTurns((current) => [...current, { id, prompt, reply, source: 'microphone', replyDelayMs }]);
           }}
           stopped={status?.stopped ?? false}
           stopPending={stopPending}

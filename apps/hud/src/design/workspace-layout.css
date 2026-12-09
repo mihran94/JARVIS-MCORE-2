@@ -131,3 +131,26 @@ body:has(.mark-workspace)::after { opacity: .28; }
   #root > .mark-workspace .prime-assistant > .core-summary { align-content: start; }
   #root > .mark-workspace .core-detail { margin-block: .2rem; }
 }
+
+.mark-workspace .prime-chat .chat-surface:has(.chat-history-search) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.chat-history-controls { display: flex; flex-wrap: wrap; gap: .3rem; }
+.chat-history-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  padding-block: .35rem;
+}
+.chat-history-search input {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: .35rem;
+  padding: .35rem .5rem;
+  font: inherit;
+}
