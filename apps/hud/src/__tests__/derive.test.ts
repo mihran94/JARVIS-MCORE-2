@@ -170,10 +170,12 @@ it('matches only the requested video workspace in Tamil and English', () => {
   expect(matchLocalCommand('download and export every video')).toBeNull();
 });
 
-it('accepts the observed Brio transcription without matching unrelated track commands', () => {
+it('routes observed Brio check and prepare phrases to distinct commands', () => {
   expect(matchLocalCommand('Jeeves, prepare the Kavalan track.')?.kind).toBe('prepare-studio-episode');
   expect(matchLocalCommand('காவலன் தயார் செய்.')?.kind).toBe('prepare-studio-episode');
-  expect(matchLocalCommand('ஜார்விஸ், கேப்கட்டை ஓபன் பண்ணி டிராஃபை செக் பண்ணு.')?.kind).toBe('prepare-studio-episode');
+  expect(matchLocalCommand('ஜார்விஸ், கேப்கட்டை ஓபன் பண்ணி டிராஃபை செக் பண்ணு.')?.kind).toBe('check-studio-episode');
+  expect(matchLocalCommand('Jarvis, check the CapCut draft')?.kind).toBe('check-studio-episode');
+  expect(matchLocalCommand('/check-capcut')?.kind).toBe('check-studio-episode');
   expect(matchLocalCommand('prepare another track')).toBeNull();
 });
 
