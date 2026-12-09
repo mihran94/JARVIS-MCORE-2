@@ -36,8 +36,38 @@ TANGLISH_MARKERS = frozenset(
     }
 )
 
-#: Distinctive French words. Short function words are left out on purpose: they also
-#: occur in English and would make the detector guess.
+#: The Tanglish particles and case suffixes.
+#:
+#: These are the words that carry the language when the sentence borrows its
+#: vocabulary from English: "computer status check pannunga" is Tanglish, even
+#: though "computer", "status" and "check" are all English words. A word that
+#: ends in a Tamil case suffix - the ``-kku`` of *ravikku* - counts as one too.
+TANGLISH_STRUCTURAL = frozenset(
+    {
+        'eppo', 'epdi', 'epdina', 'eppadi', 'eppadhu', 'enna', 'ennu',
+        'illa', 'illadi', 'irukku', 'irundhu', 'ingu', 'inga', 'anda',
+        'venum', 'venna', 'venuma', 'vaa', 'po', 'kondu', 'konda',
+        'ku', 'kku', 'nu', 'oru', 'podu', 'podunga', 'pannu', 'pannunga',
+        'pannudhu', 'pannuvenum', 'poidu', 'poidungal', 'porudhu', 'anuppu',
+        'anuppinga', 'sollu', 'sollunga', 'solradhu', 'solrandhu', 'ezhuthu',
+        'ezhuthuvenum', 'sapadu', 'naan', 'nee', 'naal', 'naanum', 'vanakkam',
+    }
+)
+
+#: The case suffixes that mark a word as Tamil in shape.
+#:
+#: The list is short on purpose. A suffix that English words also end with would
+#: mark English words as Tanglish: "hindu" and "kindu" end in "-ndu", so
+#: "-ndu" is not a marker here. The suffix that really does mark a Tamil word
+#: is "-kku", the case ending of *ravikku*.
+TANGLISH_SUFFIXES = ('kku', 'venum', 'venuma')
+
+#: French words.
+#:
+#: The distinctive ones are the strongest signal, and the function words that
+#: follow are the ones English does not use: *le*, *du*, *il*, *chez*. The ones
+#: that English shares - *son*, *on*, *plus*, *la* - are deliberately absent,
+#: because a word that both languages use would make the detector guess.
 FRENCH_MARKERS = frozenset(
     {
         'bonjour', 'salut', 'merci', 'systeme', 'creer', 'cree', 'fichier', 'rapport',
@@ -46,8 +76,26 @@ FRENCH_MARKERS = frozenset(
         'faire', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'nos', 'vos', 'leurs',
         'alors', 'encore', 'aussi', 'mais', 'donc', 'bien', 'tout', 'tous', 'sans',
         'sous', 'apres', 'avant', 'quand', 'si', 'non', 'oui', 'peut', 'faut',
+        # French words that carry no English meaning, and the ones this build
+        # needs to tell a French request from an English one.
+        'le', 'les', 'une', 'du', 'des', 'aux', 'ses', 'cet', 'cette', 'ces',
+        'est', 'sont', 'dans', 'sur', 'au', 'tres', 'combien', 'quel', 'quels',
+        'quelles', 'ne', 'pas', 'moins', 'peu', 'ensuite', 'enfin', 'puis', 'chez',
+        'vers', 'entre', 'depuis', 'pendant', 'hier', 'aujourdhui', 'maintenant',
+        'toujours', 'jamais', 'rien', 'personne', 'chose', 'il', 'elles',
+        'je', 'tu', 'notre', 'memoire', 'courriel', 'bloc', 'processus', 'serveur',
+        'reunion', 'medecin', 'demain', 'etat', 'commande', 'equipe', 'actualites',
+        'nomme', 'appelle', 'occupation', 'disque', 'libre', 'reste', 'temps',
+        'pluie', 'faites', 'lancer', 'lance', 'aller', 'allez', 'ete',
+        'envoyez', 'envoyer', 'creez', 'ouvrez', 'ouvrir', 'cherchez', 'chercher',
+        'mettez', 'mettre', 'rappelez', 'rappeler', 'listez', 'lister', 'televersez',
+        'televerser', 'verifiez', 'verifier', 'ecrivez', 'ecrire', 'rappel',
     }
 )
+
+#: The French imperative ending. A word that ends in it is a French command,
+#: and no English word does.
+FRENCH_IMPERATIVE_SUFFIX = 'ez'
 
 #: Distinctive English words.
 ENGLISH_MARKERS = frozenset(
@@ -57,6 +105,16 @@ ENGLISH_MARKERS = frozenset(
         'show', 'list', 'what', 'where', 'when', 'why', 'how', 'help', 'jarvis',
         'system', 'workspace', 'desktop', 'browser', 'voice', 'cancel', 'delete',
         'rename', 'write', 'read', 'run', 'give', 'tell', 'make', 'need', 'want',
+        'will', 'tomorrow', 'rain', 'remind', 'reminder', 'meeting', 'memory',
+        'much', 'right', 'now', 'written', 'called', 'machine', 'bring', 'forecast',
+        'week', 'send', 'mail', 'disk', 'usage', 'process', 'server', 'drive',
+        'upload', 'note', 'notes', 'name', 'named', 'call', 'doctor', 'pc', 'box',
+        'writeup', 'made', 'free', 'used', 'total', 'launch', 'today', 'new',
+        'folder', 'text', 'line', 'page', 'view', 'window', 'app', 'search',
+        'email', 'subject', 'message', 'reply', 'attach', 'state', 'cpu',
+        'temperature', 'battery', 'uptime', 'network', 'address', 'printer',
+        'exit', 'menu', 'toolbar', 'print', 'undo', 'redo', 'copy',
+        'paste', 'saved', 'summary', 'lunch', 'dinner',
     }
 )
 
@@ -149,7 +207,13 @@ def detect_language(
 
 
 def _score_text(text: str) -> dict[str, float]:
-    """Score the text against each supported language."""
+    """Score the text against each supported language.
+
+    A Tanglish particle outweighs the English vocabulary a Tanglish sentence
+    borrows, because that borrowing is exactly what makes a sentence Tanglish
+    and not English. French is recognised by its own words and by the shape of
+    its imperatives. English is what is left when nothing else is there.
+    """
     scores: dict[str, float] = {language: 0.0 for language in SUPPORTED_LANGUAGES}
 
     tamil_chars = len(TAMIL_SCRIPT.findall(text))
@@ -161,15 +225,36 @@ def _score_text(text: str) -> dict[str, float]:
         return scores
 
     words = {word.lower() for word in _WORDS.findall(text)}
-    tanglish_hits = len(words & TANGLISH_MARKERS)
+    tanglish_structural = len(words & TANGLISH_STRUCTURAL)
+    tanglish_structural += sum(
+        1 for word in words
+        if word not in TANGLISH_STRUCTURAL and word.endswith(TANGLISH_SUFFIXES)
+    )
+    tanglish_vocab = len(words & TANGLISH_MARKERS)
     french_hits = len(words & FRENCH_MARKERS)
+    french_imperatives = sum(
+        1 for word in words if word.endswith(FRENCH_IMPERATIVE_SUFFIX)
+    )
     english_hits = len(words & ENGLISH_MARKERS)
     accents = sum(1 for char in text if char in FRENCH_ACCENTS)
 
-    if tanglish_hits:
-        scores['tanglish'] = round(tanglish_hits * 2.0, 4)
-    if french_hits:
-        scores['fr'] = round(french_hits + (0.5 if accents else 0.0), 4)
-    if english_hits:
+    if tanglish_structural:
+        scores['tanglish'] = round(
+            3.0 * min(tanglish_structural, 2) + 0.5 * tanglish_vocab, 4
+        )
+        # The English vocabulary in a Tanglish sentence is borrowed, so it is
+        # reported but it cannot outweigh the particle that makes the sentence
+        # Tanglish. The English score is kept, because a caller may want to see
+        # that the sentence is mixed.
+        scores['en'] = round(min(float(english_hits), 2.5), 4)
+    else:
+        scores['tanglish'] = round(0.5 * tanglish_vocab, 4)
         scores['en'] = round(english_hits, 4)
+
+    scores['fr'] = round(
+        1.25 * french_hits
+        + 0.5 * french_imperatives
+        + (0.5 if accents else 0.0),
+        4,
+    )
     return scores

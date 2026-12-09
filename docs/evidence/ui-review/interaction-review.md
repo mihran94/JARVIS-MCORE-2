@@ -4,7 +4,7 @@
 **Backend:** http://127.0.0.1:65212/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 23 passed, 0 failed, 23 total.
+**Checks:** 27 passed, 0 failed, 27 total.
 
 ## Uncommitted changes at build time
 
@@ -21,6 +21,7 @@ The tree was not clean when this review was captured:
 | the HUD loads against the real backend | PASS | the provider is reported as mock, which is the real backend value |  |
 | the page raised no script error | PASS | no error |  |
 | an approval is offered for a consequential action | PASS | 2 approval button(s) rendered |  |
+| the approval button is visible without scrolling | PASS | the button sits at 456..496 in a panel of 59..513 |  |
 | the exact approval is accepted and bound to its action | PASS | the action moved to approved; the approval is single-use and bound to the action hash | [approval-approved.png](approval-approved.png) |
 | the approved action executes and is verified | PASS | the task reached SUCCEEDED and the backend recorded the evidence | [approval-executed.png](approval-executed.png) |
 | the approval is single-use and bound to its action hash | PASS | the detail shows the approval record and the action hash it is bound to |  |
@@ -33,6 +34,7 @@ The tree was not clean when this review was captured:
 | a very long multilingual goal is rendered whole | PASS | the goal is in the queue and the item overflows: False | [long-multilingual-goal.png](long-multilingual-goal.png) |
 | a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 512 against clientWidth 512 |  |
 | the settings panel shows the masked provider status | PASS | the primary provider shows its credential presence, its cap and why it is blocked | [settings-providers.png](settings-providers.png) |
+| the settings dialog fits the window and clears the command bar | PASS | the dialog sits at 58..650 in a viewport of 720 |  |
 | the credential field is masked | PASS | the credential field is a password field |  |
 | the compact corner shows the same task state as the workspace | PASS | the compact panel shows "எனது கணினியின் நிலையை சரிபார்த்து ஒரு அறிக்கையை ", which is in the workspace queue | [compact-multilingual.png](compact-multilingual.png) |
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |

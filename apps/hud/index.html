@@ -7,6 +7,15 @@
     <title>JARVIS M-CORE 2.0</title>
   </head>
   <body>
+    <!-- The desktop window paints before the app does. The splash is the same
+         hologram the console uses, so the first frame is already the app and
+         there is no white flash on the way in. It goes away as soon as the
+         console is really there. -->
+    <div id="boot-splash" role="status">
+      <div class="boot-mark" aria-hidden="true"></div>
+      <p class="boot-title">JARVIS M-CORE 2.0</p>
+      <p class="boot-line">Starting the console</p>
+    </div>
     <div id="root"></div>
     <noscript>The JARVIS M-CORE HUD requires JavaScript. The CLI remains available.</noscript>
     <script type="module" src="/src/main.tsx"></script>

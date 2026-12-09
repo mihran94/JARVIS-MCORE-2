@@ -286,3 +286,16 @@ def test_event_stream_rejects_a_foreign_host(api_client):
     client, _ = api_client
     with pytest.raises(WebSocketDisconnect), client.websocket_connect('/ws/events', headers={'Host': 'evil.example'}):
         pass
+
+
+@pytest.mark.parametrize(('goal', 'locale'), [
+    ('Pc enna nadakutu', 'tanglish'),
+    ('Bonjour, montre le statut système', 'fr'),
+    ('கணினி நிலை என்ன', 'ta'),
+    ('Show the computer status', 'en'),
+])
+def test_auto_task_locale(api_client, goal, locale):
+    client, csrf = api_client
+    response = post(client, csrf, '/api/tasks', {'goal': goal, 'locale': 'auto'})
+    assert response.status_code == 201
+    assert response.json()['task']['locale'] == locale

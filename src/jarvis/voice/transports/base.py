@@ -38,6 +38,102 @@ from ..credentials import CredentialStore
 from ..models import AudioChunk, VoiceSessionSpec
 from ..runtime import runtime_module, runtime_module_available
 
+#: Names that are never the provider.
+LOCAL_NAMES: frozenset[str] = frozenset({'localhost'})
+
+#: Suffixes that mark a name as this machine or a private network.
+LOCAL_SUFFIXES: tuple[str, ...] = ('.localhost', '.local', '.internal', '.home.arpa')
+
+
+def _endpoint_host(endpoint: str) -> str:
+    """The host of an endpoint, read without a URL module.
+
+    Only the authority is read: the user information is dropped, the port is
+    dropped, and an IPv6 literal keeps its brackets removed.
+    """
+    without_scheme = endpoint.split('://', 1)[-1]
+    authority = without_scheme.split('/', 1)[0]
+    if '@' in authority:
+        authority = authority.rsplit('@', 1)[1]
+    if authority.startswith('['):
+        return authority[1:].split(']', 1)[0].casefold()
+    return authority.split(':', 1)[0].casefold()
+
+
+def _ipv4_octets(host: str) -> list[int] | None:
+    """The four octets of an address, or None when the host is not one.
+
+    The short forms are read the way a resolver reads them: ``127.1`` is
+    ``127.0.0.1``, and the decimal form ``2130706433`` is the same address.
+    """
+    if host.isdigit():
+        number = int(host)
+        if number > 0xFFFFFFFF:
+            return None
+        return [
+            (number >> 24) & 0xFF, (number >> 16) & 0xFF,
+            (number >> 8) & 0xFF, number & 0xFF,
+        ]
+    parts = host.split('.')
+    if not 1 <= len(parts) <= 4:
+        return None
+    try:
+        numbers = [int(part) for part in parts]
+    except ValueError:
+        return None
+    if any(number < 0 or number > 255 for number in numbers):
+        return None
+    while len(numbers) < 4:
+        numbers.insert(1, 0)
+    return numbers
+
+
+def _is_local_ipv4(octets: list[int]) -> bool:
+    """True for this machine and for a private network."""
+    first, second = octets[0], octets[1]
+    return (
+        first in (0, 10, 127)
+        or (first == 172 and 16 <= second <= 31)
+        or (first == 192 and second == 168)
+        or (first == 169 and second == 254)
+    )
+
+
+def _is_local_ipv6(host: str) -> bool:
+    """True for the IPv6 loopback, the unique local and the link local ranges."""
+    text = host.split('%', 1)[0].casefold()
+    if text in ('::1', '0:0:0:0:0:0:0:1'):
+        return True
+    if text.startswith('::ffff:'):
+        return _is_local_host(text[len('::ffff:'):])
+    if text.startswith('fc') or text.startswith('fd'):
+        return True
+    return bool(text.startswith('fe80'))
+
+
+def _is_local_host(host: str) -> bool:
+    """True when the host cannot be the provider.
+
+    An address in a loopback or a private range is this machine. A local name
+    is this machine. A name whose first label is an address is an address in
+    disguise, so it is read as one.
+    """
+    if not host:
+        return True
+    if host in LOCAL_NAMES or host.endswith(LOCAL_SUFFIXES):
+        return True
+    if ':' in host:
+        return _is_local_ipv6(host)
+    first = host.split('.')[0]
+    if first in LOCAL_NAMES:
+        return True
+    if first.isdigit():
+        octets = _ipv4_octets(first)
+        if octets is not None and _is_local_ipv4(octets):
+            return True
+    octets = _ipv4_octets(host)
+    return octets is not None and _is_local_ipv4(octets)
+
 
 class TransportState(StrEnum):
     """The honest state of one transport."""
@@ -180,23 +276,38 @@ class ModuleConnector:
         open_timeout: float,
         close_timeout: float,
     ) -> WebsocketConnection:
-        """Open the connection with the real client."""
-        try:
-            return self._connect(
-                url,
-                additional_headers=dict(headers),
-                open_timeout=open_timeout,
-                close_timeout=close_timeout,
-            )
-        except TypeError as exc:
-            if 'additional_headers' not in str(exc):
-                raise
-            return self._connect(
-                url,
-                extra_headers=dict(headers),
-                open_timeout=open_timeout,
-                close_timeout=close_timeout,
-            )
+        """Open the connection with the real client.
+
+        The proxy is switched off on purpose. A proxy inherited from the
+        owner's environment would see the credential and the whole session, so
+        the client is told never to use one. The keyword arguments differ
+        between client versions, so the call is retried with the spelling the
+        installed client understands.
+        """
+        attempts = (
+            {'additional_headers': dict(headers), 'proxy': None},
+            {'extra_headers': dict(headers), 'proxy': None},
+        )
+        last_error: TypeError | None = None
+        for options in attempts:
+            try:
+                return self._connect(
+                    url,
+                    open_timeout=open_timeout,
+                    close_timeout=close_timeout,
+                    **options,
+                )
+            except TypeError as exc:
+                message = str(exc)
+                if not any(
+                    keyword in message for keyword in ('additional_headers', 'extra_headers', 'proxy')
+                ):
+                    raise
+                last_error = exc
+        raise Refused(
+            'the installed websocket client does not support switching the proxy off, '
+            'and a live voice session must never carry the credential through a proxy'
+        ) from last_error
 
 
 class BaseTransport:
@@ -345,8 +456,24 @@ class BaseTransport:
         return credential
 
     def record_live_session(self) -> None:
-        """Called by a session that saw the vendor confirm the session."""
+        """Called by a session that saw the vendor confirm the session.
+
+        A session to a loopback address is not a vendor session, however real the
+        client was: it proves the wire and never the provider. Only the vendor
+        endpoint counts, so a local protocol fixture can exercise the whole
+        transport without the build ever claiming it reached a provider.
+        """
+        if self.endpoint_is_loopback():
+            return
         self._live += 1
+
+    def endpoint_is_loopback(self) -> bool:
+        """True when the configured endpoint cannot be the provider.
+
+        The host is read by hand: this package must not import a module that
+        could open a URL, and the security test refuses one that does.
+        """
+        return _is_local_host(_endpoint_host(self._config.endpoint))
 
 
 class WebsocketRealtimeTransport(BaseTransport):

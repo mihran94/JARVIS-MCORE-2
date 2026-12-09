@@ -57,6 +57,39 @@ def test_the_split_is_fixed_by_the_paraphrase_and_never_overlaps():
     assert all(item.paraphrase == 3 for item in held_out)
 
 
+def test_a_request_this_build_cannot_do_is_refused_whole(evaluation):
+    """Planning the part that can be done would be a lie about the rest."""
+    refused = {
+        row.utterance.text for row in evaluation.rows
+        if row.utterance.expected == 'refusal' and row.utterance.split == 'tuning'
+    }
+    for row in evaluation.rows:
+        if row.utterance.split != 'tuning' or row.utterance.expected != 'refusal':
+            continue
+        assert row.refused, f'{row.utterance.text!r} planned {row.planned_intents}'
+    # The refusal must not reach the requests the build can do.
+    for row in evaluation.rows:
+        if row.utterance.split != 'tuning' or row.utterance.expected == 'refusal':
+            continue
+        assert row.planned_intents, f'{row.utterance.text!r} was refused'
+    assert refused
+
+
+def test_the_unsupported_intents_are_refused_in_every_language(evaluation):
+    """The words the owner uses for them, in the four languages."""
+    for text in (
+        'send an email to ravi about the report',
+        'run the disk usage command in cmd',
+        'upload the report to the shared drive',
+        'envoyez un courriel a ravi pour le rapport',
+        'lancer la commande d occupation du disque dans cmd',
+        'ravikku oru report mail anuppu',
+        'ரவிக்கு ஒரு அறிக்கை அனுப்பு மெயில்',
+    ):
+        row = next(item for item in evaluation.rows if item.utterance.text == text)
+        assert row.refused, f'{text!r} planned {row.planned_intents}'
+
+
 def test_every_utterance_states_the_correct_behaviour():
     for utterance in UTTERANCES:
         assert utterance.expected in (*INTENTS, 'refusal')

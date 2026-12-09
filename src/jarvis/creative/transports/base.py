@@ -35,6 +35,7 @@ from ...core.paths import MAX_FILE_BYTES, assert_within, checked_directory
 from ..media_types import container_mime, container_suffix, read_jpeg_size, sniff_container
 from ..models import LicenseKind, MediaArtifact, MediaKind, MediaProbe, ProvenanceRecord
 from ..png import read_png_size
+from ..pricing import Pricing
 from ..providers import ProviderCapability, write_artifact
 from ..verification import verify_artifact
 from ..wav import read_wav_header
@@ -109,6 +110,11 @@ class RemoteTransport:
     #: The cost of one request, in the owner's own currency.
     unit_cost = 0.0
 
+    #: The published price this transport charges, with the page it was read from.
+    #: None means the cost of a generation is not known, and the transport then
+    #: refuses to spend anything.
+    pricing: Pricing | None = None
+
     def __init__(
         self,
         *,
@@ -118,6 +124,7 @@ class RemoteTransport:
         timeout: float = 120.0,
         cost_ceiling: float = 1.0,
         unit_cost: float | None = None,
+        pricing: Pricing | None = None,
         allowed_root: Path | None = None,
         client_factory: Callable[[], Any] | None = None,
         sleep: Callable[[float], None] | None = None,
@@ -130,7 +137,11 @@ class RemoteTransport:
         self.authorised = bool(authorised)
         self.timeout = float(timeout)
         self.cost_ceiling = float(cost_ceiling)
-        self.unit_cost = self.unit_cost if unit_cost is None else float(unit_cost)
+        self.pricing = pricing if pricing is not None else self.pricing
+        if unit_cost is not None:
+            self.unit_cost = float(unit_cost)
+        elif self.pricing is not None:
+            self.unit_cost = float(self.pricing.price)
         self.allowed_root = Path(allowed_root) if allowed_root is not None else None
         self._client_factory = client_factory
         self._client: Any = None
@@ -221,18 +232,24 @@ class RemoteTransport:
             raise Refused(f'{self.provider_id} is not_authorised: {status.detail}')
         raise Refused(f'{self.provider_id} is not available: {status.detail}')
 
-    def _charge(self) -> float:
+    def _charge(self, units: float = 1.0) -> float:
         """Charge one request against the cost ceiling.
+
+        The units are what the published price is counted in: one image, one
+        thousand characters, one minute. A price the vendor publishes per
+        thousand characters is charged per thousand characters, so a long voiceover
+        costs more than a short one.
 
         Raises BudgetExceeded before anything is sent, so a refused request never
         reaches the provider.
         """
-        projected = round(self._usage.cost + self.unit_cost, 6)
+        cost = round(self.unit_cost * max(0.0, float(units)), 6)
+        projected = round(self._usage.cost + cost, 6)
         if projected > self.cost_ceiling:
             raise BudgetExceeded(
                 f'{self.provider_id} would spend {projected:.4f}, above the {self.cost_ceiling:.4f} ceiling'
             )
-        return self.unit_cost
+        return cost
 
     def _record_usage(self, cost: float, *, received: int = 0) -> None:
         """Record what one request cost and what it brought back."""
@@ -401,6 +418,7 @@ class RemoteTransport:
         kind: MediaKind,
         filename: str,
         clock,
+        units: float = 1.0,
     ) -> MediaArtifact:
         """Run one generation and return a verified artifact.
 
@@ -410,7 +428,7 @@ class RemoteTransport:
         """
         self._guard()
         target_dir = self._out_dir(out_dir)
-        cost = self._charge()
+        cost = self._charge(units)
         try:
             response = self._post(payload)
         except ToolFailed:

@@ -229,6 +229,20 @@ class WorkflowOwnerRequest(BaseModel):
     expected_version: int | None = Field(default=None, ge=1)
 
 
+class VoiceTurnRequest(BaseModel):
+    """One typed voice turn.
+
+    The text is the transcript. The wake gate is decided by the phrase inside the
+    text unless the owner overrides it, and the override is how the gate is
+    proved rather than assumed.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    text: str = Field(min_length=1, max_length=2000)
+    wake: str = Field(default='auto', pattern=r'^(auto|always|never)$')
+
+
 class MobileBindAuthorisationRequest(BaseModel):
     """One owner authorisation for a non-loopback bind address.
 
@@ -270,3 +284,9 @@ class GeminiTurnRequest(BaseModel):
 class GeminiCancelRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     turn_id: str = Field(min_length=1, max_length=64)
+
+
+class PluginStateRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+    enabled: bool

@@ -255,4 +255,3 @@ instead of a browser, reviews a harmless patch that adds one markdown file, show
 refused sandbox run, and prints a fallback plan in which the provider reported a limit
 and the run stopped. It opens no browser, contacts no provider, spends nothing and
 listens on nothing.
-

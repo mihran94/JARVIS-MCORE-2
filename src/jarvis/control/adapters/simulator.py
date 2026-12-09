@@ -49,6 +49,10 @@ class SimWindow:
     focused_control: str = 'Edit'
     text: str = ''
     on_screen_text: str = ''
+    #: The simulated accessibility tree of the window, when a test needs more
+    #: than the document control. Each entry is a node with a name, a control
+    #: type, an automation id, a rectangle and children.
+    controls: list[dict[str, Any]] = field(default_factory=list)
 
 
 
@@ -116,6 +120,7 @@ class SimulatorAdapter:
         locked: bool = False,
         elevated: bool = False,
         on_screen_text: str = '',
+        controls: list[dict[str, Any]] | None = None,
     ) -> SimWindow:
         window = SimWindow(
             target_id=new_id('tgt'),
@@ -130,6 +135,7 @@ class SimulatorAdapter:
             locked=locked,
             elevated=elevated,
             on_screen_text=on_screen_text,
+            controls=list(controls or []),
         )
         self.windows.append(window)
         return window
@@ -396,7 +402,44 @@ class SimulatorAdapter:
                     'children': [],
                 }
             )
+        for control in window.controls:
+            node['children'].append(self._sim_node(control, budget=budget, depth=1, max_depth=max_depth))
         node['truncated'] = budget[0] <= 0
+        return node
+
+    def _sim_node(
+        self,
+        control: dict[str, Any],
+        *,
+        budget: list[int],
+        depth: int,
+        max_depth: int,
+    ) -> dict[str, Any]:
+        """One simulated control, and the controls inside it."""
+        if budget[0] <= 0:
+            return {
+                'name': str(control.get('name') or ''),
+                'control_type': str(control.get('control_type') or ''),
+                'automation_id': str(control.get('automation_id') or ''),
+                'enabled': bool(control.get('enabled', True)),
+                'rect': control.get('rect'),
+                'children': [],
+            }
+        budget[0] -= 1
+        node: dict[str, Any] = {
+            'name': str(control.get('name') or ''),
+            'control_type': str(control.get('control_type') or ''),
+            'automation_id': str(control.get('automation_id') or ''),
+            'enabled': bool(control.get('enabled', True)),
+            'rect': control.get('rect'),
+            'children': [],
+        }
+        if depth >= max_depth:
+            return node
+        for child in control.get('children') or []:
+            node['children'].append(
+                self._sim_node(child, budget=budget, depth=depth + 1, max_depth=max_depth)
+            )
         return node
 
     def find_element(

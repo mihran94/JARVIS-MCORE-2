@@ -95,7 +95,7 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
     const key = Object.keys(routes).find((route) => url.startsWith(route));
     if (!key) return jsonResponse({ error_code: 'not_found', message: url }, 404);
@@ -482,64 +482,16 @@ it('lists window titles locally from chat without creating a task', async () => 
   expect(calls.mock.calls.some(([url]) => String(url).startsWith('/api/tasks'))).toBe(false);
 });
 
-describe('the view-mode toggle', () => {
-  it('moves the assistant between the workspace and the corner', async () => {
-    stubFetch();
-    render(<App />);
-    await screen.findByText('IDLE');
-
-    // The workspace is the only view at first, and it holds the command input.
-    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
-    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
-    expect(screen.getByTestId('mode-toggle')).toHaveAttribute('aria-pressed', 'false');
-
-    fireEvent.click(screen.getByTestId('mode-toggle'));
-
-    // The corner replaces the workspace, so the two views never show two chats,
-    // two command inputs or two emergency stops at once.
-    expect(screen.getByTestId('compact-corner')).toBeInTheDocument();
-    expect(screen.queryByRole('main', { name: 'JARVIS workspace' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('mode-toggle')).not.toBeInTheDocument();
-    expect(document.getElementById('compact-command-input')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('compact-expand'));
-
-    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
-    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
-    expect(screen.getByTestId('mode-toggle')).toHaveAttribute('aria-pressed', 'false');
-  });
-
-  it('keeps the emergency stop reachable in the corner', async () => {
-    stubFetch();
-    render(<App />);
-    await screen.findByText('IDLE');
-    fireEvent.click(screen.getByTestId('mode-toggle'));
-    expect(screen.getByTestId('compact-emergency-stop')).toBeInTheDocument();
-  });
-
-  it('remembers the corner view on this PC', async () => {
-    stubFetch();
-    const view = render(<App />);
-    await screen.findByText('IDLE');
-    fireEvent.click(screen.getByTestId('mode-toggle'));
-    expect(window.localStorage?.getItem(VIEW_MODE_STORAGE_KEY)).toBe('corner');
-    view.unmount();
-
-    // A fresh start comes back up in the corner, because that is where the
-    // owner left it.
-    render(<App />);
-    expect(await screen.findByTestId('compact-corner')).toBeInTheDocument();
-    expect(screen.queryByRole('main', { name: 'JARVIS workspace' })).not.toBeInTheDocument();
-  });
-
-  it('ignores a view mode left behind by the retired build', async () => {
-    window.localStorage?.setItem(LEGACY_MODE_STORAGE_KEY, 'compact');
-    stubFetch();
-    render(<App />);
-    await screen.findByText('IDLE');
-    expect(screen.getByRole('main', { name: 'JARVIS workspace' })).toBeInTheDocument();
-    expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
-  });
+it('ignores a saved Corner view and keeps one workspace with Emergency Stop', async () => {
+  window.localStorage?.setItem(VIEW_MODE_STORAGE_KEY, 'corner');
+  window.localStorage?.setItem(LEGACY_MODE_STORAGE_KEY, 'compact');
+  stubFetch();
+  render(<App />);
+  await screen.findByText('IDLE');
+  expect(screen.getAllByRole('main', { name: 'JARVIS workspace' })).toHaveLength(1);
+  expect(screen.queryByTestId('compact-corner')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('mode-toggle')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Emergency stop' })).toBeVisible();
 });
 
 describe('the shared overlay frame', () => {
@@ -555,15 +507,68 @@ describe('the shared overlay frame', () => {
     expect(settings.getAttribute('data-frame-lit-edge')).toBe('on');
   });
 
-  it('is worn by the corner assistant', async () => {
-    stubFetch();
-    render(<App />);
-    await screen.findByText('IDLE');
-    fireEvent.click(screen.getByTestId('mode-toggle'));
-    const corner = screen.getByTestId('compact-corner');
-    expect(corner.className).toContain('mc-overlay-frame');
-    expect(corner.getAttribute('data-frame-brackets')).toBe('on');
-    expect(corner.getAttribute('data-frame-scanlines')).toBe('on');
-    expect(corner.getAttribute('data-frame-lit-edge')).toBe('on');
+});
+
+it('routes Tanglish from the actual composer and shows a Tamil approval receipt', async () => {
+  const calls = stubFetch({
+    '/api/tasks': {
+      task: { task_id: 'fixture-task', goal: 'Pc enna nadakutu', locale: 'tanglish', status: 'WAITING_APPROVAL', created_at: Date.now() / 1000 },
+      actions: [{
+        action_id: 'fixture-action', status: 'proposed', tool_id: 'fixture.report', tool_version: '1',
+        seq: 1, risk: 'R1', effects: ['write_report'], expires_at: Date.now() / 1000 + 60,
+        typed_args: {}, evidence: [], approvals: [], action_hash: 'fixture-hash',
+      }],
+      audit: [],
+    },
   });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Pc enna nadakutu' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const receipts = await screen.findAllByText(/தொடங்க உங்கள் அனுமதி வேண்டும்/);
+  expect(receipts.length).toBeGreaterThan(0);
+  const post = calls.mock.calls.find(([url, init]) => url === '/api/tasks' && init?.method === 'POST');
+  expect(JSON.parse(String(post?.[1]?.body))).toEqual({ goal: 'Pc enna nadakutu', locale: 'auto', source: 'text' });
+});
+
+it('does not convert a selected Gemini chat into a task after Gemini becomes unavailable', async () => {
+  const status = { ready: true, last_voice_turn: null };
+  const calls = stubFetch({ '/api/gemini/status': status });
+  render(<App />);
+  const mode = await screen.findByRole('combobox', { name: 'Command mode' });
+  await waitFor(() => expect(mode).toHaveValue('chat'));
+  fireEvent.change(mode, { target: { value: 'task' } });
+  fireEvent.change(mode, { target: { value: 'chat' } });
+  status.ready = false;
+  await act(async () => {
+    FakeSocket.latest.dispatchEvent(new MessageEvent('message', { data: '{"type":"settings_changed"}' }));
+  });
+  expect(screen.getByRole('option', { name: 'Gemini Chat (unavailable)' })).toBeVisible();
+  expect(mode).toHaveValue('chat');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Tell me something about the moon' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText(/Nothing was sent or queued/)).toBeVisible();
+  expect(calls.mock.calls.some(([url, init]) => init?.method === 'POST' && ['/api/tasks','/api/gemini/turn'].includes(String(url)))).toBe(false);
+});
+
+it('opens built-in Computer Use from Plugins without creating or approving a control session', async () => {
+  const calls = stubFetch({
+    '/api/plugins': {
+      plugins: [{ id: 'computer-use', name: 'Computer Use', enabled: true, description: 'Scoped control.' }],
+    },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Plugins' }));
+  const panel = await within(dialog).findByRole('region', { name: 'Built-in plugins' });
+  expect(within(panel).queryByText(/CapCut/)).not.toBeInTheDocument();
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Open Computer Use' }));
+  expect(within(dialog).getByRole('region', { name: 'Computer control' })).toBeVisible();
+  expect(calls.mock.calls.some(([, init]) => ['POST', 'PUT'].includes(init?.method ?? ''))).toBe(false);
 });

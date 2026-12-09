@@ -71,6 +71,75 @@ _REPORT_KEYWORDS = (
     'report ezhuthuvenum',
 )
 
+#: The intents this build cannot plan, in the words the owner uses for them.
+#:
+#: A request that names one of them is refused whole. Planning the part that can
+#: be done and ignoring the part that cannot would tell the owner that a task was
+#: done that was not, so the planner refuses instead of guessing. The words are
+#: matched on word boundaries, because "called" is not "call" and a substring
+#: match would refuse a request the owner can actually have done.
+_UNSUPPORTED_INTENT_WORDS = (
+    # Weather.
+    'weather',
+    'forecast',
+    'rain',
+    'temps',
+    'meteo',
+    # Email.
+    'email',
+    'e-mail',
+    'mail',
+    'courriel',
+    'envoi',
+    # A browser.
+    'browser',
+    'chrome',
+    'firefox',
+    'internet',
+    'search',
+    'navigateur',
+    # A reminder.
+    'reminder',
+    'remind',
+    'alarm',
+    'rappel',
+    'rappelez',
+    'call',
+    # A command.
+    'command',
+    'cmd',
+    'shell',
+    'terminal',
+    'commande',
+    'processus',
+    'process',
+    # An upload.
+    'upload',
+    'televerse',
+    'televersez',
+    'anuppu',
+)
+
+#: The same words in the Tamil script. They are matched as whole tokens
+#: rather than with a word boundary: a Tamil word ends in a combining vowel sign,
+#: and a regex word boundary does not see one, so a boundary match would never
+#: find them.
+_UNSUPPORTED_INTENT_TAMIL = frozenset(
+    {
+        'வானிலை',
+        'மெயில்',
+        'அனுப்பு',
+        'நினைவூட்டு',
+        'ஏற்று',
+        'பதிவேற்று',
+        'திரட்டி',
+    }
+)
+
+_UNSUPPORTED_INTENT_RE = re.compile(
+    r'\b(?:' + '|'.join(re.escape(word) for word in _UNSUPPORTED_INTENT_WORDS) + r')\b'
+)
+
 _CREATE_RE = re.compile(
     # English, French, Tamil and Tanglish ways of saying to write a file.
     r'(?:\b(?:create|write|make|add|creer|créer|ecrivez|ecrit)\b'
@@ -334,6 +403,12 @@ class MockProvider:
         lowered = normalise_text(goal)
         if ' '.join(lowered.split()) in _OPEN_NOTEPAD_PHRASES:
             return {'open_notepad'}
+        if _UNSUPPORTED_INTENT_RE.search(lowered) or (
+            set(lowered.split()) & _UNSUPPORTED_INTENT_TAMIL
+        ):
+            # The request names something this build cannot do. Refuse it whole
+            # rather than plan the part that can be done and ignore the rest.
+            return set()
         intents: set[str] = set()
         if any(keyword in lowered for keyword in _STATS_KEYWORDS):
             intents.add('stats')

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { VoicePanel } from './VoicePanel';
+
 interface BottomBarProps {
   stopped: boolean;
   busy: boolean;
@@ -12,9 +14,6 @@ interface BottomBarProps {
   geminiReady?: boolean;
   chatMode?: boolean;
   onChatMode?: (enabled: boolean) => void;
-  /** Whether the assistant is shown in the corner or in the workspace. */
-  mode?: 'workspace' | 'corner';
-  onToggleMode?: () => void;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onResume: () => void;
@@ -33,14 +32,13 @@ export function BottomBar({
   geminiReady = false,
   chatMode = false,
   onChatMode,
-  mode = 'workspace',
-  onToggleMode,
   onSubmit,
   onStop,
   onResume,
   onCancelTask,
 }: BottomBarProps) {
   const [value, setValue] = useState('');
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const footerRef = useRef<HTMLElement>(null);
 
@@ -78,6 +76,7 @@ export function BottomBar({
   return (
     <footer className="bottombar" ref={footerRef} aria-labelledby="command-title">
       <h2 id="command-title">Command</h2>
+      {voiceOpen ? <VoicePanel /> : null}
       <form
         className="command"
         autoComplete="off"
@@ -107,12 +106,26 @@ export function BottomBar({
           onChange={(event) => setValue(event.target.value)}
           placeholder="Message JARVIS"
         />
-        {geminiReady && <select className="chat-mode" aria-label="Command mode" value={chatMode ? 'chat' : 'task'}
+        <select className="chat-mode" aria-label="Command mode" value={chatMode ? 'chat' : 'task'}
           onChange={(event) => onChatMode?.(event.target.value === 'chat')}>
-          <option value="chat">Gemini Chat</option><option value="task">Task</option>
-        </select>}
+          <option value="chat" disabled={!geminiReady && !chatMode}>Gemini Chat{!geminiReady ? " (unavailable)" : ""}</option><option value="task">Task</option>
+        </select>
         <button type="submit" className="btn primary" disabled={busy || value.trim().length === 0}>
           {attachmentsArmed && geminiReady && chatMode ? 'Send with files' : 'Send'}
+        </button>
+        {/* The voice toggle lives inside the command row on purpose: one more
+            button in the bar itself pushed the last one onto a second line and
+            made the bar taller than the dialog clears it. */}
+        <button
+          type="button"
+          className={voiceOpen ? 'btn primary' : 'btn'}
+          aria-expanded={voiceOpen}
+          aria-controls="voice-panel"
+          data-testid="voice-toggle"
+          onClick={() => setVoiceOpen((open) => !open)}
+          title="The voice agent: a typed turn, the wake gate and the spoken answer"
+        >
+          Voice
         </button>
       </form>
 
@@ -145,20 +158,6 @@ export function BottomBar({
         >
           Fullscreen
         </button>
-        {onToggleMode && (
-          <button
-            type="button"
-            className="btn mode-toggle"
-            data-testid="mode-toggle"
-            aria-pressed={mode === 'corner'}
-            title={mode === 'corner'
-              ? 'Show the assistant in the workspace'
-              : 'Show the assistant in the corner'}
-            onClick={onToggleMode}
-          >
-            {mode === 'corner' ? 'Workspace' : 'Corner'}
-          </button>
-        )}
       </div>
 
       {stopped ? (

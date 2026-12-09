@@ -31,6 +31,9 @@ from ..integrations.news import NewsClient
 from ..integrations.transports import NewsHttpTransport
 from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
 from ..studio_episode import load_studio_recipe, prepare_studio_episode
+from ..voice.language import detect_language
+from ..voice_console import voice_doctor
+from ..voice_console import voice_turn as run_voice_turn
 from ..workbench import MediaHandoff, ProjectName, SavedProject, export_media_handoff
 from .auth import CSRF_HEADER, SESSION_COOKIE, SESSION_TTL_SECONDS, SessionAuth, assert_loopback
 from .events import EventHub
@@ -54,9 +57,11 @@ from .schemas import (
     MissionRequest,
     MobileBindAuthorisationRequest,
     MobileBindRevokeRequest,
+    PluginStateRequest,
     ProviderSettingsRequest,
     SelfDevRunRequest,
     SubmitTaskRequest,
+    VoiceTurnRequest,
     WorkflowOwnerRequest,
     WorkflowRequest,
     WorkflowVersionRequest,
@@ -717,7 +722,10 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     # ----------------------------------------------------------------- writes
     @api.post('/api/tasks', status_code=201)
     def create_task(body: SubmitTaskRequest) -> dict[str, Any]:
-        result = app.orchestrator.submit(body.goal, locale=body.locale, source=body.source)
+        locale = body.locale
+        if locale == 'auto':
+            locale = detect_language(body.goal).language or 'en'
+        result = app.orchestrator.submit(body.goal, locale=locale, source=body.source)
         hub.publish({'type': 'task_updated', 'task_id': result['task']['task_id'], 'time': now()})
         return result
 
@@ -789,6 +797,18 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         finally:
             hub.unsubscribe(entry)
 
+    @api.get('/api/plugins')
+    def built_in_plugins() -> dict[str, Any]:
+        assert app.plugins is not None
+        return app.plugins.catalog()
+
+    @api.put('/api/plugins/{plugin_id}')
+    def change_plugin(plugin_id: str, body: PluginStateRequest) -> dict[str, Any]:
+        assert app.plugins is not None
+        catalog = app.plugins.change(plugin_id, body.enabled)
+        hub.publish({'type': 'plugin_state_changed', 'time': now()})
+        return catalog
+
     # ------------------------------------------------------------------- control
     @api.post('/api/control/engine/observe')
     def engine_observe(body: EngineObserveRequest) -> dict[str, Any]:
@@ -847,6 +867,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.get('/api/control/targets')
     def control_targets(request: Request) -> dict[str, Any]:
+        app.control.sessions.require_enabled()
         adapter_id = request.query_params.get('adapter')
         try:
             adapter = app.control.adapter(adapter_id)
@@ -910,10 +931,56 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         hub.publish({'type': 'control_action', 'task_id': task['task']['task_id'], 'time': now()})
         return task
 
+    @api.post('/api/control/capture', status_code=201)
+    def control_capture(body: ControlActionRequest) -> dict[str, Any]:
+        """Capture one window and keep the image in the owner workspace.
+
+        The capture is a read: it needs an approved control session that covers
+        the application, exactly like any other observation. When the session's
+        grant covers it the action is already approved, so the capture runs
+        without a second question; when it does not, the task waits for the
+        owner's approval like any other action.
+        """
+        try:
+            task = app.orchestrator.submit_typed_action(
+                tool_id='control.capture',
+                typed_args=body.typed_args,
+                source='control',
+            )
+        except (Refused, ValidationFailed) as exc:
+            return _error(getattr(exc, 'code', 'control_refused'), str(exc), 403)
+        actions = task.get('actions') or []
+        if actions and actions[0].get('status') == 'approved':
+            task = app.orchestrator.run(task['task']['task_id'])
+        hub.publish({'type': 'control_capture', 'task_id': task['task']['task_id'], 'time': now()})
+        return task
+
     @api.post('/api/control/emergency-stop')
     def control_emergency_stop() -> dict[str, Any]:
         report = app.control.emergency_stop(actor='owner')
         hub.publish({'type': 'control_stopped', 'time': now()})
+        return report
+
+    # ------------------------------------------------------------------- voice
+    @api.get('/api/voice/status')
+    def voice_status() -> dict[str, Any]:
+        """The voice readiness of this installation.
+
+        It opens no socket and calls no vendor: a check that can cost money is
+        not a check, so the report only says what is present and what is missing.
+        """
+        return voice_doctor(app)
+
+    @api.post('/api/voice/turn')
+    def voice_turn(body: VoiceTurnRequest) -> dict[str, Any]:
+        """Run one typed turn: the wake gate, the language, the task, the answer.
+
+        The text is the transcript, so this never claims a microphone. The task
+        goes through the ordinary path: an action that needs an approval waits
+        for the owner instead of being approved here.
+        """
+        report = run_voice_turn(app, body.text, wake=body.wake)
+        hub.publish({'type': 'voice_turn', 'task_id': report.get('task_id'), 'time': now()})
         return report
 
     # ------------------------------------------------------------------ selfdev
@@ -1241,22 +1308,40 @@ def serve(app: App, *, host: str | None = None, port: int | None = None, serve_h
     token = api.state.auth.issue_bootstrap()
     url = f'http://{host}:{port}/auth/bootstrap?token={token}'
 
-    print('=' * 78)
-    print('JARVIS M-CORE 2.0 | Phase 1 safe core | provider: mock (no AI inference)')
-    print(f'Profile   : {app.profile}')
-    print(f'Config    : {app.config.source}')
-    print(f'Data root : {app.root}')
-    print(f'Workspace : {app.workspace}')
-    print(f'Listening : http://{host}:{port}  (loopback only)')
-    print('')
-    print('Open this one-time URL in a browser to start an owner session:')
-    print(f'  {url}')
-    print('')
-    print('The token is single-use and expires in 10 minutes. Never share it.')
-    print('Press Ctrl+C to stop.')
-    print('=' * 78, flush=True)
+    # The socket is bound before the banner is printed. The URL the owner is
+    # told to open is therefore already listening when they open it, and a
+    # port collision is reported here rather than after the banner.
+    import socket
 
-    import uvicorn
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind((host, port))
+            listener.listen(128)
+        except OSError as exc:
+            raise Refused(
+                f'The port {port} is not available: {exc}', code='port_unavailable'
+            ) from exc
 
-    uvicorn.run(api, host=host, port=port, log_level='warning', access_log=False)
-    return 0
+        print('=' * 78)
+        print('JARVIS M-CORE 2.0 | Phase 1 safe core | provider: mock (no AI inference)')
+        print(f'Profile   : {app.profile}')
+        print(f'Config    : {app.config.source}')
+        print(f'Data root : {app.root}')
+        print(f'Workspace : {app.workspace}')
+        print(f'Listening : http://{host}:{port}  (loopback only)')
+        print('')
+        print('Open this one-time URL in a browser to start an owner session:')
+        print(f'  {url}')
+        print('')
+        print('The token is single-use and expires in 10 minutes. Never share it.')
+        print('Press Ctrl+C to stop.')
+        print('=' * 78, flush=True)
+
+        import uvicorn
+
+        server = uvicorn.Server(uvicorn.Config(
+            api, host=host, port=port, log_level='warning', access_log=False,
+        ))
+        server.run(sockets=[listener])
+        return 0

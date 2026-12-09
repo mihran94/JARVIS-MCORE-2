@@ -52,6 +52,8 @@ class CapabilityEvidence(BaseModel):
     source: str = 'unknown'
     adapter_id: str | None = None
     exercised_at: float | None = None
+    #: The declared workflow this exercise covered, when it covered one.
+    workflow: str | None = None
     detail: str = ''
 
 
@@ -68,6 +70,10 @@ class ExerciseRecord(BaseModel):
     adapter_version: str | None = None
     kind: str
     action: str = ''
+    #: The declared workflow this exercise covered, when it covered one. The
+    #: action says what was driven; the workflow says which reusable operation
+    #: of the application it was.
+    workflow: str | None = None
     exercised_at: float
     detail: str = ''
 
@@ -84,6 +90,8 @@ class ExerciseLedger:
         self._records: dict[str, ExerciseRecord] = {}
         #: The distinct actions that were really exercised, per application.
         self._actions: dict[str, list[str]] = {}
+        #: The distinct declared workflows that were really exercised, per application.
+        self._workflows: dict[str, list[str]] = {}
         self._load()
 
     # ------------------------------------------------------------------ writing
@@ -96,6 +104,7 @@ class ExerciseLedger:
         action: str = '',
         detail: str = '',
         adapter_version: str | None = None,
+        workflow: str | None = None,
     ) -> ExerciseRecord:
         """Record one exercise. The latest exercise for an application wins.
 
@@ -109,6 +118,7 @@ class ExerciseLedger:
             adapter_version=adapter_version,
             kind=kind,
             action=action,
+            workflow=workflow,
             exercised_at=now(),
             detail=detail,
         )
@@ -117,6 +127,10 @@ class ExerciseLedger:
             exercised = self._actions.setdefault(app_id, [])
             if action not in exercised:
                 exercised.append(action)
+        if workflow:
+            covered = self._workflows.setdefault(app_id, [])
+            if workflow not in covered:
+                covered.append(workflow)
         self._save()
         return record
 
@@ -130,6 +144,10 @@ class ExerciseLedger:
     def actions_for(self, app_id: str) -> list[str]:
         """The distinct actions that were really exercised against an application."""
         return list(self._actions.get(app_id, []))
+
+    def workflows_for(self, app_id: str) -> list[str]:
+        """The distinct declared workflows that were really exercised."""
+        return list(self._workflows.get(app_id, []))
 
     def proven_app_ids(self) -> frozenset[str]:
         """Applications a live adapter was really exercised against."""
@@ -149,6 +167,7 @@ class ExerciseLedger:
             source='exercise_ledger',
             adapter_id=record.adapter_id,
             exercised_at=record.exercised_at,
+            workflow=record.workflow,
             detail=record.detail or f'{record.adapter_id} exercised {record.action or "an action"}',
         )
 
@@ -173,6 +192,11 @@ class ExerciseLedger:
             for app_id, values in actions.items():
                 if isinstance(app_id, str) and isinstance(values, list):
                     self._actions[app_id] = [str(item) for item in values]
+        workflows = payload.get('workflows', {})
+        if isinstance(workflows, dict):
+            for app_id, values in workflows.items():
+                if isinstance(app_id, str) and isinstance(values, list):
+                    self._workflows[app_id] = [str(item) for item in values]
 
     def _save(self) -> None:
         if self.path is None:
@@ -181,6 +205,7 @@ class ExerciseLedger:
             'version': 1,
             'records': [record.model_dump(mode='json') for record in self._records.values()],
             'actions': {app_id: list(values) for app_id, values in self._actions.items()},
+            'workflows': {app_id: list(values) for app_id, values in self._workflows.items()},
         }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)

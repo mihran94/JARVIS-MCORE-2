@@ -111,22 +111,12 @@ def test_the_view_mode_is_remembered_under_its_own_key() -> None:
     )
 
 
-def test_the_corner_and_the_workspace_are_two_views_not_two_panels() -> None:
-    """Only one assistant is on screen at a time.
-
-    The compact corner is a view, not an extra panel: showing both at once
-    would put two chats, two command inputs and two emergency stops in front of
-    the owner.
-    """
+def test_the_desktop_mounts_only_the_workspace() -> None:
     text = _read(HUD / 'App.tsx')
-    assert "mode === 'corner' ?" in text, 'the view mode does not choose between the two views'
-    assert text.count('<CompactCorner') == 1, 'the corner is rendered more than once'
-    assert text.count('<main') == 1, 'the workspace is rendered more than once'
-    # The corner and the workspace must be on opposite sides of the branch.
-    corner = text.index('<CompactCorner')
-    workspace = text.index('<main className="grid prime-workspace')
-    branch = text.index("mode === 'corner' ?")
-    assert branch < corner < workspace, 'the two views are not alternatives'
+    assert text.count('<main') == 1
+    assert '<CompactCorner' not in text
+    assert 'readStoredMode' not in text
+    assert 'dock-screen-mode' not in text
 
 
 @pytest.mark.parametrize('surface', ['SettingsDialog.tsx', 'CompactCorner.tsx'])
@@ -161,20 +151,10 @@ def test_the_frame_is_not_a_second_copy_of_the_look_scanlines() -> None:
     assert 'linear-gradient' in body, 'the frame draws no brackets'
 
 
-def test_the_evidence_sheet_measures_both_views() -> None:
-    """The review sheet drives the corner view, so the corner is measured."""
-    script = (
-        Path(__file__).resolve().parents[2] / 'scripts' / 'hud_ui_review.py'
-    ).read_text(encoding='utf-8')
-    assert 'for mode in ("workspace", "corner")' in script, (
-        'the review sheet does not measure the corner view'
-    )
-    assert "page.click('[data-testid=\"mode-toggle\"]')" in script, (
-        'the review sheet does not drive the view-mode toggle'
-    )
-    assert 'this build has no view-mode toggle' not in script, (
-        'the review sheet still carries the old reason for an undrivable corner view'
-    )
+def test_the_evidence_sheet_measures_only_the_workspace() -> None:
+    script = (Path(__file__).resolve().parents[2] / 'scripts' / 'hud_ui_review.py').read_text(encoding='utf-8')
+    assert 'for mode in ("workspace",):' in script
+    assert 'mode-toggle' not in script
 
 
 def test_the_interaction_review_reads_the_queue_where_it_is_drawn() -> None:

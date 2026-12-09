@@ -84,7 +84,7 @@ def _fixture_payloads() -> dict[str, Any]:
         "error_code": None,
     }
     return {
-        "/api/session": {"owner_id": "owner", "csrf_token": "ui-review-token", "expires_at": now + 3600},
+        "/api/session": {"owner_id": "fixture-user", "csrf_token": "fixture-only", "expires_at": now + 3600},
         "/api/status": {
             "provider": "mock",
             "profile": "lite",
@@ -109,7 +109,7 @@ def _fixture_payloads() -> dict[str, Any]:
             "tasks": [task],
             "counts": {"tasks": 1, "actions": 1, "approvals": 1, "evidence": 0, "audit_events": 3},
             "audit": {"count": 3, "chain": {"intact": True, "broken_at": None, "checked": 3}},
-            "workspace": "C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/workspace",
+            "workspace": "/fixture/workspace",
             "audio": "not_configured",
             "voice": "not_configured",
             "browser": "not_configured",
@@ -118,24 +118,24 @@ def _fixture_payloads() -> dict[str, Any]:
         "/api/system": {
             "os": "Windows",
             "os_release": "10",
-            "os_version": "10.0.26100",
+            "os_version": "0.0-fixture",
             "machine": "AMD64",
-            "python": "3.12.10",
+            "python": "3.12-fixture",
             "logical_cpus": 8,
             "physical_cores": 4,
             "cpu_percent": 23.2,
             "ram_total_bytes": 34249461760,
             "ram_available_bytes": 17948745728,
             "ram_percent": 47.6,
-            "disk_anchor": "C:/",
+            "disk_anchor": "/fixture",
             "disk_total_bytes": 510099714048,
             "disk_free_bytes": 278967836672,
             "gpu": [
                 {
-                    "name": "Microsoft Basic Render Driver",
+                    "name": "Fixture GPU",
                     "vram_total_bytes": 2147483648,
                     "vram_free_bytes": 2105344000,
-                    "driver": "10.0.26100",
+                    "driver": "0.0-fixture",
                 }
             ],
             "vram_bytes": 2147483648,
@@ -194,7 +194,7 @@ def _fixture_payloads() -> dict[str, Any]:
                     "event": "task.created",
                     "decision": None,
                     "reason": None,
-                    "actor": "owner",
+                    "actor": "fixture-user",
                     "metadata": {},
                     "entry_hash": "0",
                 }
@@ -211,8 +211,8 @@ def _fixture_payloads() -> dict[str, Any]:
         "/api/control/targets": {"adapter_id": "uia", "targets": []},
         "/api/selfdev/status": {
             "providers": [],
-            "workspace_root": "C:/Users/owner/Projects/JARVIS-MCORE-2/.jarvis/selfdev",
-            "project_root": "C:/Users/owner/Projects/JARVIS-MCORE-2",
+            "workspace_root": "/fixture/selfdev",
+            "project_root": "/fixture/project",
         },
         "/api/selfdev/gaps": {
             "gaps": [],
@@ -266,10 +266,11 @@ def _free_port() -> int:
 def _git_commit() -> str:
     """The exact revision the HUD was built from.
 
-    The development branch is pushed by content commits, so the remote head is the
-    revision the tree came from. The local HEAD can be behind it.
+    The reviewed tree is the working tree, so the local HEAD is the honest
+    answer, and the report lists whatever was still uncommitted. An older
+    branch tip would name a tree that was never reviewed.
     """
-    for ref in ("origin/dev/windows-job-limit-abi", "HEAD"):
+    for ref in ("HEAD",):
         try:
             result = subprocess.run(
                 ["git", "rev-parse", ref],
@@ -347,6 +348,39 @@ MEASURE = """
       }
     }
   }
+  const queue = [];
+  for (const li of document.querySelectorAll('.tasks li')) {
+    const goal = li.querySelector('.task-goal');
+    const badge = li.querySelector('.badge');
+    const lr = li.getBoundingClientRect();
+    const gr = goal ? goal.getBoundingClientRect() : null;
+    const br = badge ? badge.getBoundingClientRect() : null;
+    const lineHeight = goal ? parseFloat(getComputedStyle(goal).lineHeight) || 0 : 0;
+    const panel = li.closest('.panel');
+    const pr = panel ? panel.getBoundingClientRect() : null;
+    queue.push({
+      index: queue.length + 1,
+      // The goal is one line: a goal that wrapped made the row taller than the
+      // panel, and the owner saw half a row and half a status badge.
+      oneLine: gr && lineHeight ? gr.height <= lineHeight * 1.5 : true,
+      // The status must always be readable in full.
+      badgeWhole: br ? (br.top >= lr.top - 1 && br.bottom <= lr.bottom + 1) : true,
+      // And it must be inside the panel the owner is looking at.
+      badgeVisible: br && pr ? (br.top >= pr.top - 1 && br.bottom <= pr.bottom + 1) : true,
+    });
+  }
+  const rowPanelEls = [...document.querySelectorAll('.grid-extra > .panel')]
+    .filter((panel) => !panel.classList.contains('mission-workflows'));
+  const rowPanels = rowPanelEls.map((panel) => Math.round(panel.getBoundingClientRect().height));
+  const rowColumns = new Set(
+    rowPanelEls.map((panel) => Math.round(panel.getBoundingClientRect().left)),
+  ).size;
+  const detail = document.querySelector('section.detail');
+  const centre = document.querySelector('.panel.center');
+  const left = document.querySelector('.panel.left');
+  const centreBox = centre ? centre.getBoundingClientRect() : null;
+  const leftBox = left ? left.getBoundingClientRect() : null;
+  const detailBox = detail ? detail.getBoundingClientRect() : null;
   const stop = document.querySelector('footer.bottombar button.btn.danger, [data-testid="compact-emergency-stop"]');
   const stopBox = stop ? stop.getBoundingClientRect() : null;
   const input = document.querySelector('#command-input, #compact-command-input');
@@ -363,6 +397,26 @@ MEASURE = """
     scrollHeight: doc.scrollHeight,
     clipped: clipped.slice(0, 8),
     escaped: escaped.slice(0, 8),
+    queueCut: queue
+      .filter((row) => !row.oneLine)
+      .map((row) => 'queue row ' + row.index),
+    queueTotal: queue.length,
+    // The task detail is the reason the middle column exists. It must not be
+    // below the fold of that column.
+    detailVisible: detailBox && centreBox ? detailBox.bottom <= centreBox.bottom + 1 : true,
+    // The panels in a row are the same height: a row of panels at three different
+    // heights reads as a page that broke.
+    evenRow: rowColumns < 2 || rowPanels.length < 2
+      || rowPanels.every((h) => Math.abs(h - rowPanels[0]) <= 1),
+    // On one column the workspace comes first: the queue and the metrics are
+    // secondary and the owner should not scroll past them to reach the task.
+    workspaceFirst: window.innerWidth > 760
+      ? true
+      : (centreBox && leftBox ? centreBox.top <= leftBox.top + 1 : true),
+    // The newest entry is the one the owner watches, so its status must be whole
+    // and inside the panel. An entry lower down may sit at the fold of a
+    // scrolling column, which is what a scroll is.
+    queueFirstVisible: queue.length ? Boolean(queue[0].badgeWhole && queue[0].badgeVisible) : true,
     stopVisible: Boolean(stopBox && stopBox.width > 0 && stopBox.height > 0),
     stopInViewport: Boolean(stopBox && stopBox.top >= 0 && stopBox.left >= 0 && stopBox.bottom <= window.innerHeight + 1),
     inputVisible: Boolean(inputBox && inputBox.width > 0 && inputBox.height > 0),
@@ -462,24 +516,14 @@ def capture(
                 page.goto(bootstrap_url, wait_until="domcontentloaded")
             for width, height in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": height})
-                for mode in ("workspace", "corner"):
+                for mode in ("workspace",):
                     page.goto(base_url, wait_until="domcontentloaded")
                     page.wait_for_function(
                         "() => document.querySelector('[data-testid=\"session-owner\"]')"
                         "?.textContent?.trim() !== 'no session'",
                         timeout=30_000,
                     )
-                    # The view mode is remembered, so a round can start in either
-                    # view. Every round starts in the workspace and then moves to
-                    # the view it measures, so each round is measured on its own.
-                    if page.locator('[data-testid="compact-corner"]').count():
-                        page.click('[data-testid="compact-expand"]')
-                        page.wait_for_selector("footer.bottombar", timeout=15_000)
-                    if mode == "corner":
-                        page.click('[data-testid="mode-toggle"]')
-                        page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
-                    else:
-                        page.wait_for_selector("footer.bottombar", timeout=15_000)
+                    page.wait_for_selector("footer.bottombar", timeout=15_000)
                     page.wait_for_timeout(500)
                     measured = page.evaluate(MEASURE)
                     label = f"{width}x{height}"
@@ -549,6 +593,51 @@ def capture(
                         "nothing clipped out of its panel"
                         if not measured["escaped"]
                         else "; ".join(measured["escaped"]),
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "every queue entry is one line",
+                        not measured["queueCut"],
+                        "every queue entry is one line"
+                        if not measured["queueCut"]
+                        else "; ".join(measured["queueCut"]),
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the newest task status is whole and visible",
+                        measured["queueFirstVisible"],
+                        "whole and visible"
+                        if measured["queueFirstVisible"]
+                        else "the newest status is cut or below the panel",
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the panels in a row are the same height",
+                        bool(measured["evenRow"]),
+                        "the row is even"
+                        if measured["evenRow"]
+                        else "the panels in the row are at different heights",
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the task detail is inside the visible panel",
+                        bool(measured["detailVisible"]),
+                        "the detail is visible"
+                        if measured["detailVisible"]
+                        else "the task detail is below the fold of the middle column",
+                    )
+                    sheet.add(
+                        label,
+                        mode,
+                        "the workspace comes first on a narrow viewport",
+                        bool(measured["workspaceFirst"]),
+                        "the workspace is first"
+                        if measured["workspaceFirst"]
+                        else "the queue is above the workspace on one column",
                     )
                     sheet.add(
                         label,
@@ -679,7 +768,6 @@ def write_sheet(sheet: Sheet, out_dir: Path, source_note: str, uncommitted: list
         "## Accessibility notes",
         "",
         '- Every control carries a text label; the destructive control says "Emergency stop", not only red.',
-        "- The compact assistant states that no audio is captured, because no microphone is configured.",
         "- The command input keeps a visible focus ring and is reachable by keyboard.",
         "- Status is never carried by colour alone: every state also carries a word.",
         "",

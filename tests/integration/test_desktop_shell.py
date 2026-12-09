@@ -73,6 +73,8 @@ def test_native_boundary_uses_real_auth_and_stops_owned_server(app, monkeypatch,
     assert app.control.sessions.current().state == 'stopped'
     assert app.voice.conversation.state.value == 'ended'
     assert ui.destroyed is True
+    assert ui.kwargs['resizable'] is True
+    assert ui.kwargs.get('maximized', False) is False
     assert ui.settings['ALLOW_FILE_URLS'] is False
     assert ui.settings['ALLOW_DOWNLOADS'] is False
     assert 'token=' not in capsys.readouterr().out

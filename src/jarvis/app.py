@@ -28,12 +28,14 @@ from .diagnostics.system_stats import collect
 from .hardware import build_hardware_manager
 from .integrations.transports import build_integration_registry
 from .markets import build_paper_trading
-from .mcp import McpRegistry, McpToolGateway
+from .mcp import McpToolGateway
+from .mcp.owner import SERVER_LIST_FILE, McpOwnerService, McpServerStore
 from .memory import build_memory_service
 from .missions import MissionTracker
 from .mobile import build_mobile_companion
 from .office import build_office_assistant
 from .offline import build_offline_stack
+from .plugins import BuiltInPlugins
 from .policy.engine import PolicyEngine
 from .policy.registry import ToolRegistry
 from .providers.mock import MockProvider
@@ -51,6 +53,7 @@ from .voice import VoiceService
 from .voice.models import CostPolicy
 from .voice.settings import ProviderSettingsService
 from .voice.transports.gemini_live import GeminiLiveConfig, GeminiLiveTransport
+from .voice.transports.openai_realtime import OpenAIRealtimeConfig, OpenAIRealtimeTransport
 from .youtube import build_youtube_studio
 
 SUPPORTED_PROVIDERS = ('mock', 'ollama-local')
@@ -114,6 +117,10 @@ class App:
     #: The guided setup, computed from the live state of this installation.
     setup: Any = None
     mission_runner: Any = None
+    #: The live voice transports, so the readiness report can read their real state
+    #: instead of guessing it from the wiring.
+    voice_transports: Any = None
+    plugins: BuiltInPlugins | None = None
 
     @classmethod
     def open(
@@ -170,8 +177,13 @@ class App:
 
         repos = Repositories(db)
         audit = AuditLog(db)
-        control = build_default_runtime(storage=data_root / 'control')
+        control = build_default_runtime(storage=data_root / 'control', workspace=workspace)
         registry = build_registry(control)
+
+        def guard_plugin_tool(tool_id: str) -> None:
+            if tool_id.startswith('control.'):
+                control.sessions.require_enabled()
+
         policy = PolicyEngine(registry, permitted_root=workspace)
         approvals = ApprovalService(repos, audit)
         broker = ToolBroker(
@@ -184,6 +196,7 @@ class App:
             data_root=data_root,
             actor=owner_id,
             grant=lambda: control.sessions.grant(),
+            tool_guard=guard_plugin_tool,
         )
         providers = {'mock': MockProvider(registry)}
         local_runtime = None
@@ -209,33 +222,47 @@ class App:
             limits=cfg.build_limits(),
             profile=resolved_profile,
             grant=lambda: control.sessions.grant(),
+            tool_guard=guard_plugin_tool,
             memory=memory,
         )
+        plugins = BuiltInPlugins(data_root / 'plugins.json', control, orchestrator)
         # The voice stack and the owner's provider settings share one credential
         # store and one cost guard, so what the HUD shows is what the guard uses.
         credentials = FileCredentialStore(data_root / 'credentials.json')
-        gemini_transport = GeminiLiveTransport(
-            credentials=credentials, config=GeminiLiveConfig(live_authorised=True),
-        )
+        # Both live transports are wired, and neither one opens a session on its
+        # own: the credential, the owner's switch and the budget are all checked
+        # again at dispatch, including direct adapter calls which do not pass
+        # through VoiceService.open_session.
+        live_transports = {
+            'gemini_live': GeminiLiveTransport(
+                credentials=credentials, config=GeminiLiveConfig(live_authorised=True),
+            ),
+            'openai': OpenAIRealtimeTransport(
+                credentials=credentials, config=OpenAIRealtimeConfig(live_authorised=True),
+            ),
+        }
 
-        def open_gemini(spec):
-            # Recheck persisted consent and budget at dispatch, including direct
-            # adapter calls which do not pass through VoiceService.open_session.
-            settings = provider_settings.settings_for('gemini_live')
-            if not settings.owner_enabled:
-                raise Refused('The owner has not enabled Gemini Live')
-            if settings.spending_cap <= 0:
-                raise Refused('Gemini Live spending cap is zero')
-            voice_service.cost_guard.check(
-                'gemini_live', estimated_cost=settings.spending_cap,
-            )
-            return gemini_transport.open(spec)
+        def open_live(provider_id: str):
+            """The dispatcher for one live provider."""
+
+            def opener(spec):
+                settings = provider_settings.settings_for(provider_id)
+                if not settings.owner_enabled:
+                    raise Refused(f'The owner has not enabled {provider_id}')
+                if settings.spending_cap <= 0:
+                    raise Refused(f'{provider_id} spending cap is zero')
+                voice_service.cost_guard.check(
+                    provider_id, estimated_cost=settings.spending_cap,
+                )
+                return live_transports[provider_id].open(spec)
+
+            return opener
 
         voice_service = VoiceService.create(
             recorder=audit,
             credentials=credentials,
             devices=audio_devices(data_root / 'audio.json'),
-            transports={'gemini_live': open_gemini},
+            transports={provider_id: open_live(provider_id) for provider_id in live_transports},
         )
         provider_settings = ProviderSettingsService(
             providers=voice_service.providers,
@@ -245,10 +272,11 @@ class App:
             settings_path=str(data_root / 'providers.json'),
         )
 
-        voice_service.cost_guard.set_policy(CostPolicy(
-            provider_id='gemini_live',
-            max_cost=provider_settings.settings_for('gemini_live').spending_cap,
-        ))
+        for provider_id in live_transports:
+            voice_service.cost_guard.set_policy(CostPolicy(
+                provider_id=provider_id,
+                max_cost=provider_settings.settings_for(provider_id).spending_cap,
+            ))
 
         instance = cls(
             root=data_root,
@@ -270,6 +298,8 @@ class App:
                 dev_root=data_root / 'selfdev',
             ),
             voice=voice_service,
+            voice_transports=live_transports,
+            plugins=plugins,
             provider_settings=provider_settings,
             creative=build_creative_studio(workspace=data_root / 'creative'),
             youtube=build_youtube_studio(db=db, workspace=data_root / 'youtube'),
@@ -299,8 +329,12 @@ class App:
             ),
             scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
             missions=MissionTracker(db, audit=audit, owner_id=owner_id),
-            # An empty registry: no MCP server is trusted until the owner enables one.
-            mcp_registry=McpRegistry(),
+            # The registry is rebuilt from the owner's own file, so a server the
+            # owner allowed and enabled is still there after a restart. A server
+            # that is on the list but switched off stays switched off.
+            mcp_registry=McpOwnerService(
+                McpServerStore(data_root / SERVER_LIST_FILE)
+            ).registry(),
             # Every external integration stays disabled until the owner configures it and
             # passes an explicit authorisation flag; the registry reports that honestly.
             integrations=build_integration_registry(),

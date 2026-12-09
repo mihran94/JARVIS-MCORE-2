@@ -92,6 +92,16 @@ class ObserveArgs(BaseControlArgs):
     pass
 
 
+class CaptureArgs(BaseControlArgs):
+    """What to capture, and what to call the file.
+
+    There is no path: the image goes into the owner's approved workspace, so the
+    owner keeps it and the audit trail can point at it.
+    """
+
+    label: str = Field(default='capture', min_length=1, max_length=40, pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
+
+
 class CommandRunArgs(BaseModel):
     """The typed request for one allow-listed machine-inspection command.
 
@@ -190,6 +200,99 @@ class _ControlTool(Tool):
         )
         return ToolOutcome(
             output={'ok': True, 'detail': outcome.detail, 'evidence': outcome.evidence},
+            evidence=[evidence],
+            cost=0.0,
+        )
+
+
+class CaptureTool(_ControlTool):
+    """Capture one window and keep the image.
+
+    A capture is an observation: it reads the screen and it changes nothing on the
+    machine. The adapter writes the image into its own storage, because the
+    adapter is what knows how to capture; the file is then moved into the
+    owner's approved workspace, so the owner keeps it, the policy engine's
+    permitted root covers it, and the evidence row points at it.
+    """
+
+    kind = ControlActionKind.OBSERVE
+    spec = ToolSpec(
+        tool_id='control.capture',
+        version='1',
+        title='Capture the window of one application and keep the image',
+        risk=RiskLevel.R0,
+        effects=('observe_desktop_state', 'write_artifact'),
+        args_model=CaptureArgs,
+        # The approved target is the window, not the file: the image is an output
+        # of the capture, and the runtime keeps it inside the owner workspace.
+        writes_file=False,
+    )
+
+    def build_action(self, args: CaptureArgs) -> ControlAction:
+        return ControlAction(kind=ControlActionKind.OBSERVE, target=args.target)
+
+    def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
+        assert isinstance(args, CaptureArgs)
+        action = self.build_action(args)
+        # A capture is scoped like every other control action: an approved
+        # session must cover the application, so no unrelated window is ever
+        # photographed.
+        decision = self.runtime.sessions.check_action(action, require_observation=False)
+        if not decision.granted:
+            raise Refused(
+                f'{decision.reason}: capture is outside the approved control scope',
+                code=decision.reason,
+            )
+        adapter = self.runtime.adapter(getattr(args, 'adapter_id', None))
+        capture = getattr(adapter, 'capture_window', None)
+        if capture is None:
+            raise Refused(
+                'This adapter cannot capture the screen; nothing was captured',
+                code='capture_not_supported',
+            )
+        binding = self.runtime.sessions.lease.binding
+        observation = adapter.observe(args.target)
+        if observation.target.identity() != action.target.identity():
+            raise Refused('The reviewed window changed', code='target_identity_mismatch')
+        decision = self.runtime.sessions.check_action(action, require_observation=False)
+        if not decision.granted or self.runtime.sessions.lease.binding is not binding:
+            raise Refused('The approved capture session ended', code='control_lease_changed')
+        hwnd = int(observation.target.hwnd or 0)
+        if not hwnd:
+            raise Refused('The target has no window to capture', code='capture_no_window')
+        record = capture(hwnd, label=str(args.label or 'capture'))
+        if self.runtime.sessions.lease.binding is not binding:
+            raise Refused('The approved capture session ended during capture', code='uncertain_effect')
+        self.runtime.sessions.consume_action(action)
+        kept = self.runtime.store_capture(record)
+        evidence = EvidenceRecord(
+            evidence_id=new_id('evd'),
+            action_id=ctx.action_id,
+            kind='control_capture',
+            source=f'control/{adapter.adapter_id}',
+            observed_at=now(),
+            ref=kept.get('name'),
+            checksum=kept.get('sha256'),
+            verifier=f'{self.spec.tool_id}/{self.spec.version}',
+            result='pass',
+            detail=(
+                'the window was captured and the image was kept in the owner workspace; '
+                f"{kept.get('bytes')} bytes, {kept.get('width')}x{kept.get('height')}"
+            ),
+        )
+        return ToolOutcome(
+            output={
+                'ok': True,
+                'path': kept.get('path'),
+                'name': kept.get('name'),
+                'sha256': kept.get('sha256'),
+                'bytes': kept.get('bytes'),
+                'width': kept.get('width'),
+                'height': kept.get('height'),
+                'method': kept.get('method'),
+                'occluded_supported': kept.get('occluded_supported'),
+                'note': kept.get('note'),
+            },
             evidence=[evidence],
             cost=0.0,
         )
@@ -851,6 +954,7 @@ class NotepadSaveTool(_ControlServiceTool):
 
 CONTROL_TOOL_CLASSES: tuple[type[_ControlTool], ...] = (
     ObserveTool,
+    CaptureTool,
     ClickTool,
     DoubleClickTool,
     RightClickTool,

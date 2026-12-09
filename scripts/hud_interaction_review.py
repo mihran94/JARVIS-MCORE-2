@@ -3,8 +3,7 @@
 The UI review sheet proves that the HUD renders. This script proves that the HUD
 *acts*: it starts the real JARVIS backend, opens the built HUD in a real browser,
 and exercises the four flows the blueprint names - approval, emergency stop,
-recovery and multilingual content - in both the mission workspace and the compact
-corner. Every check is written down, with a screenshot, whether it passed or not.
+recovery and multilingual content - in the mission workspace. Every check is written down, with a screenshot, whether it passed or not.
 
 Usage:
     python scripts/hud_interaction_review.py --out docs/evidence/ui-review
@@ -168,16 +167,6 @@ def _wait_ready(page: Any) -> None:
     )
 
 
-def _open_compact(page: Any) -> None:
-    page.click('[data-testid="mode-toggle"]')
-    page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
-
-
-def _close_compact(page: Any) -> None:
-    page.click('[data-testid="compact-expand"]')
-    page.wait_for_selector("footer.bottombar", timeout=15_000)
-
-
 def _open_task_queue(page: Any) -> None:
     """Open the task queue where it is drawn.
 
@@ -255,6 +244,25 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             "an approval is offered for a consequential action",
             approve.count() > 0,
             f"{approve.count()} approval button(s) rendered",
+        )
+        visible = page.evaluate(
+            """() => {
+              const panel = document.querySelector('.panel.center');
+              const button = [...document.querySelectorAll('section.detail button')]
+                .find((candidate) => (candidate.textContent || '').includes('Approve'));
+              if (!panel || !button) return { inside: false, detail: 'the button was not found' };
+              const p = panel.getBoundingClientRect();
+              const b = button.getBoundingClientRect();
+              return {
+                inside: b.top >= p.top - 1 && b.bottom <= p.bottom + 1,
+                detail: `the button sits at ${Math.round(b.top)}..${Math.round(b.bottom)} in a panel of ${Math.round(p.top)}..${Math.round(p.bottom)}`,
+              };
+            }"""
+        )
+        report.add(
+            "the approval button is visible without scrolling",
+            bool(visible["inside"]),
+            str(visible["detail"]),
         )
         approve.first.click()
         page.wait_for_function(
@@ -376,15 +384,6 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             f"scrollWidth {measured['scrollWidth']} against clientWidth {measured['clientWidth']}",
         )
 
-        # Select the Tamil task in the queue so the compact corner shows it.
-        _open_task_queue(page)
-        try:
-            tamil = MULTILINGUAL_GOALS["ta"]
-            if tamil[:20] in page.inner_text('.panel.left'):
-                page.locator(".list.tasks li", has_text=tamil[:20]).first.click()
-                page.wait_for_timeout(800)
-        finally:
-            _close_task_queue(page)
         # ------------------------------------------------- the settings panel
         page.get_by_role('button', name='Settings').click()
         page.wait_for_selector('[data-testid="provider-gemini_live"]', timeout=20_000)
@@ -400,6 +399,26 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             'the primary provider shows its credential presence, its cap and why it is blocked',
             _shot(page, out_dir, 'settings-providers'),
         )
+        dialog = page.evaluate(
+            """() => {
+              const d = document.querySelector('.settings-dialog');
+              if (!d) return { inside: false, detail: 'the dialog was not found' };
+              const r = d.getBoundingClientRect();
+              const bar = document.querySelector('footer.bottombar');
+              const b = bar ? bar.getBoundingClientRect() : null;
+              const inside = r.top >= -1 && r.bottom <= window.innerHeight + 1;
+              const above = b ? r.bottom <= b.top + 1 : true;
+              return {
+                inside: inside && above,
+                detail: `the dialog sits at ${Math.round(r.top)}..${Math.round(r.bottom)} in a viewport of ${window.innerHeight}`,
+              };
+            }"""
+        )
+        report.add(
+            'the settings dialog fits the window and clears the command bar',
+            bool(dialog['inside']),
+            str(dialog['detail']),
+        )
         field = page.query_selector('#key-gemini_live')
         report.add(
             'the credential field is masked',
@@ -409,39 +428,11 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
         page.get_by_role('button', name='Close').click()
         page.wait_for_timeout(500)
 
-        _open_compact(page)
-        compact_task = page.inner_text('[data-testid="compact-task"]')
-        goal = compact_task.split(" — ")[0].strip()
         report.add(
-            "the compact corner shows the same task state as the workspace",
-            bool(goal) and "No active task" not in compact_task and goal[:16] in queue,
-            f'the compact panel shows "{goal[:48]}", which is in the workspace queue',
-            _shot(page, out_dir, "compact-multilingual"),
-        )
-        stop_box = page.locator('[data-testid="compact-emergency-stop"]')
-        box = stop_box.bounding_box()
-        report.add(
-            "the emergency stop is reachable in the compact corner",
-            bool(box) and box["width"] > 0 and box["height"] > 0,
-            "the destructive control is rendered in the corner panel",
-            _shot(page, out_dir, "compact-emergency-stop"),
-        )
-        stop_box.click()
-        page.wait_for_timeout(2000)
-        report.add(
-            "the emergency stop works from the compact corner",
-            "stopped" in page.inner_text("body").lower(),
-            "the compact corner reports the stopped state",
-            _shot(page, out_dir, "compact-stopped"),
-        )
-        _close_compact(page)
-        resume = page.locator("footer.bottombar button", has_text="Resume execution")
-        resume.click()
-        page.wait_for_timeout(1500)
-        report.add(
-            "execution resumes after a compact-corner stop",
-            "stopped" not in page.inner_text("footer.bottombar").lower(),
-            "the command bar offers the normal state again",
+            "the HUD stays in one workspace",
+            page.get_by_role("main", name="JARVIS workspace").count() == 1
+            and page.get_by_test_id("compact-corner").count() == 0,
+            "no Compact Corner is mounted",
         )
 
         return
@@ -493,7 +484,13 @@ def run_recovery(browser: Any, backend: Backend | None, page_url: str, out_dir: 
 
 
 def _build_sha() -> str:
-    for ref in ("origin/dev/windows-job-limit-abi", "HEAD"):
+    """The revision the review was captured from.
+
+    The reviewed tree is the working tree, so the local HEAD is the honest
+    answer, and the report lists whatever was still uncommitted. An older
+    branch tip would name a tree that was never reviewed.
+    """
+    for ref in ("HEAD",):
         try:
             result = subprocess.run(
                 ["git", "rev-parse", ref],

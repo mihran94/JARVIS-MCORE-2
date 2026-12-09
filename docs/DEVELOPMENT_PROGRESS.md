@@ -481,3 +481,400 @@ machine the same tree gives **2406 passed, 7 failed, 7 skipped**: the seven fail
 this container's isolation limits (the namespace probe passes but the bootstrap cannot
 exec inside the new root), and the same suites pass on the hosted runners. A skip is never
 counted as a pass, and a mock is never called a live integration.
+
+## Grounding, a holographic HUD, and a live path that is wired, 2026-12-07
+
+**A description now finds the element it means.** The Computer Use engine could
+already find an element, but only by its exact name, its control type or its
+automation id. That is a lookup, not an understanding: "the Save button", "the
+field next to Cancel" and the Tamil equivalent all describe elements that have
+no such name. `src/jarvis/control/grounding.py` reads the accessibility tree the
+adapter already produced and scores every element against the description: an
+exact name, a name that contains the phrase, a term the name answers to (*save*,
+*file name*, *சேமி*), the kind of the element, the container it sits in, the
+neighbour it sits beside - measured from the rectangles the adapter reports - and
+an ordinal. When two elements match the description equally well the grounding
+**refuses** and reports the candidates, because a wrong element becomes a wrong
+click, and a disabled element is never a candidate at all. It is an observation:
+it reads the tree and it never sends input. The SDK gains one operation,
+`ground_element`, and the vocabulary is now eighteen.
+
+**The HUD carries a holographic layer.** `apps/hud/src/design/holo.css` is a
+translucent shell over the design system: a slow parallax grid behind the
+console, a fine scanline above it, and every panel turned into glass with a
+luminous cyan edge. Three rules govern it. It is a layer, not a redesign: the
+palette, the rhythm and every text colour still come from the tokens, and the
+layer never sets a text colour. Every colour in it is a design token, so no
+colour can exist in the layer and nowhere else, and the four new ones are
+measured against the AA target with the rest - nineteen pairs now. Every
+animation is slow on purpose, the fastest is eight seconds, and every one of them
+is switched off under `prefers-reduced-motion`. The layer reaches every panel
+through one import line, so the camera work in the HUD is untouched.
+
+**The live voice path is wired, and it is proved as far as it can be.** The
+startup now wires the Gemini Live **and** the OpenAI realtime transport, both
+against the shared credential store, and every dispatch rechecks the three gates:
+the credential, the owner's switch and the spending cap. The websocket client is
+told **never to use a proxy**, because a proxy inherited from the owner's
+environment would see the credential and the whole session. A **real websocket
+server on the loopback interface** that speaks the vendors' documented wire
+shapes now exercises the whole path - the setup message, an audio frame in, the
+transcription out - through the **real client**. And a loopback endpoint is
+**never counted as a live vendor session**: the transport reports
+`transport_ready`, not `live_tested`, so the build cannot claim it reached a
+provider it never reached.
+
+**The language detector learned to read structure.** It used to score a sentence
+by counting marker words, which fails in the way the evaluation set showed: a
+Tanglish sentence borrows its vocabulary from English, so the English markers
+out-counted the Tanglish ones. A Tanglish particle or case suffix now makes the
+sentence Tanglish - the English words around it are still reported, but they
+cannot outweigh the particle - and a French word with no English meaning, or the
+imperative ending *-ez*, makes it French. Language detection moved from **65 %
+to 100 %** on the tuning split and from **53 % to 95 %** on the held-out one.
+The two rows it still misses are English sentences that use no word the English
+vocabulary knows, and they are deliberately not fixed: adding exactly those words
+would be tuning on the held-out split.
+
+**One defect was found and fixed on the way.** The server printed its
+"Listening" banner, and the bootstrap URL the owner is told to open, **before**
+the socket was bound, so a browser that opened the URL immediately could be
+refused. The socket is now bound before the banner is printed, exactly as the
+owner's native desktop shell already did, and a port collision is reported
+instead of the banner lying about it. That also unblocked the real-backend HUD
+interaction review: **23 checks, 0 failures** against the real server.
+
+Still outstanding, unchanged: the owner's credential and a live vendor session,
+the microphone, the owner's Windows desktop, the Windows display scaling and the
+owner's own screen review.
+## An adversarial audit of this work, and what it found, 2026-12-07
+
+The work above was audited by an agent whose only job was to break it. It found
+seven real defects, three of which broke an invariant this delivery claims to
+hold. All seven are fixed, and each fix has a test that fails without it.
+
+* **A refused element was grounded.** "the button that is not Save" answered with
+  Save. A description can now refuse an element by name, and the refused element
+  is never a candidate.
+* **A count past the end was grounded anyway.** With one button in the window,
+  "the second button" answered with that button. The grounding now refuses when
+  the window does not hold the element the owner counted.
+* **The loopback guard was a name list, not an address check.** It caught
+  `127.0.0.1` and missed `[::1]`, `127.0.0.2`, `127.1` and `127.0.0.1.nip.io`, so a
+  session that never left the machine could be counted as a vendor session. The
+  guard now reads the address: the whole loopback range, the private ranges, the
+  IPv6 loopback and unique-local ranges, the local names, and a name whose first
+  label is an address in disguise.
+* **A client without proxy support would have used the proxy.** The fallback now
+  refuses instead, because a live voice session must never carry the credential
+  through a proxy.
+* **The claim about the HUD was too strong.** The layer never sets a text colour,
+  but the panel behind a text becomes translucent, so a ratio measured on a
+  rendered panel moves a little. An independent measurement found 21 of 33
+  rendered pairs moving, two of them down. No pair crosses the AA target, and the
+  declared pairs keep theirs; the claim now says exactly that.
+* **An English word ended in a Tamil suffix.** "hindu" and "kindu" were
+  Tanglish, because the case-suffix list carried "-ndu". The list is shorter now
+  and the false positive is gone; the measured numbers did not move.
+* **A comment lied about the French vocabulary.** It said the short function words
+  were left out on purpose while forty of them had been added. The comment now
+  says what is true.
+
+The audit also confirmed what holds: two alike elements are refused with both
+named, a disabled element is never a candidate, a degenerate description refuses
+cleanly, the credential appears in no URL, log, exception or record, all five
+gates refuse before a socket is opened, the proxy really is switched off, the
+bootstrap URL answers the moment it is printed, a port collision is refused
+cleanly, every animation is off under `prefers-reduced-motion`, and the detector
+returns no language when it has no signal.
+## A task that cannot be done is refused whole, and a price with a source, 2026-12-07
+
+**A request this build cannot do is now refused whole.** The deterministic planner
+planned whatever it recognised and ignored the rest: "send an email to ravi about
+the report" planned a **report**, and "run the disk usage command in cmd" planned
+a **state check**. The owner would have been told a task was done that was not.
+
+The planner refuses a request whole when it names weather, email, a browser, a
+reminder, a command or an upload, in the words the owner uses for them, in English,
+French, Tanglish and Tamil. The words are matched on word boundaries, because
+"called" is not "call", and the Tamil words are matched as whole tokens, because a
+Tamil word ends in a combining vowel sign and a regex word boundary does not see one.
+
+It is a **safety** rule, not a comprehension rule: it refuses more, it never guesses
+more. The tuning split moved from 85 % to **95 %** intent recall and from 66 % to
+**74 %** intent exactness, and every one of its refusal rows is now refused. The
+**held-out split did not move**, and that is the honest result: what it measures is a
+*paraphrase* the planner is meant to refuse, and a word list cannot tell a paraphrase
+from a request it knows. That is what a live model is for, and INT-01 stays PARTIAL.
+
+**A cost figure now says where it came from.** The creative studio carried invented
+numbers - 0.04 for an image, 0.20 for a video, 0.01 for a voiceover, 0.05 for a music
+bed, 0.02 for a sound effect - with nothing saying where they came from. They are now
+the vendors' published prices, each carrying the vendor, the model, the unit the
+vendor publishes it in, the page it was read from and the date it was read. Two of them
+changed what a request means: the video price is per **generated video**, not per
+second, and the voice, music and sound effect prices are counted in the work they
+produce, so the charge follows the text, the duration or the characters the owner
+asked for. The image price did not change - 0.04 was there before and it happens to
+be Imagen 4's published price, but it was a guess until now. `docs/VENDOR_PRICING_RESEARCH.md`
+holds the research, including the three vendors that publish **no price** and the two
+places where the vendor's own pages disagree with each other.
+
+One claim was wrong and is corrected: the project carried a **ten minute** connection
+lifetime for the Gemini Live transport. No vendor publishes that. Google, the one
+vendor that documents a limit, publishes **fifteen minutes for audio only and two
+minutes for audio with video**.
+
+**A task was cut in half in the HUD, and is not any more.** The task queue sat below
+the system metrics, so in a short panel it fell below the fold and the owner saw half
+a row and half a status badge. The queue is now the first thing in the column, each
+entry is one line with the goal truncated and the full goal in the detail panel, and
+the layout review **measures** it: a queue entry that is not one line, or a status
+that is not whole and visible, fails the review. The layout review is now 90 checks
+over five viewports in two modes, and the interaction review 23 against the real
+server; both are green.
+
+**The owner can now accept an MCP server.** The MCP package was complete - the
+allow-list, the owner enablement, JSON-RPC over stdio against a real subprocess
+server, the schema validation, the credential-argument refusal, the R3 denial and the
+decision object - but the registry started empty and no server could ever be
+accepted. There is now a `jarvis mcp` command set: `list`, `add`, `enable`,
+`disable`, `remove` and `call`. A server is stored beside the credentials in an
+owner-private file, starts **disabled**, and the registry is rebuilt from that file
+at every start, so a server the owner allowed and enabled is still there after a
+restart. A call is a typed action that goes through the policy gateway, the
+exact hash-bound single-use approval, the broker and the audit trail - there is no
+side door. A credential-shaped argument is refused before the action is written, a
+tool whose description tries to instruct the assistant is refused at registration and
+never callable, and an R3 call is refused by the policy engine.
+
+The proof is a **real MCP server in a real subprocess** - the repository's own
+fixture, speaking the same JSON-RPC over stdio, with no network - and its log shows
+that no refused call ever reached it. What is still missing is the part only the
+owner can do: **no third-party MCP server has ever been run on the owner's machine**,
+and accepting an unvetted program is the owner's decision.
+## The browser path is proved, and the ledger is not empty, 2026-12-07
+
+**A browser workflow now runs end to end against a local page.** The gap was that
+one real site workflow with an explicit approval had never happened. The test serves
+a small form on the loopback interface and drives it through the ordinary typed
+browser tools: navigate, type, submit, read. The submission is R2, so it waits for
+the owner's **exact** approval - the page receives nothing before that, and a run
+before the approval raises rather than proceeding. The read-back is compared with
+what the page reported.
+
+The other half of the proof is the refusal: a navigation to an origin the owner
+never approved is refused **even after the owner approves that very action**, and
+the unapproved server records **zero requests** - it is never contacted.
+
+**The exercise ledger is not empty any more.** The declared application workflows
+are run against the deterministic simulator through the same guarded path - session
+scope, fresh observation, action budget - and each run is recorded. 29 of the 31
+declared workflows are exercised; the two whose tool is a service tool are reported
+as not exercised, with the reason, rather than claimed. The register now carries
+fifteen rows with the application, the adapter and its version, the actions and the
+workflows really exercised, the date, the evidence kind and the limits - and **no
+row says `supported`**. The simulated evidence never upgrades a status, so
+`EXERCISED_APPS` stays empty and the register still refuses to promote an
+application that was never run on the owner's machine.
+
+What is still missing is the owner's part: **no real site has been visited** and
+**no application has been exercised on the owner's machine**.
+
+## The console measures itself, and the window paints as a hologram, 2026-12-07
+
+**The task the owner came for was below the fold.** The centre column is the
+workspace, but the decorative ring took two hundred pixels of it, so the task
+detail - and with it the **Approve this exact action** button - sat under the
+edge of the panel. Playwright clicked it anyway, because a browser scrolls to
+reach a button; the owner would not have.
+
+The review now measures it: the task detail must be inside the visible middle
+column, and the **approval button must be visible without scrolling**. The check
+failed when it was added, and it is the reason the ring now gives up its space
+when there is an action to decide, the camera preview is a compact strip, and the
+middle column is taller. The decoration yields to the decision.
+
+**On a narrow screen the workspace comes first.** One column put the queue and
+the system metrics above the workspace, so a phone showed a page of readings and
+no console at all. The workspace is now first on one column, and the review
+fails if it is not.
+
+**The window paints as a hologram.** The desktop window showed a blank page
+until the console loaded. It now paints a themed splash - the same mark, the
+same type, the same grid - and the splash goes away the moment the console is
+really there. The top bar is glass with a luminous edge, the viewport carries a
+soft aura edge, and the brand mark glows.
+
+**The panel that holds the work fits the row it is in.** A panel taller than its
+row was cut at the top and at the bottom, and a heading cut in half reads as a
+broken page. The panels now fit their row and scroll inside it, the page keeps
+its height clear of the fixed command bar, and an empty state reads as a
+sentence rather than as a warning box. Every control carries the same focus
+ring, not only the buttons.
+
+The layout review is now **110 checks** over five viewports in two modes and the
+interaction review **24**, both against the real server and both green. What is
+still the owner's is the part this machine cannot do: the real UI on the
+owner's own screen, at 100, 125, 150 and 200 % display scaling, in a Windows
+browser.
+**Two more layout faults, found by looking at the screens rather than the code.**
+The settings dialog sat at the same z-index as the fixed command bar and ignored its
+height, so the last provider row was hidden behind the bar. The dialog is now above
+the bar and the compact corner, keeps its height clear of both, and the interaction
+review fails when it does not.
+
+The three panels of the bottom row were at three different heights, because the
+pinned control panel ignored the row it was in. The row now has a definite height,
+the panels are all the same height, and the layout review fails when they are not.
+
+The layout review is now **120 checks** over five viewports in two modes and the
+interaction review **25**, both against the real server and both green.
+
+## The voice agent speaks, and the console shows its system, 2026-12-07
+
+**The voice agent.** Everything below it existed - the wake detector, the duplex
+guard, the transcript, the plan, the transports, the reply-language policy. What
+was missing was the turn: something that waits for the wake word, carries out
+the task, and **speaks the answer** instead of only printing it. `VoiceAgent` does
+that now, with two rules it keeps. A turn that did not wake is **not acted on** -
+no plan, no task, no speech - and the agent says why. And it speaks **what
+happened, not what it hoped**: a blocked task is not announced as done, and a
+task whose effect is uncertain is not either - it says the effect may or may not
+have happened and asks the owner to check. The spoken text is bounded, and the
+reply language is the policy's decision. The offline speaker replays a recorded
+answer and says in its own state that it is not a voice. `docs/VOICE_AGENT.md`.
+
+**The system information and the weather are holographic now.** The CPU, the
+memory and the disk carry a level bar in the layer's own colours, and the
+weather panel is a readout with a glyph and the honest state: no source is
+connected, so no forecast is shown, and it says what would change that.
+## A screenshot the owner keeps, 2026-12-07
+
+**There was no way to take one.** The screen adapter could capture a region and
+the Windows adapter could capture a window, but neither was reachable: there was
+no tool, no route and no command. The agent could not ask for a picture of the
+screen, and the owner could not get one.
+
+There is now a path, and it ends in a file the owner keeps:
+
+* **`control.capture`** - a typed tool. It is a read: it needs an approved control
+  session that covers the application, exactly like any other observation, so no
+  unrelated window is ever photographed. The adapter writes the image into its
+  own storage, because the adapter is what knows how to capture; the file is then
+  moved into the owner's approved workspace, inside the permitted root, and the
+  evidence row records its digest. **The owner never chooses a path** - the file
+  is named and placed for them.
+* **`POST /api/control/capture`** - the API route the HUD and the agent use. When
+  the session's grant covers the capture the action is already approved, so the
+  capture runs without a second question; when it does not, the task waits for
+  the owner's approval like any other action.
+* **`jarvis capture --app <id>`** - the command, so the owner can take one without
+  the HUD at all.
+* **The HUD** has a **Capture window** button beside the other control actions.
+
+Four tests prove it against the simulator: the image is a real PNG, it lands in
+the owner workspace, it is inside the permitted root, and a capture without a
+session or of an application outside the session is refused.
+
+The honest limit is unchanged: a capture proves the plumbing and the pixels. On
+this machine the capture is a simulated picture, and a real one needs the
+owner's Windows session - pywin32 and Pillow for the window capture, and mss for
+the whole screen. **Windows.Graphics.Capture is still not implemented**, so a
+fully covered window may come back black, and the capture says so.
+
+## The voice console, 2026-12-07
+
+**The agent could speak, and nobody could ask it to.** The voice package had a
+wake detector, a planner, a policy for the reply language and a speaker, and the
+`VoiceAgent` could carry one turn from the wake word to the spoken answer. But
+there was no door: no command, no route, no panel. The owner could not ask for a
+spoken turn without writing Python, and the HUD showed a dead "Mic: not
+configured" button and nothing else.
+
+The console is that door, and it is narrow on purpose:
+
+* **`jarvis voice doctor`** prints the readiness of the voice stack - every
+  provider with its credential presence, the owner switch, the cap and why it is
+  blocked; every transport with its real state, its opened sessions and its live
+  sessions; the device backend; and the wake phrases. It opens no socket and
+  calls no vendor, because a check that can cost money is not a check.
+* **`jarvis voice turn --text "..."`** runs one turn: the wake gate, the
+  language detection, the plan, the task through the ordinary path, and the
+  spoken answer.
+* **`GET /api/voice/status` and `POST /api/voice/turn`** are the same two
+  things for the HUD, behind the owner session and the CSRF header.
+* **The HUD** has a **Voice** button that opens a panel above the command line,
+  with the readiness, the turn and the answer. The dead microphone button stays
+  where it was, because the microphone still is not configured.
+
+Three rules the console keeps, and the tests hold each one:
+
+* **The transcript is typed.** A typed turn never opens a microphone, so it never
+  claims one: the report carries `transcript_source: typed`, the microphone
+  backend reports no device, and the panel says "Microphone: not configured, so
+  this turn is typed".
+* **The speaker is a fixture.** A turn carries `speaker: fixture` and
+  `audio_written: false`, and no audio is written anywhere. The panel says "No
+  audio is produced here".
+* **The task takes the ordinary path.** The goal goes to the orchestrator, so
+  the policy gateway, the approval service, the broker and the audit log all
+  apply. An action that needs an approval waits with its exact hash, and the
+  agent says "I need your approval before I do that, so I stopped there." The
+  console never approves for the owner.
+
+The wake gate is the owner's, and the override is how it is proved rather than
+assumed: the phrase in the text wakes it (`Hey Jarvis`, or `ஹே ஜார்விஸ்`, the
+Tamil spelling matched as a whole string because a Tamil word ends in a combining
+vowel sign), and `--wake always` and `--wake never` force the gate either way.
+A turn without the wake phrase plans nothing, runs nothing and speaks nothing -
+proved by a test that counts the tasks afterwards and expects zero.
+
+Two real runs, with the mock planner and no provider: without the phrase the
+turn was ignored, and with it the read-only action ran through the ordinary path
+and the answer came from the task's own result - "Done. list the windows on this
+machine is finished."
+
+### What an adversarial review changed
+
+An agent whose only job was to break this work found six real defects, and it was
+right about every one of them. A turn the policy gateway blocked was reported as
+`answered` and the command exited 0; the task's `error_detail` was computed and
+then thrown away; the action's `error_detail` was a field that could never carry
+anything; the panel said the readiness was "being read" after the read had
+failed; the panel said the wake phrase was "heard" when there is no microphone;
+and the test counts in the documents were stale. Two of the honesty problems
+were worse than the rest: the HUD panel was marked **VERIFIED** on a stubbed
+component test while the real-backend review contained no voice check at all,
+and the approval rule was documented as "held by the tests" when no backend test
+exercised it.
+
+All of it is fixed, and each fix carries its own evidence:
+
+* The turn report now separates **status** (what the agent did with the turn)
+  from **outcome** (what happened to the task), and the command's exit code
+  follows the task: 0 only when the task succeeded, 2 when the effect is
+  uncertain, 1 otherwise. A blocked task is never a success.
+* The report carries the task's error code and error detail, and the panel shows
+  them.
+* A voice turn whose action needs an approval now has a test that submits the
+  goal, checks that the task waits for the owner's exact hash, and checks that
+  **nothing was dispatched** - not even the read-only action of the same task.
+* The **real-backend interaction review** now drives the voice panel: it opens
+  it, sends a typed turn and checks the task status, the transcript source and
+  the two honest statements on the screen. The run is in
+  `docs/evidence/ui-review/voice-turn.png`.
+* The panel says "the wake phrase was typed", not "was heard", because there is
+  no microphone here; and it says the readiness could not be read when the read
+  failed, instead of pretending it is still reading.
+
+The screenshot also caught a layout defect a test never would have: inside the
+voice strip the command row inherited a flex basis, which grew its *height* and
+left a huge empty box where the input should be. The review script now drives
+the panel, so the next person sees it.
+
+Twenty-five new backend tests and six new HUD tests. The honest limit is
+unchanged: no turn has ever been heard or spoken. The transcript is typed, the
+speaker is a fixture, the microphone backend is absent, the acoustic wake
+detector has no recorded template, and a live session still needs the owner's
+credential, the owner's switch and a spending cap above zero.

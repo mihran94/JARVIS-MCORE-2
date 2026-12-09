@@ -3,6 +3,7 @@
    a timer, and a capability that does not exist is labelled "not configured". */
 
 @import './design/tokens.css';
+@import './design/holo.css';
 
 :root {
   /* The design system is the source of truth for every colour below. */
@@ -64,11 +65,16 @@ body {
      (header, main, control/self-development, footer) and the page scrolls to reach
      them. Each panel keeps its own internal scroll, so nothing is ever clipped.
      `height: auto` matters: a fixed-height flex container would let the extra row be
-     squeezed and overlap the sticky footer. */
+     squeezed and overlap the sticky footer.
+
+     The command bar is fixed, so the page keeps its height clear of it: without
+     this the last row of the scrolled page sits behind the bar and cannot be
+     read. */
   display: flex;
   flex-direction: column;
   height: auto;
   min-height: 100vh;
+  padding-bottom: var(--bottombar-h);
 }
 
 h1,
@@ -132,6 +138,9 @@ h3 {
 }
 
 /* ------------------------------------------------------------------ top */
+/* The top bar is the application's own face: in the desktop window it is the
+   first thing the owner sees, so it is glass with a luminous edge rather than a
+   flat strip. */
 .topbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -149,11 +158,13 @@ h3 {
 }
 
 .brand-mark {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #9be7ff, var(--accent) 60%, #0a3a52);
-  box-shadow: 0 0 12px rgba(55, 200, 255, 0.7);
+  box-shadow:
+    0 0 18px rgba(55, 200, 255, 0.85),
+    0 0 5px rgba(155, 231, 255, 0.95);
 }
 
 .header-tools {
@@ -207,8 +218,10 @@ h3 {
   gap: 0.75rem;
   padding: 0.75rem;
   overflow: hidden;
-  /* A definite height so the panels scroll internally rather than growing without bound. */
-  height: 58vh;
+  /* A definite height so the panels scroll internally rather than growing without bound.
+     It is tall enough for the task detail and its approval buttons to be seen
+     without scrolling, which is the whole point of the middle column. */
+  height: 66vh;
   min-height: 320px;
   flex: 0 0 auto;
 }
@@ -221,6 +234,10 @@ h3 {
   overflow-y: auto;
   min-width: 0;
   min-height: 0;
+  /* The panel fits the row it is in. A panel taller than its row is cut at the
+     top and at the bottom, and a heading cut in half reads as a broken page
+     rather than as more content below. */
+  max-height: 100%;
 }
 
 /* -------------------------------------------------------------- metrics */
@@ -232,9 +249,12 @@ h3 {
 }
 
 .metrics > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
+  display: grid;
+  /* The label takes what it needs and the value takes the rest, so a long value
+     wraps instead of squeezing the label out of the row. */
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 0.75rem;
   border-bottom: 1px dashed #162231;
   padding-bottom: 0.25rem;
 }
@@ -242,6 +262,25 @@ h3 {
 .metrics dt {
   color: var(--muted);
   font-size: 0.8rem;
+}
+
+/* The level bar: a thin holographic gauge under a metric. The colour is the
+   layer's own, and the bar is decorative: the number beside it is the reading. */
+.holo-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin-top: 0.3rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mc-holo-grid) 70%, transparent);
+  overflow: hidden;
+}
+
+.holo-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--mc-holo-cyan), var(--mc-holo-violet));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--mc-holo-cyan) 55%, transparent);
 }
 
 .metrics dd {
@@ -322,7 +361,14 @@ h3 {
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--text);
-  overflow-wrap: anywhere;
+  /* The queue is a summary: the goal is one line and the whole of it is in the task
+     detail panel. A goal that wrapped over three lines made the row taller than
+     the panel, so the owner saw half a row and half a status badge. */
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .task-id {
@@ -373,13 +419,105 @@ h3 {
   border-color: rgba(255, 176, 32, 0.6);
 }
 
+/* The voice turn states: an answered turn, a turn the wake gate ignored, and a
+   turn that was refused. They are not task states, so they get their own names
+   rather than borrowing the colour of one. */
+.badge[data-s='answered'] {
+  color: var(--ok);
+  border-color: rgba(61, 220, 151, 0.45);
+}
+
+.badge[data-s='ignored'] {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.badge[data-s='refused'] {
+  color: var(--danger);
+  border-color: rgba(255, 77, 94, 0.45);
+}
+
+/* The voice panel sits on its own row above the command line. */
+.voice-strip {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  margin-bottom: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.voice-answer {
+  margin-top: 0.25rem;
+}
+
+/* The command row is a flex row with a flex basis, and inside this column strip
+   that basis would grow its *height* and leave a huge empty box where the input
+   should be. The form keeps its natural size here. */
+.voice-strip .command {
+  flex: 0 0 auto;
+}
+
+/* An empty state is a sentence, not a box. A dashed frame around it reads as
+   an error, and there is nothing wrong here: the thing is simply not set up. */
 .not-configured {
-  border: 1px dashed var(--line);
-  border-radius: 6px;
-  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  padding: 0.15rem 0 0.15rem 0.6rem;
   color: var(--muted);
   font-size: 0.8rem;
-  background: #080d14;
+  background: transparent;
+}
+
+/* A panel whose content is longer than the panel gets a soft shade at its
+   bottom edge, so a row that ends there reads as "there is more" rather than
+   as something that broke. */
+.panel {
+  box-shadow: inset 0 -14px 14px -14px rgba(0, 0, 0, 0.75);
+}
+
+/* A readout that has nothing to show yet still looks like part of the console:
+   a glyph, the state in words, and what would change it. It never invents a
+   reading it does not have. */
+.holo-readout {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--mc-holo-cyan) 16%, var(--line));
+  border-radius: 8px;
+  background:
+    radial-gradient(
+      120% 130% at 0% 0%,
+      color-mix(in srgb, var(--mc-holo-cyan) 9%, transparent),
+      transparent 62%
+    ),
+    color-mix(in srgb, var(--mc-bg-surface-raised) 72%, transparent);
+}
+
+.holo-readout strong {
+  display: block;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.holo-readout p {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.holo-glyph {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  color: var(--mc-holo-cyan);
+  opacity: 0.9;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--mc-holo-cyan) 45%, transparent));
 }
 
 /* ------------------------------------------------------------------ core */
@@ -860,9 +998,21 @@ h3 {
 .grid-extra {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  /* The first row has a definite height, so the three panels in it are the same
+     height and the row does not look ragged. The pinned control panel keeps its
+     actions on screen because the area above them shrinks instead. */
+  grid-template-rows: minmax(300px, 420px) auto;
   gap: 0.75rem;
   padding: 0 0.75rem 0.75rem;
   flex: 1 1 auto;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.grid-extra > .panel {
+  /* The row is the leftover space; a panel may not be taller than the row it
+     sits in, or its heading is cut in half. */
+  max-height: 100%;
   min-height: 0;
 }
 
@@ -1021,7 +1171,8 @@ h3 {
 
 @media (prefers-reduced-motion: reduce) {
   .core-ring,
-  .core-ring.inner {
+  .core-ring.inner,
+  .boot-mark {
     animation: none !important;
   }
 
@@ -1237,6 +1388,42 @@ h3 {
   align-content: start;
 }
 
+/* The camera preview is useful, but it is not the thing the owner came for.
+   It is a compact strip: the title, the state and the button on one line. */
+.local-camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  width: 100%;
+  max-width: 34rem;
+  margin: 0.15rem 0 0.35rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #080d14;
+  text-align: left;
+}
+
+.local-camera .camera-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1 1 auto;
+}
+
+.local-camera .camera-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.local-camera .camera-privacy {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
 .camera-head {
   display: flex;
   flex-wrap: wrap;
@@ -1292,6 +1479,14 @@ h3 {
 .command input:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+
+/* Every other control gets the same ring: a select, a link, a checkbox and a
+   text field are all things the owner uses with a keyboard. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: 4px;
 }
 
 .btn[aria-pressed='true'],
@@ -1393,6 +1588,68 @@ h3 {
   height: 6px;
   accent-color: var(--mc-accent-primary);
 }
+/* ------------------------------------------------------------------ boot */
+/* The desktop window paints before the app does, so the first frame is a
+   splash in the same hologram the console uses. It disappears the moment the
+   console is really there, so it is never a second thing on the screen. */
+#boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  background: radial-gradient(
+    120% 90% at 50% 30%,
+    var(--mc-bg-surface-raised),
+    var(--mc-bg-base) 70%
+  );
+  color: var(--mc-text-primary);
+  font-family: var(--mono);
+  transition: opacity 320ms ease;
+}
+
+body:has(.topbar) #boot-splash,
+body:has(.compact-corner) #boot-splash {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    color-mix(in srgb, var(--mc-text-primary) 78%, var(--mc-accent-primary)),
+    var(--mc-accent-primary) 60%,
+    var(--mc-bg-base)
+  );
+  box-shadow: 0 0 28px color-mix(in srgb, var(--mc-accent-primary) 70%, transparent);
+  animation: holo-boot-breathe 9s ease-in-out infinite;
+}
+
+.boot-title {
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--mc-accent-primary);
+}
+
+.boot-line {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: var(--mc-text-muted);
+}
+
+@keyframes holo-boot-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
 
 /* Holographic surfaces and a state-driven core. */
 body {

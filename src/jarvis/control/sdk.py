@@ -9,7 +9,7 @@ runner and the HUD use to drive what is already there.
 The operations are:
 
     list_windows   get_active_window   inspect_window   capture_window
-    get_ui_tree    find_element        click            double_click
+    get_ui_tree    find_element        ground_element   click            double_click
     type_text      press_keys          scroll           drag
     launch_app     focus_window        wait_for_element verify_result
     stop_execution
@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.errors import Refused
+from .grounding import ground
 from .models import ControlAction, ControlActionKind, ControlTarget, Observation
 
 #: Every operation the SDK exposes, in the order the blueprint lists them.
@@ -43,6 +44,7 @@ SDK_OPERATIONS: tuple[str, ...] = (
     'get_ui_tree',
     'read_visual_text',
     'find_element',
+    'ground_element',
     'click',
     'double_click',
     'type_text',
@@ -64,6 +66,7 @@ OBSERVATION_OPERATIONS: frozenset[str] = frozenset(
         'get_ui_tree',
         'read_visual_text',
         'find_element',
+        'ground_element',
         'wait_for_element',
         'verify_result',
     }
@@ -249,6 +252,32 @@ class ComputerUseEngine:
         self._confirm_read(target, binding)
         self._hook('on_observe', {'operation': 'find_element', 'found': element is not None})
         return element
+
+    def ground_element(
+        self,
+        target: ControlTarget | dict[str, Any],
+        *,
+        description: str,
+    ) -> dict[str, Any]:
+        """Ground a description in the window's accessibility tree.
+
+        The engine could already find an element by its exact name. This finds
+        the element a person means: "the Save button", "the field next to
+        Cancel", the Tamil equivalent. The answer is one element, a set of
+        candidates, or nothing. When two elements match the description equally
+        well the grounding refuses and reports both, because a wrong element
+        becomes a wrong click.
+        """
+        self._observe_target(target)
+        adapter = self.runtime.adapter(self.adapter_id)
+        tree = getattr(adapter, 'get_ui_tree', None)
+        if tree is None:
+            raise Refused(
+                'This adapter cannot read an accessibility tree', code='ui_tree_not_supported'
+            )
+        record = ground(tree(self._hwnd(target)), description).as_dict()
+        self._hook('on_observe', {'operation': 'ground_element', 'status': record['status']})
+        return record
 
     def wait_for_element(
         self,

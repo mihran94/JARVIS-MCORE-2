@@ -7,6 +7,7 @@ arguments are refused and no token is ever forwarded to a server.
 
 from __future__ import annotations
 
+from .call import McpBackedTool, McpCallService, build_args_model
 from .client import InProcessTransport, McpClient, McpTransport, StdioMcpClient
 from .fixtures import (
     FakeMcpServer,
@@ -25,6 +26,7 @@ from .models import (
     McpToolPolicy,
     McpToolSpec,
 )
+from .owner import SERVER_LIST_FILE, McpOwnerService, McpServerStore
 from .registry import McpRegistry
 from .validate import is_credential_argument, validate_arguments, validate_input_schema
 
@@ -46,20 +48,26 @@ def capability_report() -> dict:
 __all__ = [
     'FakeMcpServer',
     'InProcessTransport',
+    'McpBackedTool',
     'McpCallRequest',
     'McpCallResult',
+    'McpCallService',
     'McpCapabilityStatus',
     'McpClient',
     'McpDecision',
     'McpOutcome',
+    'McpOwnerService',
     'McpRegistry',
     'McpServerSpec',
+    'McpServerStore',
+    'SERVER_LIST_FILE',
     'McpToolPolicy',
     'McpToolSpec',
     'McpToolGateway',
     'McpTransport',
     'StdioMcpClient',
     'ToolGateway',
+    'build_args_model',
     'build_fixture_client',
     'capability_report',
     'invalid_schema_tool_definition',

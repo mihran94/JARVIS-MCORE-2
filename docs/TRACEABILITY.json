@@ -118,12 +118,14 @@
     "BROW-01": {
       "status": "partial",
       "source": [
-        "src/jarvis/control/adapters/browser.py"
+        "src/jarvis/control/adapters/browser.py",
+        "src/jarvis/control/tools.py"
       ],
       "tests": [
-        "tests/security/test_control_safety.py"
+        "tests/security/test_control_safety.py",
+        "tests/integration/test_control_browser_workflow.py"
       ],
-      "note": "The DOM adapter exists. An authorised real site workflow still needs owner approval."
+      "note": "The DOM adapter, the origin allow-list and the engine selection exist. The browser path is now proved end to end against a local page the test serves itself: navigate, type, submit after the owner exact approval, read back, and an unapproved origin refused before the page is ever requested. Missing: no real site has been visited, and the owner own browser has never been driven, so the run is recorded as an isolated-browser exercise."
     },
     "MCP-01": {
       "status": "partial",
@@ -133,9 +135,10 @@
       "tests": [
         "tests/unit/test_mcp_registry.py",
         "tests/unit/test_mcp_gateway.py",
-        "tests/security/test_mcp_trust.py"
+        "tests/security/test_mcp_trust.py",
+        "tests/integration/test_mcp_owner_cli.py"
       ],
-      "note": "A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. Outstanding: the registry starts empty, so no server is trusted and no real third-party MCP server has been accepted."
+      "note": "A trusted MCP host exists: allow-list, owner enablement, JSON-RPC over stdio proved against a real subprocess server, schema validation, credential-argument refusal, R3 denial and a decision object for every call. The owner can now accept a server through the CLI: the allow-list and the switch are persisted in the owner data root (mode 0600) and survive a restart, and a call runs through the typed broker, the policy gateway, the single-use approval and the audit trail. Outstanding: no third-party MCP server has ever been run on the owner machine - only the repository fixture - and App.open() still builds an empty registry, so the API and the HUD report no server."
     },
     "PA-01": {
       "status": "partial",
@@ -319,12 +322,16 @@
       "source": [
         "src/jarvis/control/compatibility.py",
         "src/jarvis/control/exercises.py",
-        "src/jarvis/control/inventory.py"
+        "src/jarvis/control/inventory.py",
+        "src/jarvis/control/exercise_runner.py",
+        "src/jarvis/control/applications.py"
       ],
       "tests": [
-        "tests/unit/test_control_compatibility.py"
+        "tests/unit/test_control_compatibility.py",
+        "tests/unit/test_control_exercise_runner.py",
+        "tests/integration/test_control_exercise_ledger.py"
       ],
-      "note": "The register publishes, for every known application, the app version, the adapter and its contract and implementation version, the actions that were really exercised, the date, the limits and the evidence behind the status. Missing: no application has been exercised on the owner desktop, so no row may claim supported; the honest status stays not tested until a live run exists."
+      "note": "The register publishes, for every known application, the app version, the adapter and its contract and implementation version, the actions and the declared workflows that were really exercised, the date, the limits and the evidence behind the status. The declared workflows are now run against the deterministic simulator and recorded in the ledger, so the register carries real rows. Missing: no application has been exercised on the owner desktop, so no row may claim supported; a simulated run proves the plumbing, never the application, and every such row stays not tested."
     },
     "SETUP-01": {
       "status": "implemented",

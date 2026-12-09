@@ -396,21 +396,36 @@ class BrowserAdapter:
                 continue
         return targets
 
-    def _page_for(self, target: ControlTarget) -> Any:
+    def _page_for(self, target: ControlTarget, *, initial: bool = False) -> Any:
         context = self._ensure_browser()
-        for page in context.pages:
-            try:
-                if page.url == target.url or target.url is None:
-                    return page
-            except Exception:
-                continue
-        if context.pages:
-            return context.pages[-1]
-        raise UnsupportedTarget('no browser page matches the target')
+        matches = [page for page in context.pages if target.url and page.url == target.url]
+        if len(matches) == 1:
+            return matches[0]
+        if not matches and initial:
+            # Only the initial isolated blank document can be used to navigate
+            # to a new address. Never choose an unrelated existing tab.
+            if not context.pages:
+                return context.new_page()
+            if len(context.pages) == 1 and context.pages[0].url == 'about:blank':
+                return context.pages[0]
+        raise UnsupportedTarget('no unique browser page matches the reviewed target')
+
+    @staticmethod
+    def _wait_for_document(page: Any) -> None:
+        """Wait for the current document to finish loading.
+
+        A submission navigates the page, so a read that arrives while the new
+        document is still loading would read the old one. The wait is best
+        effort: a page that never settles is reported by the read itself.
+        """
+        try:
+            page.wait_for_load_state('load', timeout=5000)
+        except Exception:
+            return
 
     # -------------------------------------------------------------- observation
     def observe(self, target: ControlTarget) -> Observation:
-        page = self._page_for(target)
+        page = self._page_for(target, initial=True)
         focused = None
         try:
             focused = page.evaluate(
@@ -431,12 +446,14 @@ class BrowserAdapter:
 
     # -------------------------------------------------------------------- input
     def perform(self, action: ControlAction, observation: Observation) -> ActionOutcome:
+        kind = action.kind.value
         try:
-            page = self._page_for(action.target)
+            page = self._page_for(action.target, initial=kind == 'browser_navigate')
+            if page.url != observation.target.url:
+                raise UnsupportedTarget('the browser document changed after it was reviewed')
         except UnsupportedTarget as exc:
             return ActionOutcome(ok=False, error_code='no_page', detail=str(exc))
 
-        kind = action.kind.value
         try:
             if kind == 'browser_navigate':
                 if not action.url:
@@ -460,6 +477,9 @@ class BrowserAdapter:
                 return ActionOutcome(ok=True, detail='scrolled')
             if kind == 'browser_read':
                 selector = action.selector or (action.target.selector if action.target else None)
+                # The read happens on the document the page holds now, so a read
+                # that follows a submission reads the new document.
+                self._wait_for_document(page)
                 text = page.inner_text(selector, timeout=5000) if selector else page.inner_text('body')
                 return ActionOutcome(ok=True, detail='read', evidence={'text': text[:400]})
             if kind == 'browser_submit':
@@ -467,7 +487,11 @@ class BrowserAdapter:
                 if not selector:
                     return ActionOutcome(ok=False, error_code='missing_selector', detail='submit needs a selector')
                 page.click(selector, timeout=5000)
-                return ActionOutcome(ok=True, detail='submitted', evidence={'selector': selector})
+                # A submission may navigate. The action is not finished until the
+                # document it produced has loaded, so the read-back that follows
+                # it reads the page the submission produced.
+                self._wait_for_document(page)
+                return ActionOutcome(ok=True, detail='submitted', evidence={'selector': selector, 'url': page.url})
         except Exception as exc:
             return ActionOutcome(ok=False, error_code='browser_action_failed', detail=f'{type(exc).__name__}: {exc}')
         return ActionOutcome(ok=False, error_code='unsupported_action', detail=f'{kind} is not a browser action')

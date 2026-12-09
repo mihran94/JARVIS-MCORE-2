@@ -107,6 +107,12 @@ _KNOWN_DISPLAY_NAMES: dict[str, str] = {
 #: after an owner-observed run against it, and it is never widened by name matching.
 EXERCISED_APPS: frozenset[str] = frozenset()
 
+#: The known applications by their canonical id, with the note each one carries.
+#:
+#: A declared application adapter names the application it covers by that id, so
+#: the known table is consulted with the id as well as with a display name.
+_KNOWN_BY_ID: dict[str, str] = {known_id: note for known_id, _executables, note in _KNOWN}
+
 #: Applications that cannot be driven even with an approved session, because the
 #: adapter is deliberately restricted. This is a property of the adapter, not of whether
 #: it was exercised.
@@ -310,6 +316,7 @@ def classify_detailed(
     window_title: str | None = None,
     *,
     ledger: ExerciseLedger | None = None,
+    known_id: str | None = None,
 ) -> tuple[str, str, CapabilityEvidence]:
     """Return ``(capability_status, note, evidence)`` for an application.
 
@@ -328,6 +335,10 @@ def classify_detailed(
 
     The third value is the evidence that produced the status, so a status is never a
     bare assertion.
+
+    The ``known_id`` keyword names the known application directly, for a caller
+    that already knows it - a declared application adapter, for instance - instead
+    of having it resolved from a display name or an executable name.
     """
     if process_name and _process_stem(process_name) in BLOCKED_PROCESS_NAMES:
         return (
@@ -360,11 +371,30 @@ def classify_detailed(
             ),
         )
 
-    known_id, note = _known_by_executable(process_name)
     if known_id is None:
-        known_id, note = _known_by_display_name(display_name)
+        known_id, note = _known_by_executable(process_name)
+        if known_id is None:
+            known_id, note = _known_by_display_name(display_name)
+    else:
+        note = _KNOWN_BY_ID.get(known_id, '')
+
+    proven = set(EXERCISED_APPS)
+    if ledger is not None:
+        proven |= set(ledger.proven_app_ids())
 
     if known_id is None:
+        # An application outside the known table can still have been exercised.
+        # The evidence is shown, and the status is not upgraded by it: only a
+        # live exercise may say supported.
+        evidence = ledger.evidence_for(app_id) if ledger is not None and app_id else None
+        if evidence is not None:
+            if app_id in proven:
+                return CAPABILITY_SUPPORTED, 'exercised on this machine', evidence
+            return (
+                CAPABILITY_NOT_TESTED,
+                f'only a {evidence.kind} exercise, so it is not claimed as working',
+                evidence,
+            )
         if not app_id:
             return (
                 CAPABILITY_NOT_TESTED,
@@ -396,9 +426,6 @@ def classify_detailed(
             ),
         )
 
-    proven = set(EXERCISED_APPS)
-    if ledger is not None:
-        proven |= set(ledger.proven_app_ids())
     evidence = ledger.evidence_for(known_id) if ledger is not None else None
     if known_id in proven:
         if evidence is None:
@@ -423,6 +450,34 @@ def classify_detailed(
             detail='the adapter exists but was never exercised against this application',
         ),
     )
+
+
+def classify_declared_application(
+    app_id: str,
+    display_name: str,
+    *,
+    ledger: ExerciseLedger | None = None,
+) -> tuple[str, str, CapabilityEvidence]:
+    """Classify a declared application adapter by the application id it names.
+
+    A declared adapter names the application it covers by that application's
+    canonical id, so the known table is consulted with the id rather than with a
+    display name. The rules are the inventory's own: a deliberately restricted
+    adapter stays restricted whatever was exercised, a credential surface stays
+    blocked, and only a live exercise may say supported.
+    """
+    if display_name and CREDENTIAL_WINDOW_PATTERN.search(display_name):
+        return (
+            CAPABILITY_BLOCKED,
+            'credential surface; typed input is refused',
+            CapabilityEvidence(
+                kind='blocked_surface',
+                source='display_name',
+                detail='the display name matches the credential-surface pattern',
+            ),
+        )
+    known = app_id if app_id in _KNOWN_BY_ID else None
+    return classify_detailed(app_id, display_name, None, None, ledger=ledger, known_id=known)
 
 
 def _windows_installed_apps(ledger: ExerciseLedger | None = None) -> list[AppInfo]:
@@ -535,7 +590,10 @@ def _well_known_apps(ledger: ExerciseLedger | None = None) -> list[AppInfo]:
                 installed=exe is not None,
                 capability_status=status if exe else CAPABILITY_NOT_TESTED,
                 adapter_available=app_id in _ADAPTER_APPS,
-                note=note if exe else 'not installed on this machine',
+                # The classification note is kept even when the application is not
+                # installed here: it names the limits of the adapter, which the
+                # register publishes beside the evidence.
+                note=note if exe else f'{note}; not installed on this machine',
                 source='filesystem',
                 evidence=evidence,
             )

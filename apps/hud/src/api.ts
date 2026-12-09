@@ -6,6 +6,7 @@
  */
 
 import type {
+  BuiltInPlugin,
   MobileBindAuthorisation,
   MobileBindStatus,
   ApiError,
@@ -27,6 +28,8 @@ import type {
   StatusResponse,
   SystemStats,
   TaskView,
+  VoiceStatus,
+  VoiceTurnRecord,
 } from './types';
 
 const CSRF_HEADER = 'X-Jarvis-CSRF';
@@ -183,6 +186,10 @@ export const api = {
   }),
   cancelGemini: (turnId: string) => request('/api/gemini/cancel', {method: 'POST', body: JSON.stringify({turn_id: turnId})}),
 
+  plugins: () => request<{plugins: BuiltInPlugin[]}>('/api/plugins'),
+  setPlugin: (id: string, enabled: boolean) => request<{plugins: BuiltInPlugin[]}>(`/api/plugins/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  }),
   engineObserve: (adapterId: string, target: ControlTarget, operation: 'inspect' | 'tree' | 'capture' | 'ocr') =>
     request<{result: Record<string, unknown>}>('/api/control/engine/observe', {
       method: 'POST', body: JSON.stringify({adapter_id: adapterId, target, operation}),
@@ -295,6 +302,11 @@ export const api = {
   pauseControlSession: () => request<ControlSession | { state: string }>('/api/control/session/pause', { method: 'POST' }),
   resumeControlSession: () => request<ControlSession | { state: string }>('/api/control/session/resume', { method: 'POST' }),
   controlEmergencyStop: () => request<Record<string, unknown>>('/api/control/emergency-stop', { method: 'POST' }),
+  controlCapture: (body: { target: Record<string, unknown>; label?: string }) =>
+    request<Record<string, unknown>>('/api/control/capture', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // ------------------------------------------------------------------ mobile
   mobileBindStatus: () => request<MobileBindStatus>('/api/mobile/bind'),
@@ -311,6 +323,14 @@ export const api = {
 
   // --------------------------------------------------- delivered phases (read-only)
   extendedCapabilities: () => request<Record<string, unknown>>('/api/capabilities/extended'),
+
+  // ------------------------------------------------------------------- voice
+  voiceStatus: () => request<VoiceStatus>('/api/voice/status'),
+  voiceTurn: (text: string, wake = 'auto') =>
+    request<VoiceTurnRecord>('/api/voice/turn', {
+      method: 'POST',
+      body: JSON.stringify({ text, wake }),
+    }),
 
   // ------------------------------------------------------------------ selfdev
   selfDevStatus: () => request<SelfDevStatus>('/api/selfdev/status'),

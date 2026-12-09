@@ -26,6 +26,11 @@ The tree was not clean when this review was captured:
 | 1280x720 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 1280x720 | workspace | no control is clipped | PASS | nothing clipped |
 | 1280x720 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1280x720 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 1280x720 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 1280x720 | workspace | the panels in a row are the same height | PASS | the row is even |
+| 1280x720 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
+| 1280x720 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1280x720 | workspace | the page raised no script error | PASS | no error |
 | 1280x720 | workspace | every dock drawer opens | PASS | 6 of 6 opened: dock-setup, dock-controls, dock-look, dock-plugins, dock-memory, dock-screen |
 | 1280x720 | workspace | every dock drawer opens upward over its button | PASS | each drawer stands above its own button |
@@ -47,6 +52,11 @@ The tree was not clean when this review was captured:
 | 1366x768 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 1366x768 | workspace | no control is clipped | PASS | nothing clipped |
 | 1366x768 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1366x768 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 1366x768 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 1366x768 | workspace | the panels in a row are the same height | PASS | the row is even |
+| 1366x768 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
+| 1366x768 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1366x768 | workspace | the page raised no script error | PASS | no error |
 | 1366x768 | workspace | every dock drawer opens | PASS | 6 of 6 opened: dock-setup, dock-controls, dock-look, dock-plugins, dock-memory, dock-screen |
 | 1366x768 | workspace | every dock drawer opens upward over its button | PASS | each drawer stands above its own button |
@@ -68,6 +78,11 @@ The tree was not clean when this review was captured:
 | 1920x1080 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 1920x1080 | workspace | no control is clipped | PASS | nothing clipped |
 | 1920x1080 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 1920x1080 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 1920x1080 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 1920x1080 | workspace | the panels in a row are the same height | PASS | the row is even |
+| 1920x1080 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
+| 1920x1080 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 1920x1080 | workspace | the page raised no script error | PASS | no error |
 | 1920x1080 | workspace | every dock drawer opens | PASS | 6 of 6 opened: dock-setup, dock-controls, dock-look, dock-plugins, dock-memory, dock-screen |
 | 1920x1080 | workspace | every dock drawer opens upward over its button | PASS | each drawer stands above its own button |
@@ -89,6 +104,11 @@ The tree was not clean when this review was captured:
 | 2560x1440 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 2560x1440 | workspace | no control is clipped | PASS | nothing clipped |
 | 2560x1440 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 2560x1440 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 2560x1440 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 2560x1440 | workspace | the panels in a row are the same height | PASS | the row is even |
+| 2560x1440 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
+| 2560x1440 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 2560x1440 | workspace | the page raised no script error | PASS | no error |
 | 2560x1440 | workspace | every dock drawer opens | PASS | 6 of 6 opened: dock-setup, dock-controls, dock-look, dock-plugins, dock-memory, dock-screen |
 | 2560x1440 | workspace | every dock drawer opens upward over its button | PASS | each drawer stands above its own button |
@@ -110,6 +130,11 @@ The tree was not clean when this review was captured:
 | 390x844 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 390x844 | workspace | no control is clipped | PASS | nothing clipped |
 | 390x844 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
+| 390x844 | workspace | every queue entry is one line | PASS | every queue entry is one line |
+| 390x844 | workspace | the newest task status is whole and visible | PASS | whole and visible |
+| 390x844 | workspace | the panels in a row are the same height | PASS | the row is even |
+| 390x844 | workspace | the task detail is inside the visible panel | PASS | the detail is visible |
+| 390x844 | workspace | the workspace comes first on a narrow viewport | PASS | the workspace is first |
 | 390x844 | workspace | the page raised no script error | PASS | no error |
 | 390x844 | workspace | every dock drawer opens | PASS | 6 of 6 opened: dock-setup, dock-controls, dock-look, dock-plugins, dock-memory, dock-screen |
 | 390x844 | workspace | every dock drawer opens upward over its button | PASS | each drawer stands above its own button |

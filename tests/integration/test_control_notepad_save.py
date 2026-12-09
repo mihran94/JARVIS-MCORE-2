@@ -463,3 +463,56 @@ def test_a_write_that_does_not_read_back_exactly_is_uncertain_not_a_failure(app,
     assert not destination_for(app).exists()
     with pytest.raises(InvalidState):
         app.orchestrator.run(result['task']['task_id'])
+
+
+def test_disabling_the_plugin_revokes_notepad_approval_without_stopping_other_tasks(
+    app, simulator, api_client, queued_report_task
+):
+    client, csrf = api_client
+    header = {'X-Jarvis-CSRF': csrf}
+    pending = submit(app, simulator, name='no-replay')
+    approve(app, pending)
+    assert app.control.sessions.current().state == 'active'
+    assert client.get('/api/plugins').json()['plugins'][0]['enabled'] is True
+    assert client.put('/api/plugins/computer-use', json={'enabled': False}).status_code == 403
+    result = client.put('/api/plugins/computer-use', headers=header, json={'enabled': False})
+    assert result.status_code == 200
+    assert result.json()['plugins'][0]['enabled'] is False
+    assert app.control.sessions.current().state == 'stopped'
+    assert not app.repos.is_stopped()
+    assert app.orchestrator.get_task(queued_report_task['task']['task_id'])['task']['status'] == 'QUEUED'
+    assert app.orchestrator.get_task(pending['task']['task_id'])['task']['status'] == 'CANCELLED'
+    assert client.get('/api/control/targets').status_code == 403
+    assert client.post('/api/control/session/resume', headers=header).status_code == 403
+    with pytest.raises(Refused, match='disabled'):
+        submit(app, simulator, name='blocked')
+    assert client.put('/api/plugins/computer-use', headers=header, json={'enabled': True}).status_code == 200
+    assert app.control.sessions.current().state == 'stopped'
+    with pytest.raises(InvalidState):
+        app.orchestrator.run(pending['task']['task_id'])
+    assert not destination_for(app, 'no-replay').exists()
+    assert simulator.typed_text == []
+
+    app.control.sessions.start(allowed_apps=('notepad',), allowed_categories=('window', 'keyboard', 'text'))
+    fresh = submit(app, simulator, name='new-approval')
+    assert fresh['actions'][0]['status'] == 'proposed'
+    approve(app, fresh)
+    result = app.orchestrator.run(fresh['task']['task_id'])
+    assert result['actions'][0]['status'] == 'succeeded'
+    assert destination_for(app, 'new-approval').read_bytes() == UTF8_TEXT.encode('utf-8')
+
+
+def test_plugin_state_persists_and_never_resumes_emergency_stop(data_root):
+    from jarvis.app import App
+
+    with App.open(data_root) as app:
+        app.plugins.change('computer-use', False)
+    with App.open(data_root) as app:
+        assert app.plugins.catalog()['plugins'][0]['enabled'] is False
+        with pytest.raises(Refused, match='disabled'):
+            app.control.sessions.start(allowed_apps=('notepad',), allowed_categories=('window',))
+        app.orchestrator.emergency_stop()
+        with pytest.raises(Refused, match='Emergency Stop'):
+            app.plugins.change('computer-use', True)
+        assert app.repos.is_stopped()
+        assert app.plugins.catalog()['plugins'][0]['enabled'] is False

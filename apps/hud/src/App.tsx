@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, HudError, setCsrfToken, type ChatAttachment, type VoiceTurnStatus } from './api';
 import type {
@@ -13,17 +13,8 @@ import type {
 import { deriveCoreState, diskLoad, formatGpu, gpuLoad, matchLocalCommand, matchStudioConfirmation } from './derive';
 import { applyLook, loadLook, moduleOn, saveLook, type Look } from './design/look';
 import type { DockDrawerId } from './design/dock';
-import {
-  readStoredCorner,
-  readStoredMode,
-  writeStoredCorner,
-  writeStoredMode,
-  type Corner,
-  type Mode,
-} from './design/placement';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
-import { CompactCorner } from './components/CompactCorner';
 import { RightPanel } from './components/RightPanel';
 import { TaskDetail } from './components/TaskDetail';
 import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
@@ -81,7 +72,8 @@ export default function App() {
   const stopInFlight = useRef(false);
   const [geminiReady, setGeminiReady] = useState(false);
   const [lastVoiceTurn, setLastVoiceTurn] = useState<VoiceTurnStatus | null>(null);
-  const [chatMode, setChatMode] = useState(true);
+  const [commandMode, setCommandMode] = useState<boolean | null>(null);
+  const chatMode = commandMode ?? geminiReady;
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const turnSequence = useRef(0);
   const codingReview = useRef<{ id: number; provider: string; label: string; approvalId: string; message: string; expires: number } | null>(null);
@@ -101,11 +93,6 @@ export default function App() {
   // pop-up: the window never has two of them open.
   const [dockDrawer, setDockDrawer] = useState<DockDrawerId | null>(null);
   const [look, setLook] = useState<Look>(() => loadLook(typeof localStorage === 'undefined' ? null : localStorage));
-  // The view mode is remembered: the owner who left the assistant in the corner finds
-  // it in the corner next time, and the one who left it in the workspace finds the
-  // workspace. It is a preference, not a transient.
-  const [mode, setMode] = useState<Mode>(() => readStoredMode(typeof localStorage === 'undefined' ? null : localStorage));
-  const [corner, setCorner] = useState<Corner>(() => readStoredCorner(typeof localStorage === 'undefined' ? null : localStorage));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
     () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -582,7 +569,12 @@ export default function App() {
 
       void guarded(async () => {
         try {
-          if (geminiReady && chatMode) {
+          if (chatMode) {
+            if (!geminiReady) {
+              reply('Gemini Chat is unavailable. Nothing was sent or queued. Select Task to use the local task planner.');
+              return;
+            }
+            setCommandMode(true);
             const selected = attachmentsArmed && attachments.length ? attachments : undefined;
             if (selected) {
               setAttachmentsArmed(false);
@@ -596,16 +588,40 @@ export default function App() {
             reply('Select Gemini Chat with a verified Free tier key to send the staged files.');
             return;
           }
-          const locale = /[\u0B80-\u0BFF]/.test(text) ? 'ta' : 'en';
-          const result = await api.createTask(text, locale, 'text');
+          const result = await api.createTask(text, 'auto', 'text');
           setSelectedTaskId(result.task.task_id);
           setSelectedTask(result);
           const pending = result.actions.filter((action) => action.status === 'proposed').length;
-          const message = pending
-            ? `Planned ${result.actions.length} action(s); ${pending} need your exact approval before anything runs.`
-            : `Planned ${result.actions.length} read-only action(s) and queued the task.`;
+          const count = result.actions.length;
+          const tamil = result.task.locale === 'ta' || result.task.locale === 'tanglish';
+          const french = result.task.locale === 'fr';
+          const status = result.task.status;
+          let message: string;
+          let warned = true;
+          if (status === 'NEEDS_RECONCILIATION') {
+            message = tamil ? 'செயல் நடந்ததா என்று உறுதியாகத் தெரியவில்லை. முதலில் சரிபாருங்கள்.'
+              : french ? 'Le résultat est incertain. Vérifiez-le avant de réessayer.'
+              : 'The outcome is uncertain. Check what happened before trying again.';
+          } else if (['BLOCKED', 'FAILED', 'CANCELLED'].includes(status)) {
+            message = tamil ? 'இந்த வேலையைத் தொடர முடியவில்லை. Task detail-ஐப் பாருங்கள்.'
+              : french ? 'La tâche n’a pas pu continuer. Consultez le détail.'
+              : 'The task could not continue. See Task detail.';
+          } else if (pending) {
+            message = tamil ? `${count} செயல்களைத் திட்டமிட்டேன். அதில் ${pending} தொடங்க உங்கள் அனுமதி வேண்டும்.`
+              : french ? `${count} action(s) prévue(s) ; ${pending} nécessitent votre autorisation avant exécution.`
+              : `Planned ${count} action(s); ${pending} need your exact approval before anything runs.`;
+          } else if (status === 'QUEUED') {
+            warned = false;
+            message = tamil ? 'வேலை வரிசையில் உள்ளது; இன்னும் தொடங்கவில்லை.'
+              : french ? 'La tâche est en file d’attente ; elle n’a pas démarré.'
+              : 'The task is queued and has not run yet.';
+          } else {
+            message = tamil ? 'தற்போதைய நிலையை Task detail-ல் பாருங்கள்.'
+              : french ? 'Consultez le détail pour connaître l’état de la tâche.'
+              : 'See Task detail for its current status.';
+          }
           reply(message);
-          setNotice({ kind: pending ? 'warn' : 'ok', text: message });
+          setNotice({ kind: warned ? 'warn' : 'ok', text: message });
         } catch (error) {
           reply(error instanceof Error ? error.message : 'Task submission failed.');
           throw error;
@@ -616,10 +632,6 @@ export default function App() {
   );
 
   const core = deriveCoreState(status, connected, loaded);
-  // The view mode, read as a whole: the workspace branch below already knows
-  // it is not the corner, but the dock's screen drawer still has to say which
-  // view the owner is in.
-  const viewMode: Mode = mode;
   // The gauges read the machine, never a guess: a load the backend did not
   // measure stays empty.
   const disk = diskLoad(system);
@@ -675,19 +687,6 @@ export default function App() {
     selectedTask && !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(selectedTask.task.status),
   );
 
-  // The task the corner reports: the one the owner picked, else the one that is
-  // running, else the newest. The corner never says "no task" while work is live.
-  const cornerTask = useMemo(() => {
-    const tasks = status?.tasks ?? [];
-    if (tasks.length === 0) return null;
-    if (selectedTaskId) {
-      const picked = tasks.find((task) => task.task_id === selectedTaskId);
-      if (picked) return picked;
-    }
-    const live = tasks.find((task) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(task.status));
-    return live ?? tasks[0] ?? null;
-  }, [status?.tasks, selectedTaskId]);
-
   const notify = useCallback((kind: 'ok' | 'warn' | 'error', text: string) => {
     setNotice({ kind, text });
   }, []);
@@ -708,20 +707,11 @@ export default function App() {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  // The view mode and the corner are kept on this PC.
-  useEffect(() => {
-    writeStoredMode(typeof localStorage === 'undefined' ? null : localStorage, mode);
-  }, [mode]);
-
-  useEffect(() => {
-    writeStoredCorner(typeof localStorage === 'undefined' ? null : localStorage, corner);
-  }, [corner]);
-
   const resetHud = () => {
     setVoiceInterrupt((value) => value + 1);
     setSelectedTaskId(null);
     setSelectedTask(null);
-    setChatMode(true);
+    setCommandMode(true);
     setSettingsOpen(false);
     setNotice({ kind: 'ok', text: 'HUD reset. Saved settings and conversation kept.' });
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
@@ -734,30 +724,6 @@ export default function App() {
         Skip to command input
       </a>
 
-      {mode === 'corner' ? (
-        <CompactCorner
-          corner={corner}
-          onCornerChange={setCorner}
-          onExpand={() => setMode('workspace')}
-          onOpenVoice={() => openSettings('voice')}
-          turns={turns}
-          onOpenSettings={() => openSettings('providers')}
-          state={core.state}
-          detail={core.detail}
-          stopped={status?.stopped ?? false}
-          busy={busy}
-          stopPending={stopPending}
-          cameraEnabled={cameraEnabled}
-          task={cornerTask}
-          notice={notice}
-          geminiReady={geminiReady}
-          chatMode={chatMode}
-          onChatMode={setChatMode}
-          onSubmit={onSubmit}
-          onEmergencyStop={onStop}
-        />
-      ) : (
-      <>
       <TopBar
         geminiReady={geminiReady}
         connected={connected}
@@ -844,10 +810,8 @@ export default function App() {
         canCancelTask={canCancelTask}
         geminiReady={geminiReady}
         chatMode={chatMode}
-        onChatMode={setChatMode}
+        onChatMode={setCommandMode}
         audioDockRef={setAudioDock}
-        mode={mode}
-        onToggleMode={() => setMode(mode === 'workspace' ? 'corner' : 'workspace')}
         onAttachments={() => openSettings('attachments')}
         attachmentCount={attachments.length}
         attachmentsArmed={attachmentsArmed}
@@ -975,15 +939,6 @@ export default function App() {
             screen: (
               <div className="hud-drawer-section">
                 <div className="btn-row">
-                  <button
-                    type="button"
-                    className="btn small"
-                    data-testid="dock-screen-mode"
-                    aria-pressed={viewMode === 'corner'}
-                    onClick={() => setMode(viewMode === 'workspace' ? 'corner' : 'workspace')}
-                  >
-                    {viewMode === 'corner' ? 'Show the workspace' : 'Show the corner'}
-                  </button>
                   <button type="button" className="btn small" onClick={toggleFullscreen}>Fullscreen</button>
                   <button type="button" className="btn small" onClick={resetHud}>Reset the HUD</button>
                 </div>
@@ -994,8 +949,6 @@ export default function App() {
         />
 
       </main>
-      </>
-      )}
 
       {settingsOpen && (
         <SettingsDialog
@@ -1009,6 +962,7 @@ export default function App() {
             void refreshAll();
           }}
           onResetHud={resetHud}
+          onOpenComputerUse={() => setWorkspaceView('computer')}
           onStop={onStop}
           initialSection={settingsSection}
           memoryDraft={settingsSection === 'memory' ? memoryDraft : ''}

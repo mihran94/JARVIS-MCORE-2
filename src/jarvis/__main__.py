@@ -54,8 +54,97 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
     p.add_argument('provider', nargs='?', default=None)
+
+    p = sub.add_parser('mcp', help='Owner control of the trusted MCP servers')
+    mcp_sub = p.add_subparsers(dest='mcp_command', required=True)
+    mcp_sub.add_parser('list', help='The allow-listed servers, their state and their tools')
+    p = mcp_sub.add_parser('add', help='Allow a server; it is stored disabled')
+    p.add_argument('server_id')
+    p.add_argument(
+        '--command',
+        required=True,
+        dest='server_command',
+        help='Absolute path to the server executable',
+    )
+    p.add_argument(
+        '--arg',
+        action='append',
+        default=[],
+        dest='server_args',
+        help='One fixed argument for the server; may be repeated',
+    )
+    p.add_argument(
+        '--risk',
+        default='R1',
+        choices=['R0', 'R1', 'R2', 'R3'],
+        help='The risk the owner declares for this server; R3 is always refused',
+    )
+    p.add_argument('--description', default='', help='A short note for the owner')
+    for name, summary in (
+        ('enable', 'Switch an allow-listed server on'),
+        ('disable', 'Switch an allow-listed server off'),
+        ('remove', 'Take a server off the allow-list'),
+    ):
+        p = mcp_sub.add_parser(name, help=summary)
+        p.add_argument('server_id')
+    p = mcp_sub.add_parser('call', help='Call one tool of an enabled server')
+    p.add_argument('server_id')
+    p.add_argument('tool_name')
+    p.add_argument(
+        '--arg',
+        action='append',
+        default=[],
+        dest='tool_args',
+        help='A tool argument as key=value; may be repeated',
+    )
+    p.add_argument(
+        '--approve',
+        default=None,
+        help='The exact action hash of the pending call, as shown by the refused call',
+    )
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
+    p = sub.add_parser(
+        'control-exercise',
+        help='Exercise the declared application workflows against the simulator and record them in the ledger',
+    )
+    p.add_argument(
+        '--app',
+        action='append',
+        default=[],
+        dest='apps',
+        help='Only this application id; may be repeated',
+    )
+    p = sub.add_parser(
+        'capture',
+        help='Capture one application window and keep the image in the owner workspace',
+    )
+    p.add_argument(
+        '--app',
+        default='',
+        dest='capture_app',
+        help='The application id to capture; the first window is used when it is empty',
+    )
+    p.add_argument(
+        '--label',
+        default='capture',
+        dest='capture_label',
+        help='What the kept file is called',
+    )
+    p = sub.add_parser(
+        'voice',
+        help='The voice agent: the readiness report, and one typed turn',
+    )
+    voice_sub = p.add_subparsers(dest='voice_command', required=True)
+    voice_sub.add_parser('doctor', help='What the voice stack can and cannot do right now')
+    turn = voice_sub.add_parser('turn', help='Run one typed turn and print the spoken answer')
+    turn.add_argument('--text', required=True, help='What JARVIS should act on')
+    turn.add_argument(
+        '--wake',
+        default='auto',
+        choices=['auto', 'always', 'never'],
+        help='How the wake gate is decided for this turn',
+    )
     sub.add_parser(
         'evaluate',
         help='Measure the planner against the evaluation set; writes nothing',
@@ -215,6 +304,149 @@ def _credential_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _parse_tool_arguments(pairs: list[str]) -> dict[str, str]:
+    """The tool arguments of one call, given as key=value.
+
+    The value is never echoed: a refused argument reports its name only, so a value
+    that should not have been typed cannot leak into a terminal, a log or a record.
+    """
+    from .core.errors import ValidationFailed
+
+    arguments: dict[str, str] = {}
+    for pair in pairs:
+        name, separator, value = pair.partition('=')
+        if not separator or not name.strip():
+            raise ValidationFailed(
+                'A tool argument must be given as key=value', code='mcp_argument_not_pair'
+            )
+        arguments[name.strip()] = value
+    return arguments
+
+
+def _mcp_command(args: argparse.Namespace) -> int:
+    """The owner's control over the trusted MCP servers.
+
+    The list, the allow-list and the switches are the owner's own: they are read from
+    and written to the owner's private file beside the credential file, and no
+    credential is stored or printed there. The call itself is not a side door - it goes
+    through the typed broker, the policy gateway, the approval service and the audit
+    trail like every other effect.
+    """
+    from .core.paths import checked_directory
+    from .mcp.call import McpCallService
+    from .mcp.client import McpClient
+    from .mcp.owner import SERVER_LIST_FILE, McpOwnerService, McpServerStore
+    from .tasks.models import RiskLevel
+
+    root = Path(args.root)
+    data_root = checked_directory(root) if root.exists() else root
+    store = McpServerStore(data_root / SERVER_LIST_FILE)
+    service = McpOwnerService(store)
+
+    if args.mcp_command == 'add':
+        spec = service.add(
+            args.server_id,
+            args.server_command,
+            args.server_args,
+            risk=RiskLevel(args.risk),
+            description=args.description,
+        )
+        _emit(
+            {
+                'server_id': spec.server_id,
+                'command': spec.command,
+                'args': list(spec.args),
+                'allowed': True,
+                'enabled': spec.enabled,
+                'risk': spec.default_risk.value,
+                'file': str(store.path),
+                'note': 'the server is stored disabled; enable it when you trust it',
+            }
+        )
+        return EXIT_OK
+
+    if args.mcp_command in ('enable', 'disable'):
+        spec = service.enable(args.server_id) if args.mcp_command == 'enable' else service.disable(args.server_id)
+        _emit(
+            {
+                'server_id': spec.server_id,
+                'allowed': True,
+                'enabled': spec.enabled,
+                'file': str(store.path),
+            }
+        )
+        return EXIT_OK
+
+    if args.mcp_command == 'remove':
+        spec = service.remove(args.server_id)
+        _emit({'server_id': spec.server_id, 'removed': True, 'file': str(store.path)})
+        return EXIT_OK
+
+    if args.mcp_command == 'list':
+        registry = service.registry()
+        rows = []
+        for spec in service.servers():
+            row: dict[str, Any] = {
+                'server_id': spec.server_id,
+                'command': spec.command,
+                'args': list(spec.args),
+                'allowed': True,
+                'enabled': spec.enabled,
+                'risk': spec.default_risk.value,
+                'network': spec.network,
+                'tools': [],
+                'rejected_tools': [],
+                'tools_status': 'disabled',
+            }
+            if spec.enabled:
+                # A disabled server is never started, so its tools stay unknown.
+                client = McpClient(spec)
+                try:
+                    client.initialize()
+                    registry.refresh(client)
+                except JarvisError as exc:
+                    row['tools_status'] = 'unreachable'
+                    row['tools_error'] = exc.code
+                else:
+                    row['tools_status'] = 'ok'
+                    row['tools'] = [
+                        {
+                            'tool_id': tool.tool_id,
+                            'name': tool.name,
+                            'risk': tool.risk.value,
+                            'description': tool.description[:160],
+                        }
+                        for tool in registry.tools(server_id=spec.server_id)
+                    ]
+                    row['rejected_tools'] = [
+                        rejected
+                        for rejected in registry.rejected_tools
+                        if str(rejected.get('tool_id', '')).startswith(f'{spec.server_id}.')
+                    ]
+                finally:
+                    client.close()
+            rows.append(row)
+        _emit(
+            {
+                'servers': rows,
+                'file': str(store.path),
+                'note': 'no credential is stored or printed here',
+            }
+        )
+        return EXIT_OK
+
+    arguments = _parse_tool_arguments(args.tool_args)
+    with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
+        report = McpCallService(app=app, store=store).call(
+            args.server_id,
+            args.tool_name,
+            arguments,
+            approve=args.approve,
+        )
+        _emit(report)
+        return EXIT_OK if report.get('outcome') == 'succeeded' else EXIT_REFUSED
+
+
 def _dot_command(args: argparse.Namespace) -> int:
     """The owner-mediated Dot handoff, driven from the terminal.
 
@@ -368,6 +600,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f'Error: {exc}', file=sys.stderr)
             return EXIT_REFUSED
 
+    if args.command == 'mcp':
+        try:
+            return _mcp_command(args)
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            return EXIT_REFUSED
+
     if args.command == 'doctor':
         # Deliberately opens no database and creates no directory.
         report = doctor_module.run(root=args.root)
@@ -457,6 +699,21 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == 'mission-show':
                 _emit(app.missions.get(args.mission_id).as_dict() | {'execution': app.mission_runner.info(args.mission_id)})
                 return EXIT_OK
+            if args.command == 'voice':
+                from .voice_console import voice_doctor, voice_turn
+
+                if args.voice_command == 'doctor':
+                    _emit(voice_doctor(app))
+                    return EXIT_OK
+                # The typed turn carries the real wake gate, the real language
+                # detection, the real task and the real answer. The transcript
+                # comes from the keyboard and the speaker is a fixture, so the
+                # report says exactly that.
+                report = voice_turn(app, args.text, wake=args.wake)
+                _emit(report)
+                # The exit code follows the task, not the turn: a turn the policy
+                # gateway blocked is not a success, however good the answer was.
+                return _exit_for(str(report.get('task_status') or ''))
             if args.command == 'status':
                 _emit(orchestrator.status())
                 return EXIT_OK
@@ -469,6 +726,99 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == 'capabilities':
                 _emit(orchestrator.capabilities())
                 return EXIT_OK
+            if args.command == 'control-exercise':
+                from .control.compatibility import capability_matrix
+                from .control.exercise_runner import exercise_declared_workflows
+
+                # The run exercises the declared workflows against the simulator and
+                # records every run. It proves the plumbing, never an application,
+                # and the report says so.
+                exercises = exercise_declared_workflows(
+                    app.control, app_ids=tuple(args.apps) or None
+                )
+                exercised = {item.app_id for item in exercises if item.exercised}
+                rows = capability_matrix(ledger=app.control.exercises)
+                _emit(
+                    {
+                        'exercises': [item.as_dict() for item in exercises],
+                        'applications': [row for row in rows if row['app_id'] in exercised],
+                        'ledger': str(app.control.exercises.path) if app.control.exercises.path else None,
+                        'note': (
+                            'Every application below carries a simulated exercise: it proves the '
+                            'plumbing, never the application. No application is reported as '
+                            'supported, because no application has been exercised on the owner '
+                            'machine.'
+                        ),
+                    }
+                )
+                return EXIT_OK
+
+            if args.command == 'capture':
+                from .control.models import ControlTarget
+
+                # The owner is at the keyboard, so the capture runs in a short
+                # session that covers the application and nothing else. The image
+                # lands in the owner workspace and the path is printed.
+                adapter = app.control.adapter()
+                targets = [target for target in adapter.list_targets()]
+                if not targets:
+                    _emit({'captured': False, 'reason': 'there is no window to capture'})
+                    return EXIT_REFUSED
+                wanted = str(args.capture_app or '').strip()
+                chosen = None
+                for target in targets:
+                    if not wanted or target.app_id == wanted:
+                        chosen = target
+                        break
+                if chosen is None:
+                    _emit(
+                        {
+                            'captured': False,
+                            'reason': f'no window of {wanted!r} is visible',
+                            'available': sorted({target.app_id for target in targets}),
+                        }
+                    )
+                    return EXIT_REFUSED
+                app.control.sessions.start(
+                    allowed_apps=(chosen.app_id,),
+                    allowed_categories=('window',),
+                    ttl_seconds=60,
+                )
+                try:
+                    task = app.orchestrator.submit_typed_action(
+                        tool_id='control.capture',
+                        typed_args={
+                            'target': ControlTarget(**chosen.model_dump()).model_dump(mode='json'),
+                            'label': str(args.capture_label or 'capture'),
+                            'adapter_id': adapter.adapter_id,
+                        },
+                        source='cli',
+                    )
+                    action = (task.get('actions') or [{}])[0]
+                    if action.get('status') == 'proposed':
+                        app.orchestrator.approve_action(action['action_id'], action['action_hash'])
+                    task = app.orchestrator.run(task['task']['task_id'])
+                finally:
+                    app.control.sessions.stop(reason='capture_done')
+                rows = [
+                    row for row in (task['actions'][0].get('evidence') or [])
+                    if row.get('kind') == 'control_capture'
+                ]
+                _emit(
+                    {
+                        'captured': task['actions'][0]['status'] == 'succeeded',
+                        'status': task['actions'][0]['status'],
+                        'name': rows[0].get('ref') if rows else None,
+                        'sha256': rows[0].get('checksum') if rows else None,
+                        'detail': task['actions'][0].get('error_detail'),
+                        'note': (
+                            'The image is kept in the owner workspace. A capture proves the '
+                            'plumbing and the pixels; it never proves what the owner saw on the '
+                            'real screen.'
+                        ),
+                    }
+                )
+                return EXIT_OK if task['actions'][0]['status'] == 'succeeded' else EXIT_REFUSED
 
             if args.command == 'evaluate':
                 from .evaluation import evaluate as run_evaluation

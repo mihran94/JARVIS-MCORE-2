@@ -10,7 +10,7 @@ again immediately before the effect.
 from __future__ import annotations
 
 import time
-from threading import Lock
+from threading import Lock, RLock
 
 from pydantic import BaseModel, ConfigDict
 
@@ -150,6 +150,22 @@ class ControlSessionManager:
         self.default_max_actions = default_max_actions
         self.max_observation_age = max_observation_age
         self._session: ControlSession | None = None
+        self._enabled = True
+        self._lifecycle = RLock()
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    def set_enabled(self, enabled: bool) -> None:
+        with self._lifecycle:
+            self._enabled = enabled
+            if not enabled:
+                self.stop(reason='plugin_disabled')
+
+    def require_enabled(self) -> None:
+        if not self._enabled:
+            raise Refused('Computer Use is disabled in Plugins.', code='plugin_disabled')
 
     # ------------------------------------------------------------------ lifecycle
     def start(
@@ -162,76 +178,84 @@ class ControlSessionManager:
         max_actions: int | None = None,
         acquire_lease: bool = True,
     ) -> ControlSession:
-        if not allowed_apps:
-            raise Refused('A control session must declare at least one approved application')
-        if not allowed_categories:
-            raise Refused('A control session must declare at least one approved operation category')
-        now = time.time()
-        ttl = max(1.0, min(float(ttl_seconds), self.max_ttl_seconds))
-        session = ControlSession(
-            session_id=new_id('ctl'),
-            owner_id=self.owner_id,
-            created_at=now,
-            expires_at=now + ttl,
-            max_actions=int(max_actions or self.default_max_actions),
-            allowed_apps=tuple(allowed_apps),
-            allowed_origins=tuple(allowed_origins),
-            allowed_categories=tuple(allowed_categories),
-            state='active',
-        )
-        if acquire_lease:
-            self.lease.acquire(session.session_id)
-            session = session.model_copy(update={'lease_holder': session.session_id})
-        self._session = session
-        return session
+        with self._lifecycle:
+            self.require_enabled()
+            if not allowed_apps:
+                raise Refused('A control session must declare at least one approved application')
+            if not allowed_categories:
+                raise Refused('A control session must declare at least one approved operation category')
+            now = time.time()
+            ttl = max(1.0, min(float(ttl_seconds), self.max_ttl_seconds))
+            session = ControlSession(
+                session_id=new_id('ctl'),
+                owner_id=self.owner_id,
+                created_at=now,
+                expires_at=now + ttl,
+                max_actions=int(max_actions or self.default_max_actions),
+                allowed_apps=tuple(allowed_apps),
+                allowed_origins=tuple(allowed_origins),
+                allowed_categories=tuple(allowed_categories),
+                state='active',
+            )
+            if acquire_lease:
+                self.lease.acquire(session.session_id)
+                session = session.model_copy(update={'lease_holder': session.session_id})
+            self._session = session
+            return session
 
     def current(self) -> ControlSession | None:
-        session = self._session
-        if session is None:
-            return None
-        if session.state == 'active' and session.expires_at <= time.time():
-            self.expire()
+        with self._lifecycle:
+            session = self._session
+            if session is None:
+                return None
+            if session.state == 'active' and session.expires_at <= time.time():
+                self.expire()
+                return self._session
             return self._session
-        return self._session
 
     def stop(self, *, reason: str = 'owner_stopped') -> ControlSession | None:
-        session = self._session
-        if session is None:
-            return None
-        session = session.model_copy(update={'state': 'stopped', 'last_error': reason})
-        self.lease.release(session.session_id)
-        self._session = session
-        return session
+        with self._lifecycle:
+            session = self._session
+            if session is None:
+                return None
+            session = session.model_copy(update={'state': 'stopped', 'last_error': reason})
+            self.lease.release(session.session_id)
+            self._session = session
+            return session
 
     def pause(self, *, reason: str = 'paused') -> ControlSession | None:
-        session = self._session
-        if session is None:
-            return None
-        session = session.model_copy(update={'state': 'paused', 'last_error': reason})
-        self.lease.release(session.session_id)
-        self._session = session
-        return session
+        with self._lifecycle:
+            session = self._session
+            if session is None:
+                return None
+            session = session.model_copy(update={'state': 'paused', 'last_error': reason})
+            self.lease.release(session.session_id)
+            self._session = session
+            return session
 
     def resume(self) -> ControlSession | None:
-        session = self._session
-        if session is None or session.state != 'paused':
+        with self._lifecycle:
+            self.require_enabled()
+            session = self._session
+            if session is None or session.state != 'paused':
+                return session
+            if session.expires_at <= time.time():
+                self.expire()
+                return self._session
+            self.lease.acquire(session.session_id)
+            session = session.model_copy(update={'state': 'active', 'lease_holder': session.session_id})
+            self._session = session
             return session
-        if session.expires_at <= time.time():
-            self.expire()
-            return self._session
-        self.lease.acquire(session.session_id)
-        session = session.model_copy(update={'state': 'active', 'lease_holder': session.session_id})
-        self._session = session
-        return session
 
     def expire(self) -> ControlSession | None:
-        session = self._session
-        if session is None:
-            return None
-        session = session.model_copy(update={'state': 'expired'})
-        self.lease.release(session.session_id)
-        self._session = session
-        return session
+        with self._lifecycle:
+            session = self._session
+            if session is None:
+                return None
+            session = session.model_copy(update={'state': 'expired'})
+            self.lease.release(session.session_id)
+            self._session = session
+            return session
 
     # ------------------------------------------------------------------- scoping
     def check_action(
@@ -247,6 +271,8 @@ class ControlSessionManager:
         With ``require_observation=False`` only the session scope is checked, which is the
         first pass before a fresh observation is taken.
         """
+        if not self._enabled:
+            return GrantDecision(granted=False, reason='plugin_disabled')
         stamp = time.time() if now is None else now
         session = self.current()
         if session is None:
@@ -289,10 +315,11 @@ class ControlSessionManager:
         return GrantDecision(granted=True, reason='within_control_session_scope')
 
     def consume_action(self, action: ControlAction) -> None:
-        session = self.current()
-        if session is None:
-            raise Refused('No active control session')
-        self._session = session.model_copy(update={'actions_used': session.actions_used + 1, 'last_action': action.kind.value})
+        with self._lifecycle:
+            session = self.current()
+            if session is None:
+                raise Refused('No active control session')
+            self._session = session.model_copy(update={'actions_used': session.actions_used + 1, 'last_action': action.kind.value})
 
     def check_budget(self) -> GrantDecision:
         """Whether the session may still be used for one more action.
@@ -318,22 +345,25 @@ class ControlSessionManager:
         Used by the control tools that are not desktop actions, so a session cannot
         be used to run an unbounded number of commands or downloads.
         """
-        session = self.current()
-        if session is None:
-            raise Refused('No active control session')
-        self._session = session.model_copy(
-            update={'actions_used': session.actions_used + 1, 'last_action': kind}
-        )
+        with self._lifecycle:
+            session = self.current()
+            if session is None:
+                raise Refused('No active control session')
+            self._session = session.model_copy(
+                update={'actions_used': session.actions_used + 1, 'last_action': kind}
+            )
 
     def note_error(self, reason: str) -> None:
-        session = self._session
-        if session is not None:
-            self._session = session.model_copy(update={'last_error': reason})
+        with self._lifecycle:
+            session = self._session
+            if session is not None:
+                self._session = session.model_copy(update={'last_error': reason})
 
     def note_success(self, action: ControlAction) -> None:
-        session = self._session
-        if session is not None:
-            self._session = session.model_copy(update={'last_action': action.kind.value, 'last_error': None})
+        with self._lifecycle:
+            session = self._session
+            if session is not None:
+                self._session = session.model_copy(update={'last_action': action.kind.value, 'last_error': None})
 
     # ------------------------------------------------------------ policy bridging
     def grant(self) -> ActionGrant:
@@ -357,6 +387,8 @@ class _SessionGrant:
             # session covers.
             return False
         if tool_id not in CONTROL_TOOL_IDS:
+            return False
+        if not self._manager.enabled:
             return False
         session = self._manager.current()
         if session is None or session.state != 'active':
