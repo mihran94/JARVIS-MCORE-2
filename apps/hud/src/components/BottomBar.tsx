@@ -158,17 +158,16 @@ export function BottomBar({
         >
           Fullscreen
         </button>
+        {stopped ? (
+          <button type="button" className="btn primary execution-toggle" disabled={busy} onClick={onResume}>
+            Resume execution
+          </button>
+        ) : (
+          <button type="button" className="btn danger execution-toggle" disabled={stopPending} aria-busy={stopPending} onClick={onStop}>
+            {stopPending ? 'Stopping…' : 'Emergency stop'}
+          </button>
+        )}
       </div>
-
-      {stopped ? (
-        <button type="button" className="btn primary" disabled={busy} onClick={onResume}>
-          Resume execution
-        </button>
-      ) : (
-        <button type="button" className="btn danger" disabled={stopPending} aria-busy={stopPending} onClick={onStop}>
-          {stopPending ? 'Stopping…' : 'Emergency stop'}
-        </button>
-      )}
     </footer>
   );
 }

@@ -1,0 +1,133 @@
+/* Native dashboard: a stable three-column workspace, not a floating HUD. */
+#root > .mark-workspace {
+  --workspace-gap: clamp(.55rem, 1vw, 1rem);
+  gap: var(--workspace-gap);
+  padding: var(--workspace-gap);
+  grid-template: minmax(0, 1fr) auto / minmax(10.5rem, .72fr) minmax(0, 1fr) minmax(19rem, 1.38fr);
+  grid-template-areas: "activity assistant chat" "dock dock dock";
+}
+
+.mark-workspace > .prime-assistant,
+.mark-workspace > .prime-chat,
+.mark-workspace > .hud-side {
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.mark-workspace > .hud-side {
+  align-content: start;
+  align-items: start;
+  grid-auto-rows: max-content;
+  grid-template-rows: none;
+  gap: var(--workspace-gap);
+  scrollbar-gutter: stable;
+}
+
+.mark-workspace > .hud-side > * { min-inline-size: 0; }
+
+.mark-workspace > .prime-chat {
+  container: conversation / inline-size;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: clamp(.55rem, 1vw, 1rem);
+}
+
+.mark-workspace .chat-heading {
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  padding-block-end: .45rem;
+  border-block-end: 1px solid var(--line);
+}
+
+:root[data-look-panels='hud'] .mark-workspace .prime-chat .chat-heading {
+  /* The numbered tab sits at the outer edge, clear of buttons and text. */
+  padding-inline-end: 2rem;
+}
+
+.mark-workspace .chat-heading h2 { margin: 0; }
+.mark-workspace .chat-transcript { scrollbar-gutter: stable; overscroll-behavior: contain; }
+.mark-workspace .chat-message { min-inline-size: 0; max-inline-size: min(94%, 68ch); line-height: 1.55; }
+.mark-workspace .core-copy, .mark-workspace .core-detail { min-inline-size: 0; overflow-wrap: anywhere; }
+.mark-workspace .mark-status-list > div {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: baseline;
+}
+.mark-workspace .mark-status-list dt, .mark-workspace .mark-status-list dd { overflow-wrap: anywhere; }
+.mark-workspace .mark-status-list dd { text-align: start; }
+
+.mark-workspace .voice-composer-stack .command {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: stretch;
+  gap: .4rem;
+}
+
+.mark-workspace .voice-composer-stack #command-input {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+  line-height: 1.45;
+}
+
+.mark-workspace .voice-composer-stack .chat-mode { min-inline-size: 0; max-inline-size: 100%; }
+.mark-workspace .voice-composer-stack .btn { min-block-size: 2rem; }
+.mark-workspace .voice-composer-stack .bottombar { position: static; }
+
+@container conversation (min-width: 33rem) {
+  .mark-workspace .voice-composer-stack .command {
+    grid-template-columns: minmax(0, 1fr) minmax(6rem, 9rem) auto auto;
+  }
+
+  .mark-workspace .voice-composer-stack #command-input { grid-column: auto; }
+}
+
+@media (max-width: 940px) and (min-width: 621px) {
+  #root > .mark-workspace {
+    grid-template: minmax(7rem, 1fr) minmax(5rem, .55fr) auto / minmax(0, .85fr) minmax(18rem, 1.2fr);
+    grid-template-areas: "assistant chat" "activity chat" "dock dock";
+  }
+}
+
+@media (max-width: 620px) {
+  #root > .mark-workspace {
+    grid-template: clamp(4.5rem, 13vh, 6rem) minmax(0, 1fr) auto / repeat(2, minmax(0, 1fr));
+    grid-template-areas: "assistant activity" "chat chat" "dock dock";
+  }
+
+  .topbar .brand, .topbar .header-tools { min-inline-size: 0; }
+  .topbar .brand h1 { font-size: clamp(.8rem, 3vw, 1.05rem); overflow-wrap: anywhere; }
+  .topbar .header-tools { gap: .35rem; }
+  .topbar .clock { font-size: .68rem; white-space: normal; text-align: end; }
+  .topbar .topbar-status .pill { font-size: .68rem; line-height: 1.25; }
+}
+
+/* The composer is inside the chat card, so the old floating-footer inset
+   must not reserve a second footer at the bottom of the native window. */
+#root:has(> .mark-workspace) { padding-block-end: 0; }
+body:has(.mark-workspace)::after { opacity: .28; }
+#root > .mark-workspace .hud-side > * { inline-size: 100%; }
+#root > .mark-workspace .prime-assistant > .core-summary { gap: clamp(.45rem, 1vw, 1rem); }
+#root > .mark-workspace .voice-composer-stack .execution-toggle { margin-inline-start: auto; }
+#root > .mark-workspace .voice-composer-stack .dock-tools { column-gap: .35rem; row-gap: .3rem; }
+
+@media (min-width: 621px) {
+  #root > .mark-workspace .prime-assistant > .core-summary {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+
+  #root > .mark-workspace .prime-assistant .arc-core {
+    width: clamp(7rem, min(22vw, 30vh), 17rem);
+  }
+}
+
+@media (max-width: 620px) {
+  #root > .topbar { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .5rem; }
+  #root > .topbar .header-tools { grid-column: 2; grid-row: 1; }
+  #root > .topbar .topbar-status { grid-column: 1 / -1; grid-row: 2; }
+  #root > .mark-workspace .hud-dock-hints { display: none; }
+  #root > .mark-workspace .hud-dock { gap: .2rem; }
+  #root > .mark-workspace .prime-assistant > .core-summary { align-content: start; }
+  #root > .mark-workspace .core-detail { margin-block: .2rem; }
+}
