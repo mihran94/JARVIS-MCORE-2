@@ -57,6 +57,7 @@ from .schemas import (
     MissionRequest,
     MobileBindAuthorisationRequest,
     MobileBindRevokeRequest,
+    PluginStateRequest,
     ProviderSettingsRequest,
     SelfDevRunRequest,
     SubmitTaskRequest,
@@ -796,6 +797,18 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         finally:
             hub.unsubscribe(entry)
 
+    @api.get('/api/plugins')
+    def built_in_plugins() -> dict[str, Any]:
+        assert app.plugins is not None
+        return app.plugins.catalog()
+
+    @api.put('/api/plugins/{plugin_id}')
+    def change_plugin(plugin_id: str, body: PluginStateRequest) -> dict[str, Any]:
+        assert app.plugins is not None
+        catalog = app.plugins.change(plugin_id, body.enabled)
+        hub.publish({'type': 'plugin_state_changed', 'time': now()})
+        return catalog
+
     # ------------------------------------------------------------------- control
     @api.post('/api/control/engine/observe')
     def engine_observe(body: EngineObserveRequest) -> dict[str, Any]:
@@ -854,6 +867,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.get('/api/control/targets')
     def control_targets(request: Request) -> dict[str, Any]:
+        app.control.sessions.require_enabled()
         adapter_id = request.query_params.get('adapter')
         try:
             adapter = app.control.adapter(adapter_id)

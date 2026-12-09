@@ -539,3 +539,10 @@ export interface VoiceTurnRecord {
   audio_written: boolean;
   reason: string;
 }
+
+export interface BuiltInPlugin {
+  id: string;
+  name: string;
+  enabled: boolean;
+  description: string;
+}

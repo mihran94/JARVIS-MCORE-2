@@ -554,3 +554,21 @@ it('does not convert a selected Gemini chat into a task after Gemini becomes una
   expect(await screen.findByText(/Nothing was sent or queued/)).toBeVisible();
   expect(calls.mock.calls.some(([url, init]) => init?.method === 'POST' && ['/api/tasks','/api/gemini/turn'].includes(String(url)))).toBe(false);
 });
+
+it('opens built-in Computer Use from Plugins without creating or approving a control session', async () => {
+  const calls = stubFetch({
+    '/api/plugins': {
+      plugins: [{ id: 'computer-use', name: 'Computer Use', enabled: true, description: 'Scoped control.' }],
+    },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Plugins' }));
+  const panel = await within(dialog).findByRole('region', { name: 'Built-in plugins' });
+  expect(within(panel).queryByText(/CapCut/)).not.toBeInTheDocument();
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Open Computer Use' }));
+  expect(within(dialog).getByRole('region', { name: 'Computer control' })).toBeVisible();
+  expect(calls.mock.calls.some(([, init]) => ['POST', 'PUT'].includes(init?.method ?? ''))).toBe(false);
+});

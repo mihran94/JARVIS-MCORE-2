@@ -72,10 +72,21 @@ class ControlRuntime:
         self._adapters[adapter.adapter_id] = adapter
 
     def adapter(self, adapter_id: str | None = None) -> DesktopAdapter:
+        self.sessions.require_enabled()
+        return self._registered_adapter(adapter_id)
+
+    def _registered_adapter(self, adapter_id: str | None = None) -> DesktopAdapter:
         key = adapter_id or self.default_adapter_id
         if key not in self._adapters:
             raise Refused(f'Unknown control adapter {key!r}; registered: {", ".join(sorted(self._adapters))}')
         return self._adapters[key]
+
+    def set_enabled(self, enabled: bool) -> None:
+        self.sessions.set_enabled(enabled)
+        if not enabled:
+            for adapter in self._adapters.values():
+                with contextlib.suppress(Exception):
+                    adapter.release_all()
 
     def adapters(self) -> dict[str, DesktopAdapter]:
         return dict(self._adapters)
@@ -263,7 +274,7 @@ class ControlService:
 
     def release_all(self, *, adapter_id: str | None = None) -> None:
         with contextlib.suppress(Refused):
-            self.runtime.adapter(adapter_id).release_all()
+            self.runtime._registered_adapter(adapter_id).release_all()
 
     def emergency_stop(self, *, actor: str = 'owner') -> dict[str, Any]:
         """Stop every adapter, end the session and release the lease."""

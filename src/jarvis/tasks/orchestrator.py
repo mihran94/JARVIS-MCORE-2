@@ -54,6 +54,7 @@ class Orchestrator:
         limits: Limits | None = None,
         profile: str = 'unknown',
         grant: Callable[[], ActionGrant | None] | None = None,
+        tool_guard: Callable[[str], None] | None = None,
         memory: Any | None = None,
     ):
         self.repos = repos
@@ -67,6 +68,7 @@ class Orchestrator:
         self.limits = limits if limits is not None else Limits()
         self.profile = profile
         self._grant = grant
+        self._tool_guard = tool_guard
         #: Optional owner memory. Only active, trusted preferences are ever consulted,
         #: and a memory failure must never break planning.
         self.memory = memory
@@ -325,6 +327,8 @@ class Orchestrator:
         if self.repos.is_stopped():
             raise Refused('Emergency stop is active')
         spec, _ = self.policy.registry.get(tool_id)
+        if self._tool_guard is not None:
+            self._tool_guard(spec.tool_id)
         try:
             spec.args_model.model_validate(typed_args)
         except ValidationError as exc:
@@ -625,6 +629,22 @@ class Orchestrator:
                     self.repos.update_action(row['action_id'], ts=ts, status=ActionStatus.CANCELLED.value)
             self.audit.append(event='task_cancelled', actor=who, task_id=task_id, reason='owner_cancel')
         return self.get_task(task_id)
+
+    def revoke_pending_tools(self, prefix: str) -> None:
+        """Cancel queued tasks for one disabled capability, not unrelated work."""
+        ts = now()
+        with self.repos.db.tx():
+            states = tuple(state.value for state in STOP_CANCELLABLE)
+            for task in self.repos.tasks_with_status(states):
+                task_id = task['task_id']
+                rows = self.repos.actions_for_task(task_id)
+                if not any(row['tool_id'].startswith(prefix) for row in rows):
+                    continue
+                self.repos.update_task(task_id, ts=ts, status=TaskStatus.CANCELLED.value, error_code='plugin_disabled')
+                for row in rows:
+                    if row['status'] in (ActionStatus.PROPOSED.value, ActionStatus.APPROVED.value):
+                        self.repos.update_action(row['action_id'], ts=ts, status=ActionStatus.CANCELLED.value)
+                self.audit.append(event='task_cancelled', actor=self.owner_id, task_id=task_id, reason='plugin_disabled')
 
     # -------------------------------------------------------------- emergency stop
     def emergency_stop(self, *, actor: str | None = None) -> dict[str, Any]:

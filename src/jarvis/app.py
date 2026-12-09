@@ -35,6 +35,7 @@ from .missions import MissionTracker
 from .mobile import build_mobile_companion
 from .office import build_office_assistant
 from .offline import build_offline_stack
+from .plugins import BuiltInPlugins
 from .policy.engine import PolicyEngine
 from .policy.registry import ToolRegistry
 from .providers.mock import MockProvider
@@ -119,6 +120,7 @@ class App:
     #: The live voice transports, so the readiness report can read their real state
     #: instead of guessing it from the wiring.
     voice_transports: Any = None
+    plugins: BuiltInPlugins | None = None
 
     @classmethod
     def open(
@@ -177,6 +179,11 @@ class App:
         audit = AuditLog(db)
         control = build_default_runtime(storage=data_root / 'control', workspace=workspace)
         registry = build_registry(control)
+
+        def guard_plugin_tool(tool_id: str) -> None:
+            if tool_id.startswith('control.'):
+                control.sessions.require_enabled()
+
         policy = PolicyEngine(registry, permitted_root=workspace)
         approvals = ApprovalService(repos, audit)
         broker = ToolBroker(
@@ -189,6 +196,7 @@ class App:
             data_root=data_root,
             actor=owner_id,
             grant=lambda: control.sessions.grant(),
+            tool_guard=guard_plugin_tool,
         )
         providers = {'mock': MockProvider(registry)}
         local_runtime = None
@@ -214,8 +222,10 @@ class App:
             limits=cfg.build_limits(),
             profile=resolved_profile,
             grant=lambda: control.sessions.grant(),
+            tool_guard=guard_plugin_tool,
             memory=memory,
         )
+        plugins = BuiltInPlugins(data_root / 'plugins.json', control, orchestrator)
         # The voice stack and the owner's provider settings share one credential
         # store and one cost guard, so what the HUD shows is what the guard uses.
         credentials = FileCredentialStore(data_root / 'credentials.json')
@@ -289,6 +299,7 @@ class App:
             ),
             voice=voice_service,
             voice_transports=live_transports,
+            plugins=plugins,
             provider_settings=provider_settings,
             creative=build_creative_studio(workspace=data_root / 'creative'),
             youtube=build_youtube_studio(db=db, workspace=data_root / 'youtube'),

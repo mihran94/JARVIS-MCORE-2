@@ -962,6 +962,7 @@ export default function App() {
             void refreshAll();
           }}
           onResetHud={resetHud}
+          onOpenComputerUse={() => setWorkspaceView('computer')}
           onStop={onStop}
           initialSection={settingsSection}
           memoryDraft={settingsSection === 'memory' ? memoryDraft : ''}

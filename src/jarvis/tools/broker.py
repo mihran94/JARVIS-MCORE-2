@@ -65,6 +65,7 @@ class ToolBroker:
         data_root: Path,
         actor: str = 'local-owner',
         grant: Callable[[], ActionGrant | None] | None = None,
+        tool_guard: Callable[[str], None] | None = None,
     ):
         self.repos = repos
         self.audit = audit
@@ -75,6 +76,7 @@ class ToolBroker:
         self.data_root = Path(data_root)
         self.actor = actor
         self._grant = grant
+        self._tool_guard = tool_guard
 
     # ------------------------------------------------------------------ dispatch
     def dispatch(self, *, action_id: str, deadline_seconds: float, _mission_token: str | None = None) -> dict[str, Any]:
@@ -240,6 +242,8 @@ class ToolBroker:
         )
 
         try:
+            if self._tool_guard is not None:
+                self._tool_guard(proposal.tool_id)
             outcome = tool.run(args, ctx)
         except UncertainEffect as exc:
             return self._record(

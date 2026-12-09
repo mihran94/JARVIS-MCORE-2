@@ -5,6 +5,7 @@ import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
 import type { Look } from '../design/look';
 import type { Capabilities, StatusResponse } from '../types';
 import { LookSettings } from './LookSettings';
+import { PluginsPanel } from './PluginsPanel';
 import { ProviderSettings } from './ProviderSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { BusinessDrafts, MediaHandoffs, SavedProjects } from './Workbench';
@@ -21,6 +22,7 @@ const SECTIONS = [
   { id: 'media', label: 'Video editors' },
   { id: 'business', label: 'Business drafts' },
   { id: 'workspace', label: 'Workspace' },
+  { id: 'plugins', label: 'Plugins' },
 ] as const;
 
 type Section = (typeof SECTIONS)[number]['id'];
@@ -44,6 +46,7 @@ interface SettingsDialogProps {
   onClose: () => void;
   onReviewTask?: (id: string) => void;
   onResetHud?: () => void;
+  onOpenComputerUse?: () => void;
   onStop: () => void;
 }
 
@@ -58,7 +61,7 @@ export function SettingsButton({ onClick }: { onClick: () => void }) {
 
 export function SettingsDialog({ capabilities, status, stopPending, onClose, onResetHud, onStop, onReviewTask,
   initialSection = 'providers', memoryDraft, memoryQuery, attachmentPanel, devicesEnabled = false, voiceControlsRef,
-  showToolReport = true, look, prefersReducedMotion, onLookChange, children }: SettingsDialogProps) {
+  showToolReport = true, look, prefersReducedMotion, onLookChange, onOpenComputerUse, children }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [section, setSection] = useState<Section>(initialSection);
@@ -126,6 +129,12 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
               </details>
             </section>}
             {section === 'voice' && <VoiceSettings enabled={devicesEnabled} />}
+            {section === 'plugins' && <PluginsPanel stopped={status?.stopped !== false || stopPending}
+              onOpenComputerUse={() => {
+                onOpenComputerUse?.();
+                setSection('workspace');
+                if (content.current) content.current.scrollTop = 0;
+              }} />}
             {section === 'look' && (
               <LookSettings look={look} prefersReducedMotion={prefersReducedMotion}
                 onChange={(next) => onLookChange?.(next)} />

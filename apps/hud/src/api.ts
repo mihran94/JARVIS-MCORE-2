@@ -6,6 +6,7 @@
  */
 
 import type {
+  BuiltInPlugin,
   MobileBindAuthorisation,
   MobileBindStatus,
   ApiError,
@@ -185,6 +186,10 @@ export const api = {
   }),
   cancelGemini: (turnId: string) => request('/api/gemini/cancel', {method: 'POST', body: JSON.stringify({turn_id: turnId})}),
 
+  plugins: () => request<{plugins: BuiltInPlugin[]}>('/api/plugins'),
+  setPlugin: (id: string, enabled: boolean) => request<{plugins: BuiltInPlugin[]}>(`/api/plugins/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  }),
   engineObserve: (adapterId: string, target: ControlTarget, operation: 'inspect' | 'tree' | 'capture' | 'ocr') =>
     request<{result: Record<string, unknown>}>('/api/control/engine/observe', {
       method: 'POST', body: JSON.stringify({adapter_id: adapterId, target, operation}),
