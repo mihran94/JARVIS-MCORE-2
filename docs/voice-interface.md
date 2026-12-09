@@ -38,6 +38,16 @@ the exact model. Missing verification or a changed key fails closed. Source code
 and CI contain neither owner credentials nor a verification record. There is no
 automatic fallback and no provider call on startup or configuration inspection.
 
+Before the first local live test, check three things in order:
+
+1. **Key saved:** Saving the masked key changes only local settings.
+2. **Project confirmed:** In Google AI Studio, confirm that the same key belongs
+   to your billing-disabled project, and check its active Gemini 4 Live limits.
+   Settings only reports whether its local record matches the saved key.
+3. **Audio heard:** Select the microphone, then verify actual speech is heard
+   on the intended speaker. Stop the test if playback or microphone close fails.
+   A transcript or a green local status is not proof of audio playback.
+
 This local record is an owner attestation, not a Google billing-status API check.
 It cannot detect a later billing change in AI Studio. Use it only with an
 independently verified billing-disabled project, and disable the provider if that

@@ -110,9 +110,13 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
               {row.owner_enabled ? 'enabled' : 'disabled'}
             </span>
           </div>
-          <p className="muted">{row.provider_id === 'gemini_live'
-            ? row.free_tier_verified && row.owner_enabled ? 'Free-tier voice and conversation configured.' : 'Voice and conversation. Verify the Free tier before use.'
-            : 'Use the main chat for coding requests. Nothing is sent from Settings.'}</p>
+          {row.provider_id === 'gemini_live' ? (
+            <div className="muted" aria-label="Gemini setup status">
+              <p>{row.credential === 'present' ? 'Key saved locally.' : 'No key saved.'} {row.free_tier_verified
+                ? 'Free Tier record matches this key.' : row.gemini_readiness_message ?? 'Free Tier setup is not confirmed.'}</p>
+              <p>Settings makes no Google request. Confirm billing and quota in AI Studio; test mic and speaker separately.</p>
+            </div>
+          ) : <p className="muted">Use the main chat for coding requests. Nothing is sent from Settings.</p>}
           <div className="provider-actions">
             <label className="visually-hidden" htmlFor={'key-' + row.provider_id}>
               API key for {row.provider_id === 'gemini_live' ? 'Gemini' : CODING_LABELS[row.provider_id]}

@@ -461,3 +461,28 @@ def test_desktop_close_releases_audio_and_refuses_new_gemini_turn(app, monkeypat
     with pytest.raises(Refused, match='closing'):
         service.turn('hello')
     assert not service.lock.locked()
+
+
+def test_settings_distinguishes_saved_key_local_record_and_live_use(app, api_client, monkeypatch):
+    client, csrf = api_client
+    header = {'X-Jarvis-CSRF': csrf}
+    endpoint = '/api/providers/gemini_live'
+    monkeypatch.setattr(FreeTierGemini, 'exchange', lambda *args: pytest.fail('Settings must not call Gemini'))
+    empty = client.get('/api/gemini/status').json()
+    assert empty['readiness'] == 'gemini_key_missing'
+    saved = client.post(endpoint, headers=header, json={'credential': 'owner-local-fixture'}).json()['provider']
+    assert saved['credential'] == 'present'
+    assert saved['free_tier_verified'] is False
+    assert saved['gemini_readiness'] == 'gemini_disabled'
+    assert 'owner-local-fixture' not in json.dumps(saved)
+    enabled = client.post(endpoint, headers=header, json={'owner_enabled': True}).json()['provider']
+    assert enabled['gemini_readiness'] == 'gemini_free_tier_unconfirmed'
+    verified(app)
+    matching = client.get('/api/gemini/status').json()
+    assert matching['ready'] is True
+    assert matching['readiness'] == 'local_record_matched'
+    assert matching['last_voice_turn'] is None
+    rotated = client.post(endpoint, headers=header, json={'credential': 'rotated-fixture'}).json()['provider']
+    assert rotated['credential'] == 'present'
+    assert rotated['free_tier_verified'] is False
+    assert rotated['gemini_readiness'] == 'gemini_free_tier_unconfirmed'

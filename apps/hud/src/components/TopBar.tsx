@@ -30,7 +30,7 @@ export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopp
         <h1>JARVIS M-CORE 2.0</h1>
       </div>
       <div className="topbar-status">
-        {geminiReady && <span className="pill" data-state="ok">Gemini: configured (Free tier)</span>}
+        {geminiReady && <span className="pill" data-state="ok">Gemini: local setup ready</span>}
         <span className="pill" data-state={connState}>
           {connText}
         </span>

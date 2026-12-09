@@ -274,6 +274,8 @@ export interface ProviderSettings {
   /** True when a request on this path can be billed. */
   can_incur_charges: boolean;
   free_tier_verified?: boolean;
+  gemini_readiness?: string;
+  gemini_readiness_message?: string | null;
   /** Why the provider cannot be used, in the owner's words. Empty when it can. */
   blocked_reason: string;
   is_primary: boolean;

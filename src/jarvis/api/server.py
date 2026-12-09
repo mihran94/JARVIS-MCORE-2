@@ -292,6 +292,15 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         free_gemini.cancel(body.turn_id)
         return {'closed': True}
 
+    def provider_view(row: Any) -> dict[str, Any]:
+        view = row.as_dict()
+        if view['provider_id'] == 'gemini_live':
+            status = free_gemini.status()
+            view['free_tier_verified'] = status['ready']
+            view['gemini_readiness'] = status['readiness']
+            view['gemini_readiness_message'] = status.get('reason')
+        return view
+
     @api.get('/api/providers')
     def providers() -> dict[str, Any]:
         """The masked provider view: presence, switches, ceilings, reasons.
@@ -299,10 +308,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         No credential value is ever part of this answer, and the check is local, so
         looking at it can never cost anything.
         """
-        rows = [row.as_dict() for row in app.provider_settings.all()]
-        for row in rows:
-            if row['provider_id'] == 'gemini_live':
-                row['free_tier_verified'] = free_gemini.status().get('ready', False)
+        rows = [provider_view(row) for row in app.provider_settings.all()]
         return {
             'providers': rows,
             'live_requests_possible': any(
@@ -374,7 +380,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
                 return _error('nothing_to_change', 'No change was requested.', 400)
         except JarvisError as exc:
             return _error(exc.code, exc.message, 400)
-        return {'provider': row.as_dict()}
+        return {'provider': provider_view(row)}
 
     @api.get('/api/adapters')
     def adapters() -> dict[str, Any]:

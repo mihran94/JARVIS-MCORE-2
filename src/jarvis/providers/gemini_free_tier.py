@@ -121,19 +121,23 @@ class FreeTierGemini:
     def key(self) -> str:
         config = read_json_object(Path(self.app.root) / 'gemini-free-tier.json')
         key = FileCredentialStore(Path(self.app.root) / 'credentials.json').get('gemini_live')
-        if not key or config.get('key_sha256') != hashlib.sha256(key.encode()).hexdigest():
-            raise Refused('Verify this credential against a billing-disabled Free tier project first.')
-        if config.get('billing_tier') != 'free' or config.get('model') != 'models/gemini-4-live':
-            raise Refused('A verified Free tier model is required.')
+        if not key:
+            raise Refused('Save a Gemini key first.', code='gemini_key_missing')
         if not self.app.provider_settings.settings_for('gemini_live').owner_enabled:
-            raise Refused('Enable Gemini Live in Settings first.')
+            raise Refused('Enable Gemini Live in Settings first.', code='gemini_disabled')
+        if (config.get('key_sha256') != hashlib.sha256(key.encode()).hexdigest()
+                or config.get('billing_tier') != 'free' or config.get('model') != 'models/gemini-4-live'):
+            raise Refused(
+                'Confirm this key belongs to a billing-disabled Gemini 4 Live project before use.',
+                code='gemini_free_tier_unconfirmed',
+            )
         return key
 
     def status(self, audio_turn: str | None = None, offset: int = 0) -> dict:
         try:
             self.key()
             with self.state_lock:
-                status = {'ready': True, 'provider': 'Gemini Live', 'tier': 'free', 'model': 'gemini-4-live',
+                status = {'ready': True, 'readiness': 'local_record_matched', 'provider': 'Gemini Live', 'tier': 'free', 'model': 'gemini-4-live',
                           'phase': 'listening' if self.capture is not None else 'thinking' if self.lock.locked() else 'idle',
                           'turn_id': self.turn_id, 'last_voice_turn': self.last_voice_turn}
                 if audio_turn is not None and audio_turn == self.reply_turn_id:
@@ -147,7 +151,7 @@ class FreeTierGemini:
                     }
             return status
         except Refused as error:
-            return {'ready': False, 'reason': str(error)}
+            return {'ready': False, 'readiness': error.code, 'reason': str(error)}
 
     def cancel(self, turn_id: str | None = None) -> None:
         # A cancellation acknowledgement cannot race microphone acquisition.

@@ -848,7 +848,7 @@ export default function App() {
               <div><dt>Platform</dt><dd>{system?.os ?? 'Unavailable'}</dd></div>
               <div><dt>Backend</dt><dd>{connected ? 'Online' : 'Offline'}</dd></div>
               <div><dt>Voice engine</dt><dd>{geminiReady ? 'Gemini Live' : 'Unavailable'}</dd></div>
-              <div><dt>Project tier</dt><dd>{geminiReady ? 'Free tier' : 'Unconfirmed'}</dd></div>
+              <div><dt>Local Free Tier record</dt><dd>{geminiReady ? 'Matches saved key' : 'Unconfirmed'}</dd></div>
             </dl>
             <div className="btn-row">
               <button className="btn" onClick={() => openSettings('workspace', 'computer')}>Computer Use</button>

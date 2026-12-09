@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setCsrfToken } from '../api';
+import { api, setCsrfToken } from '../api';
 import { ProviderSettings } from '../components/ProviderSettings';
 
 const ROWS = [
@@ -136,4 +136,14 @@ it('shows only the selected coding provider and sends nothing on selection', asy
   expect(within(selected).getByLabelText('API key for OpenAI')).toBeInTheDocument();
   expect(screen.getByTestId('provider-gemini_live')).toBeInTheDocument();
   expect(calls.every(call => call.body === undefined)).toBe(true);
+});
+
+it('does not present a matching local Gemini record as a billing or audio check', async () => {
+  vi.spyOn(api, 'providers').mockResolvedValue({
+    providers: [{ ...ROWS[0], credential: 'present', owner_enabled: true, free_tier_verified: true }],
+    live_requests_possible: false,
+  });
+  render(<ProviderSettings onNotice={() => {}} />);
+  expect(await screen.findByText(/Free Tier record matches this key/)).toBeVisible();
+  expect(screen.getByText(/Settings makes no Google request/)).toBeVisible();
 });
