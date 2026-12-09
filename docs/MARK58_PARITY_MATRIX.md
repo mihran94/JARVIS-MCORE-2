@@ -373,8 +373,8 @@ approval and the broker.
 | The drawer opens upward over the button that opened it | **PASS** — the gate checks the drawer is positioned above its slot |
 | The drawer wears the shared overlay frame | **PASS** — the gate checks it names the shared class |
 | The settings panel and the dock drawer are the window's only two pop-ups | **PASS** — opening one closes the other; the gate checks both entry points |
-| The emergency stop, the voice, the task approvals and the coding preview still work | **PASS** — 173 HUD tests and 2623 backend tests, unchanged paths |
-| The workspace is measured at five viewports in two looks | **PASS** — **95 of 95** in both captures, the first clean sheet on this branch. The sheet opens every dock drawer and measures it, so a drawer that covered the command bar — and with it the Emergency Stop — could not pass unnoticed |
+| The emergency stop, the voice, the task approvals and the coding preview still work | **PASS** — 193 HUD tests and 2631 backend tests, unchanged paths |
+| The workspace is measured at five viewports in two looks | **PASS** — **105 of 105** in both captures. The sheet opens every dock drawer and measures it, so a drawer that covered the command bar — and with it the Emergency Stop — could not pass unnoticed. It also counts the lines drawn from the numbered modules to the centre, which is what caught the connector defect described above |
 | The interaction flows still work against the real backend | **PASS** — 23 of 23 |
 
 ### The one window: modules, connectors, panels shown, dock status
@@ -386,8 +386,8 @@ The Mark-58 surface in M-CORE's own source, verified against the real backend.
 | Every panel carries a numbered tab, and the numbers are unique and contiguous in reading order (01, 02, 03, 04) | **PASS** — `tests/security/test_hud_mark58_surface.py` |
 | The tab, the outer ruler and the header rule are all drawn on the panel | **PASS** — the gate checks the three rules exist in the stylesheet |
 | The panels render as HUD modules by default, as the reference's own `UI_LOOK_DEFAULTS` does | **PASS** — `DEFAULT_LOOK.panels` is `hud`; HUD vitest |
-| A line runs from every panel to the core's ring, measured from the DOM rather than hard-coded | **PASS** — the gate checks the connector component measures real elements |
-| The pulse travels along the line, and stops under `prefers-reduced-motion` and under a still LOOK | **PASS** — the gate checks both rules are in the stylesheet |
+| A line runs from every numbered module to the core's ring, measured from the DOM rather than hard-coded | **PASS** — `apps/hud/src/__tests__/HudConnectors.test.tsx` (runtime) and the UI review sheet, which now counts the drawn lines against the numbered modules at every viewport. The first version of this work was **wrong**: the component refused to render the element it measured from until it had lines to draw, so it measured nothing and drew nothing, and a gate that only read the source passed anyway. It is fixed and the evidence is now runtime |
+| The pulse travels along the line, and stops under `prefers-reduced-motion` and under a still LOOK | **PASS** — the sheet counts a pulse on every line at runtime; HUD vitest checks a still look draws no pulse |
 | The four backdrop styles (grid, hex, stars, plain) are painted into the workspace ground | **PASS** — the gate checks the backdrops are painted into `.mark-workspace` |
 | "Which panels show" reaches the drawing: a panel switched off is not drawn at all | **PASS** — the gate checks the module gate is used by the panels |
 | The dock's status strip is real: `ENGINE · MOCK`, `MIC · READY`, `PROTOCOL · 0.2.0` | **PASS** — the gate checks the dock is fed `status.provider`, the mute state and `status.version` |

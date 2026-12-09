@@ -772,7 +772,7 @@ export default function App() {
 
         <HudConnectors
           coreSelector=".core-summary"
-          panelSelector=".mark-workspace .panel"
+          panelSelector=".mark-workspace .panel[data-hud-index]"
           animated={look.motion !== 'still' && !prefersReducedMotion}
         />
 

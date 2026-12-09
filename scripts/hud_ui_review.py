@@ -351,6 +351,12 @@ MEASURE = """
   const stopBox = stop ? stop.getBoundingClientRect() : null;
   const input = document.querySelector('#command-input, #compact-command-input');
   const inputBox = input ? input.getBoundingClientRect() : null;
+  // The lines to the centre are measured from the DOM at runtime, so the only
+  // way to know they are drawn is to look for them in the rendered page. A
+  // check that read the source would pass while the component drew nothing.
+  const connectorPaths = Array.from(document.querySelectorAll('.hud-connectors path.hud-connector'));
+  const connectorPulses = Array.from(document.querySelectorAll('.hud-connectors path.hud-connector-pulse'));
+  const numberedModules = document.querySelectorAll('.mark-workspace .panel[data-hud-index]');
   return {
     scrollWidth: doc.scrollWidth,
     clientWidth: doc.clientWidth,
@@ -361,6 +367,9 @@ MEASURE = """
     stopInViewport: Boolean(stopBox && stopBox.top >= 0 && stopBox.left >= 0 && stopBox.bottom <= window.innerHeight + 1),
     inputVisible: Boolean(inputBox && inputBox.width > 0 && inputBox.height > 0),
     mode: document.querySelector("[data-testid='compact-corner']") ? 'compact' : 'workspace',
+    connectorCount: connectorPaths.length,
+    connectorPulseCount: connectorPulses.length,
+    numberedModuleCount: numberedModules.length,
   };
 }
 """
@@ -504,6 +513,27 @@ def capture(
                         bool(measured["inputVisible"]),
                         "visible" if measured["inputVisible"] else "the command input was not rendered",
                     )
+                    if mode == "workspace":
+                        # The lines to the centre are measured from the DOM, so
+                        # they have to be looked for in the rendered page.
+                        sheet.add(
+                            label,
+                            mode,
+                            "a line runs from every numbered module to the centre",
+                            measured["connectorCount"] == measured["numberedModuleCount"]
+                            and measured["connectorCount"] > 0,
+                            f"{measured['connectorCount']} line(s) from "
+                            f"{measured['numberedModuleCount']} numbered module(s)",
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "the pulse runs along the line",
+                            measured["connectorPulseCount"] == measured["connectorCount"]
+                            and measured["connectorCount"] > 0,
+                            f"{measured['connectorPulseCount']} pulse(s) on "
+                            f"{measured['connectorCount']} line(s)",
+                        )
                     sheet.add(
                         label,
                         mode,

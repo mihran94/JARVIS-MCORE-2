@@ -106,18 +106,22 @@ export function HudConnectors({ coreSelector, panelSelector, animated }: HudConn
     };
   }, [coreSelector, panelSelector]);
 
-  if (!measured.connectors.length) return null;
-
+  // The host is always rendered, even when there is nothing to draw yet. The
+  // measurement needs this element to exist before it can measure anything,
+  // so returning early when there are no connectors would leave the host
+  // unmounted, the measurement never running, and the lines never drawn.
   return (
     <div className="hud-connectors" ref={hostRef} aria-hidden="true">
-      <svg width={measured.width} height={measured.height} focusable="false">
-        {measured.connectors.map((connector, index) => (
-          <g key={index}>
-            <path className="hud-connector" d={connector.d} />
-            {animated ? <path className="hud-connector-pulse" d={connector.d} /> : null}
-          </g>
-        ))}
-      </svg>
+      {measured.connectors.length ? (
+        <svg width={measured.width} height={measured.height} focusable="false">
+          {measured.connectors.map((connector, index) => (
+            <g key={index}>
+              <path className="hud-connector" d={connector.d} />
+              {animated ? <path className="hud-connector-pulse" d={connector.d} /> : null}
+            </g>
+          ))}
+        </svg>
+      ) : null}
     </div>
   );
 }

@@ -1,16 +1,21 @@
 # HUD UI review sheet
 
-**Build commit:** `2bed495a06708507e7d84462deb536ccd9d4df3e`
-**Rendered against:** http://127.0.0.1:62959/
+**Build commit:** `0d8a3c6e822f400f180d09d04e9005322a039f04`
+**Rendered against:** http://127.0.0.1:63380/
 **Source of the data:** the real JARVIS backend, started by this script
 
-**Checks:** 95 passed, 0 failed, 95 total.
+**Checks:** 105 passed, 0 failed, 105 total.
 
 ## Uncommitted changes at build time
 
 The tree was not clean when this review was captured:
 
+- ` M apps/hud/src/App.tsx`
+- ` M apps/hud/src/components/HudConnectors.tsx`
 - ` M apps/hud/src/components/SelfDevPanel.tsx`
+- ` M scripts/hud_ui_review.py`
+- ` M tests/security/test_hud_mark58_surface.py`
+- `?? apps/hud/src/__tests__/HudConnectors.test.tsx`
 - `?? apps/hud/src/__tests__/SelfDevPanel.test.tsx`
 
 ## Measured results
@@ -21,6 +26,8 @@ The tree was not clean when this review was captured:
 | 1280x720 | workspace | the emergency stop is rendered | PASS | found |
 | 1280x720 | workspace | the emergency stop is inside the viewport | PASS | inside |
 | 1280x720 | workspace | the command input is reachable | PASS | visible |
+| 1280x720 | workspace | a line runs from every numbered module to the centre | PASS | 4 line(s) from 4 numbered module(s) |
+| 1280x720 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 1280x720 | workspace | no control is clipped | PASS | nothing clipped |
 | 1280x720 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1280x720 | workspace | the page raised no script error | PASS | no error |
@@ -40,6 +47,8 @@ The tree was not clean when this review was captured:
 | 1366x768 | workspace | the emergency stop is rendered | PASS | found |
 | 1366x768 | workspace | the emergency stop is inside the viewport | PASS | inside |
 | 1366x768 | workspace | the command input is reachable | PASS | visible |
+| 1366x768 | workspace | a line runs from every numbered module to the centre | PASS | 4 line(s) from 4 numbered module(s) |
+| 1366x768 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 1366x768 | workspace | no control is clipped | PASS | nothing clipped |
 | 1366x768 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1366x768 | workspace | the page raised no script error | PASS | no error |
@@ -59,6 +68,8 @@ The tree was not clean when this review was captured:
 | 1920x1080 | workspace | the emergency stop is rendered | PASS | found |
 | 1920x1080 | workspace | the emergency stop is inside the viewport | PASS | inside |
 | 1920x1080 | workspace | the command input is reachable | PASS | visible |
+| 1920x1080 | workspace | a line runs from every numbered module to the centre | PASS | 4 line(s) from 4 numbered module(s) |
+| 1920x1080 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 1920x1080 | workspace | no control is clipped | PASS | nothing clipped |
 | 1920x1080 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 1920x1080 | workspace | the page raised no script error | PASS | no error |
@@ -78,6 +89,8 @@ The tree was not clean when this review was captured:
 | 2560x1440 | workspace | the emergency stop is rendered | PASS | found |
 | 2560x1440 | workspace | the emergency stop is inside the viewport | PASS | inside |
 | 2560x1440 | workspace | the command input is reachable | PASS | visible |
+| 2560x1440 | workspace | a line runs from every numbered module to the centre | PASS | 4 line(s) from 4 numbered module(s) |
+| 2560x1440 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 2560x1440 | workspace | no control is clipped | PASS | nothing clipped |
 | 2560x1440 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 2560x1440 | workspace | the page raised no script error | PASS | no error |
@@ -97,6 +110,8 @@ The tree was not clean when this review was captured:
 | 390x844 | workspace | the emergency stop is rendered | PASS | found |
 | 390x844 | workspace | the emergency stop is inside the viewport | PASS | inside |
 | 390x844 | workspace | the command input is reachable | PASS | visible |
+| 390x844 | workspace | a line runs from every numbered module to the centre | PASS | 4 line(s) from 4 numbered module(s) |
+| 390x844 | workspace | the pulse runs along the line | PASS | 4 pulse(s) on 4 line(s) |
 | 390x844 | workspace | no control is clipped | PASS | nothing clipped |
 | 390x844 | workspace | no element escapes its panel | PASS | nothing clipped out of its panel |
 | 390x844 | workspace | the page raised no script error | PASS | no error |

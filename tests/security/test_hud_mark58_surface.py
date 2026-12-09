@@ -68,6 +68,33 @@ def test_the_lines_to_the_centre_are_measured_from_the_panels() -> None:
     assert 'prefers-reduced-motion: reduce' in styles, 'the pulse ignores the motion preference'
 
 
+def test_the_measureable_host_is_always_rendered() -> None:
+    """The connector component must not wait for its own element to draw.
+
+    The component measures the panels from the DOM, so the element it measures
+    from has to be in the document before the measurement can run. If the
+    component returned nothing until it had connectors to draw, it would never
+    measure anything and the lines would never appear - a defect that a test
+    reading the source cannot see.
+    """
+    text = _read(COMPONENTS / 'HudConnectors.tsx')
+    body = text.split('return (', 1)[-1]
+    assert 'className="hud-connectors"' in body, 'the connector host is not rendered'
+    # The host carries the ref, so it has to be on the element that is always
+    # in the tree rather than on one that is drawn conditionally.
+    assert 'ref={hostRef}' in body, 'the host does not carry the ref'
+    assert 'if (!measured.connectors.length) return null' not in text, (
+        'the component returns nothing until it has connectors, so it can never '
+        'measure any and the lines are never drawn'
+    )
+
+
+def test_the_lines_run_from_the_numbered_modules() -> None:
+    """The line leaves each numbered module, not from the panel holding the core."""
+    app = _read(APP)
+    assert 'panel[data-hud-index]' in app, 'the lines do not run from the numbered modules'
+
+
 def test_a_panel_the_owner_switched_off_is_not_drawn() -> None:
     """The LOOK choice of which panels are shown has to reach the drawing."""
     app = _read(APP)
