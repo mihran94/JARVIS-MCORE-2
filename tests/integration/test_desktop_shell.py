@@ -22,7 +22,6 @@ def isolated_hud_assets(tmp_path, monkeypatch):
     hud = source / 'apps' / 'hud'
     (hud / 'dist').mkdir(parents=True)
     (hud / 'dist' / 'index.html').write_text(HUD_FIXTURE, encoding='utf-8')
-    monkeypatch.setattr('jarvis.app.source_root', lambda: source)
     monkeypatch.setattr('jarvis.api.server.HUD_ROOT', hud)
 
 
@@ -120,8 +119,25 @@ def test_ctrl_c_destroys_window_and_stops_backend(app, monkeypatch):
         client.get(f'http://127.0.0.1:{urlsplit(ui.url).port}')
 
 
-def test_missing_hud_refuses_before_native_start(app, monkeypatch, tmp_path):
-    monkeypatch.setattr('jarvis.app.source_root', lambda: tmp_path)
+def test_valid_runtime_hud_is_served_when_development_checkout_has_no_assets(app, monkeypatch, tmp_path):
+    other = tmp_path / 'development-checkout'
+    other.mkdir()
+    monkeypatch.setenv('JARVIS_PROJECT_ROOT', str(other))
+    ui = WindowBoundary()
+    monkeypatch.setattr(desktop, '_load_webview', lambda: ui)
+    # The window performs a real bootstrap request and checks the runtime fixture HTML.
+    assert desktop.run(app, port=0) == 0
+    assert ui.destroyed is True
+
+
+def test_missing_runtime_hud_refuses_even_if_development_checkout_has_assets(app, monkeypatch, tmp_path):
+    other = tmp_path / 'development-checkout'
+    dist = other / 'apps' / 'hud' / 'dist'
+    dist.mkdir(parents=True)
+    (dist / 'index.html').write_text('<title>Other JARVIS copy</title>', encoding='utf-8')
+    monkeypatch.setenv('JARVIS_PROJECT_ROOT', str(other))
+    monkeypatch.setattr('jarvis.api.server.HUD_ROOT', tmp_path / 'missing-runtime-hud')
+    monkeypatch.setattr(desktop, '_load_webview', lambda: pytest.fail('A missing dashboard must stop before WebView'))
     with pytest.raises(Refused) as exc:
         desktop.run(app)
     assert exc.value.code == 'desktop_hud_missing'

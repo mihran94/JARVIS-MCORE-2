@@ -280,15 +280,15 @@ class SetupGuide:
 
     def _hud_step(self) -> SetupStep:
         """Is the HUD built and served?"""
-        from ..api.server import HUD_ROOT
+        from ..api.server import hud_dist_path
 
-        index = HUD_ROOT / 'dist' / 'index.html'
+        index = hud_dist_path() / 'index.html'
         if index.is_file():
             status, detail, command = DONE, 'The HUD is built and is served by the local API.', ''
         else:
             status = PENDING
             detail = 'The HUD has not been built, so the API runs without it.'
-            command = 'cd apps\hud && npm install && npm run build'
+            command = r'cd apps\hud && npm install && npm run build'
         return SetupStep(
             step_id='hud',
             title='M-CORE HUD',

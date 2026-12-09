@@ -105,6 +105,11 @@ def _error(error_code: str, message: str, status: int) -> JSONResponse:
     return JSONResponse({'error_code': error_code, 'message': message}, status_code=status)
 
 
+def hud_dist_path() -> Path:
+    """Locate the dashboard built alongside the imported backend, not a development checkout."""
+    return HUD_ROOT / 'dist'
+
+
 def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI:
     auth = SessionAuth(app.repos, port=port, owner_id=app.orchestrator.owner_id)
     hub = EventHub()
@@ -1297,7 +1302,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     # -------------------------------------------------------------------- HUD
     if serve_hud:
-        dist = HUD_ROOT / 'dist'
+        dist = hud_dist_path()
         index = dist / 'index.html'
         if index.is_file():
             assets = dist / 'assets'

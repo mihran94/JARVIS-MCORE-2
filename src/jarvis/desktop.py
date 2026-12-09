@@ -26,11 +26,10 @@ def _load_webview() -> Any:
 
 def run(app: Any, *, port: int | None = None) -> int:
     """Own one server and one native window; never attach to an existing server."""
-    from .api.server import create_app
-    from .app import source_root
+    from .api.server import create_app, hud_dist_path
 
-    if not (source_root() / 'apps/hud/dist/index.html').is_file():
-        raise Refused('The built HUD is missing. Build it or extract the complete desktop ZIP.',
+    if not (hud_dist_path() / 'index.html').is_file():
+        raise Refused('The built HUD is missing from this JARVIS copy. Build it here or use the complete desktop ZIP.',
                       code='desktop_hud_missing')
     webview = _load_webview()
     requested_port = app.config.port if port is None else port

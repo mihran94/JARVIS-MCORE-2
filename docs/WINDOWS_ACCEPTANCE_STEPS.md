@@ -27,7 +27,10 @@ previously unused preview name and free loopback port:
     "%JARVIS_PY%" scripts/local_ai_probe.py --out "%JARVIS_PREVIEW%\evidence\local-ai-probe.md"
     "%JARVIS_PY%" -m jarvis --root "%JARVIS_PREVIEW%\data" --provider mock setup
 
-Record the executable and exact SHA locally. If an import is missing, stop and
+Record the executable, launched checkout path, exact Git SHA, and matching HUD
+artifact/build together. The window title or protocol number does not identify a
+checkout. `JARVIS_PROJECT_ROOT` selects a self-development checkout; it does not
+change which dashboard the desktop launcher serves. If an import is missing, stop and
 report it; do not install anything as part of this test. Store the reports outside
 the checkout.
 
