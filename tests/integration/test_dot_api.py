@@ -35,7 +35,7 @@ def test_the_dot_routes_need_a_session_and_the_csrf_header(api_factory) -> None:
 def test_the_preview_route_returns_a_draft_that_was_never_sent(api_client) -> None:
     client, csrf = api_client
 
-    response = post(client, csrf, '/api/dot/preview', {'link': LINK, 'goal': 'review the plan'})
+    response = post(client, csrf, '/api/dot/preview', {'link': LINK, 'goal': f'review the plan ({LINK})'})
 
     assert response.status_code == 200
     body = response.json()
@@ -45,6 +45,10 @@ def test_the_preview_route_returns_a_draft_that_was_never_sent(api_client) -> No
     assert body['destination']['fetched'] is False
     assert body['destination']['parsed'] is False
     assert body['destination']['conversation_id'] == '9f1c2d3e-4b5a-6789-abcd-ef0123456789'
+    assert body['destination']['url'] == LINK
+    assert body['destination']['conversation_id'] not in body['text']
+    assert 'review the plan ([private chat link removed])' in body['text']
+    assert 'private_chat_link' in body['redactions']
     assert 'mission goal' in body['excluded']
     assert 'Nothing was sent' in body['text']
 

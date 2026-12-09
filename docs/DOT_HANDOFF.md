@@ -57,7 +57,8 @@ explicit owner approval.
 
 Open **Settings → Dot handoff**. Paste the one private conversation link you
 intend to use and enter the topic. **Preview draft** shows the sanitized text
-and the exact destination. You can copy that text and send it manually in that
+and the exact destination separately. The copied draft omits private ChatGPT conversation links.
+You can copy that text and send it manually in that
 conversation. Paste the response into **Review reply** for a local, untrusted
 preview. The panel does not open or read ChatGPT, dispatch a task, stage a
 worktree, approve a draft, or run a command. It does not retain the link or

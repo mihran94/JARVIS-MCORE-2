@@ -32,6 +32,11 @@ _PRIVATE_FILE = re.compile(
     r'|id_rsa|[^\s"\'<>|]*\.(?:pem|key|pfx|p12))\b'
 )
 
+# Chat addresses are for local destination review, not the outbound prompt.
+_PRIVATE_CHAT_URL = re.compile(
+    r'''(?i)https://(?:chatgpt\.com|chat\.openai\.com)(?::443)?/c/[A-Z0-9_-]+[^\s<>"'\])]*'''
+)
+
 REDACTED_PATH = '[path removed]'
 REDACTED_FILE = '[file removed]'
 
@@ -83,7 +88,10 @@ def build_draft(
     Nothing is sent. ``sent`` and ``dispatched`` stay false, so the record cannot be
     mistaken for a delivery.
     """
-    body, redactions = sanitize_outbound(goal)
+    body, count = _PRIVATE_CHAT_URL.subn('[private chat link removed]', goal if isinstance(goal, str) else '')
+    body, redactions = sanitize_outbound(body)
+    if count:
+        redactions = sorted([*redactions, 'private_chat_link'])
 
     lines = [
         'JARVIS M-CORE 2.0 - owner-mediated handoff (draft; not sent)',
@@ -103,7 +111,6 @@ def build_draft(
         )
     lines += [
         '',
-        f'Destination (owner-supplied, opened by the owner only): {destination.url}',
         'Nothing was sent. JARVIS did not read this conversation.',
     ]
 
