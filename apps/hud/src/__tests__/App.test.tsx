@@ -95,7 +95,7 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
     const key = Object.keys(routes).find((route) => url.startsWith(route));
     if (!key) return jsonResponse({ error_code: 'not_found', message: url }, 404);
@@ -507,4 +507,50 @@ describe('the shared overlay frame', () => {
     expect(settings.getAttribute('data-frame-lit-edge')).toBe('on');
   });
 
+});
+
+it('routes Tanglish from the actual composer and shows a Tamil approval receipt', async () => {
+  const calls = stubFetch({
+    '/api/tasks': {
+      task: { task_id: 'fixture-task', goal: 'Pc enna nadakutu', locale: 'tanglish', status: 'WAITING_APPROVAL', created_at: Date.now() / 1000 },
+      actions: [{
+        action_id: 'fixture-action', status: 'proposed', tool_id: 'fixture.report', tool_version: '1',
+        seq: 1, risk: 'R1', effects: ['write_report'], expires_at: Date.now() / 1000 + 60,
+        typed_args: {}, evidence: [], approvals: [], action_hash: 'fixture-hash',
+      }],
+      audit: [],
+    },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Pc enna nadakutu' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const receipts = await screen.findAllByText(/தொடங்க உங்கள் அனுமதி வேண்டும்/);
+  expect(receipts.length).toBeGreaterThan(0);
+  const post = calls.mock.calls.find(([url, init]) => url === '/api/tasks' && init?.method === 'POST');
+  expect(JSON.parse(String(post?.[1]?.body))).toEqual({ goal: 'Pc enna nadakutu', locale: 'auto', source: 'text' });
+});
+
+it('does not convert a selected Gemini chat into a task after Gemini becomes unavailable', async () => {
+  const status = { ready: true, last_voice_turn: null };
+  const calls = stubFetch({ '/api/gemini/status': status });
+  render(<App />);
+  const mode = await screen.findByRole('combobox', { name: 'Command mode' });
+  await waitFor(() => expect(mode).toHaveValue('chat'));
+  fireEvent.change(mode, { target: { value: 'task' } });
+  fireEvent.change(mode, { target: { value: 'chat' } });
+  status.ready = false;
+  await act(async () => {
+    FakeSocket.latest.dispatchEvent(new MessageEvent('message', { data: '{"type":"settings_changed"}' }));
+  });
+  expect(screen.getByRole('option', { name: 'Gemini Chat (unavailable)' })).toBeVisible();
+  expect(mode).toHaveValue('chat');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Tell me something about the moon' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText(/Nothing was sent or queued/)).toBeVisible();
+  expect(calls.mock.calls.some(([url, init]) => init?.method === 'POST' && ['/api/tasks','/api/gemini/turn'].includes(String(url)))).toBe(false);
 });

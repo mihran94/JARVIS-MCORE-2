@@ -106,10 +106,10 @@ export function BottomBar({
           onChange={(event) => setValue(event.target.value)}
           placeholder="Message JARVIS"
         />
-        {geminiReady && <select className="chat-mode" aria-label="Command mode" value={chatMode ? 'chat' : 'task'}
+        <select className="chat-mode" aria-label="Command mode" value={chatMode ? 'chat' : 'task'}
           onChange={(event) => onChatMode?.(event.target.value === 'chat')}>
-          <option value="chat">Gemini Chat</option><option value="task">Task</option>
-        </select>}
+          <option value="chat" disabled={!geminiReady && !chatMode}>Gemini Chat{!geminiReady ? " (unavailable)" : ""}</option><option value="task">Task</option>
+        </select>
         <button type="submit" className="btn primary" disabled={busy || value.trim().length === 0}>
           {attachmentsArmed && geminiReady && chatMode ? 'Send with files' : 'Send'}
         </button>

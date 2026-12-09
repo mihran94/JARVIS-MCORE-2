@@ -2,9 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from jarvis.control.adapters.base import UnsupportedTarget
 from jarvis.control.adapters.browser import BrowserAdapter
 from jarvis.control.models import ControlTarget
-from jarvis.control.adapters.base import UnsupportedTarget
 
 
 def test_an_unrelated_tab_is_not_selected(monkeypatch):

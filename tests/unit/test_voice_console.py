@@ -67,8 +67,8 @@ def test_a_turn_never_claims_audio(app):
     assert report['transcript_source'] == 'typed'
 
 
-def test_the_report_names_the_speaker_it_used(app):
-    """The name follows the speaker, so a live one is never called a fixture."""
+def test_a_live_session_without_chunks_does_not_claim_playback(app):
+    """An open live session is not evidence that the owner heard audio."""
     speaker = SessionSpeaker()
     agent = build_agent(app, speaker=speaker, locale='en')
     turn = agent.handle(
@@ -76,7 +76,8 @@ def test_the_report_names_the_speaker_it_used(app):
         wake_triggered=True,
     )
     report = turn_report(turn, None, wake_mode='auto', transcript_source='typed', speaker=speaker)
-    assert report['speaker'] == 'live'
+    assert report['speaker'] == 'not_played'
+    assert report['spoken_chunks'] == 0
 
 
 def test_the_emergency_stop_refuses_the_turn(app):

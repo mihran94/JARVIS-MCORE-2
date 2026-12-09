@@ -196,7 +196,7 @@ class VoiceAgent:
         if self._runner is not None:
             result = self._runner(goal)
         status, task_id = _task_view(result)
-        answer = self._answer_text(goal, status, result)
+        answer = self._answer_text(goal, status, decision.reply_language)
 
         spoken: tuple[AudioChunk, ...] = ()
         if self._speaker is not None:
@@ -211,14 +211,36 @@ class VoiceAgent:
             spoken=spoken,
             task_id=task_id,
             reply_language=decision.reply_language,
-            reason=decision.reason or 'the task was carried out and the answer was spoken',
+            reason=decision.reason or 'A task receipt was prepared.',
         )
 
-    def _answer_text(self, goal: str, status: str, result: Any) -> str:
+    def _answer_text(self, goal: str, status: str, language: str) -> str:
         """The text the owner hears, built from what the task actually did."""
-        if not status:
-            return 'I did not run anything.'
-        if status == 'SUCCEEDED':
+        group = (
+            'not_run' if not status else status if status in ('SUCCEEDED', 'WAITING_APPROVAL', 'NEEDS_RECONCILIATION')
+            else 'failed' if status in ('BLOCKED', 'FAILED', 'CANCELLED') else 'pending'
+        )
+        if language in ('ta', 'tanglish'):
+            text = {
+                'not_run': 'எந்தச் செயலும் தொடங்கவில்லை.',
+                'SUCCEEDED': 'வேலை முடிந்தது.',
+                'WAITING_APPROVAL': 'தொடர உங்கள் அனுமதி வேண்டும். இப்போது காத்திருக்கிறேன்.',
+                'NEEDS_RECONCILIATION': 'செயல் நடந்ததா என்று உறுதியாகத் தெரியவில்லை. பயன்படுத்தும் முன் சரிபாருங்கள்.',
+                'failed': 'வேலையை முடிக்க முடியவில்லை.',
+                'pending': 'வேலை இன்னும் முடிவடையவில்லை.',
+            }[group]
+        elif language == 'fr':
+            text = {
+                'not_run': 'Aucune action n’a été lancée.',
+                'SUCCEEDED': 'La tâche est terminée.',
+                'WAITING_APPROVAL': 'Votre autorisation est nécessaire pour continuer.',
+                'NEEDS_RECONCILIATION': 'Je ne peux pas confirmer le résultat. Vérifiez-le avant de vous y fier.',
+                'failed': 'Je n’ai pas pu terminer la tâche.',
+                'pending': 'La tâche n’est pas encore terminée.',
+            }[group]
+        elif not status:
+            text = 'I did not run anything.'
+        elif status == 'SUCCEEDED':
             text = f'Done. {goal} is finished.'
         elif status == 'WAITING_APPROVAL':
             text = 'I need your approval before I do that, so I stopped there.'

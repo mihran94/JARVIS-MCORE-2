@@ -125,6 +125,7 @@ def test_the_reply_language_follows_the_policy():
     turn = agent.handle([_spoken('கணினி நிலை என்ன')], wake_triggered=True)
 
     assert turn.reply_language == 'ta'
+    assert turn.answer == 'வேலை முடிந்தது.'
 
 
 def test_an_empty_turn_is_ignored_even_when_it_woke():

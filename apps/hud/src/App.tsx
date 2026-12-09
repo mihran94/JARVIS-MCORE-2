@@ -72,7 +72,8 @@ export default function App() {
   const stopInFlight = useRef(false);
   const [geminiReady, setGeminiReady] = useState(false);
   const [lastVoiceTurn, setLastVoiceTurn] = useState<VoiceTurnStatus | null>(null);
-  const [chatMode, setChatMode] = useState(true);
+  const [commandMode, setCommandMode] = useState<boolean | null>(null);
+  const chatMode = commandMode ?? geminiReady;
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const turnSequence = useRef(0);
   const codingReview = useRef<{ id: number; provider: string; label: string; approvalId: string; message: string; expires: number } | null>(null);
@@ -568,7 +569,12 @@ export default function App() {
 
       void guarded(async () => {
         try {
-          if (geminiReady && chatMode) {
+          if (chatMode) {
+            if (!geminiReady) {
+              reply('Gemini Chat is unavailable. Nothing was sent or queued. Select Task to use the local task planner.');
+              return;
+            }
+            setCommandMode(true);
             const selected = attachmentsArmed && attachments.length ? attachments : undefined;
             if (selected) {
               setAttachmentsArmed(false);
@@ -587,19 +593,35 @@ export default function App() {
           setSelectedTask(result);
           const pending = result.actions.filter((action) => action.status === 'proposed').length;
           const count = result.actions.length;
-          const message = result.task.locale === 'ta' || result.task.locale === 'tanglish'
-            ? (pending
-              ? `${count} செயல்களைத் திட்டமிட்டேன். அதில் ${pending} தொடங்க உங்கள் அனுமதி வேண்டும்.`
-              : `${count} வாசிப்பு செயல்களைத் திட்டமிட்டு வரிசையில் வைத்தேன்.`)
-            : result.task.locale === 'fr'
-              ? (pending
-                ? `${count} action(s) prévue(s) ; ${pending} nécessitent votre autorisation avant exécution.`
-                : `${count} action(s) en lecture seule ajoutée(s) à la file d’attente.`)
-              : (pending
-                ? `Planned ${count} action(s); ${pending} need your exact approval before anything runs.`
-                : `Planned ${count} read-only action(s) and queued the task.`);
+          const tamil = result.task.locale === 'ta' || result.task.locale === 'tanglish';
+          const french = result.task.locale === 'fr';
+          const status = result.task.status;
+          let message: string;
+          let warned = true;
+          if (status === 'NEEDS_RECONCILIATION') {
+            message = tamil ? 'செயல் நடந்ததா என்று உறுதியாகத் தெரியவில்லை. முதலில் சரிபாருங்கள்.'
+              : french ? 'Le résultat est incertain. Vérifiez-le avant de réessayer.'
+              : 'The outcome is uncertain. Check what happened before trying again.';
+          } else if (['BLOCKED', 'FAILED', 'CANCELLED'].includes(status)) {
+            message = tamil ? 'இந்த வேலையைத் தொடர முடியவில்லை. Task detail-ஐப் பாருங்கள்.'
+              : french ? 'La tâche n’a pas pu continuer. Consultez le détail.'
+              : 'The task could not continue. See Task detail.';
+          } else if (pending) {
+            message = tamil ? `${count} செயல்களைத் திட்டமிட்டேன். அதில் ${pending} தொடங்க உங்கள் அனுமதி வேண்டும்.`
+              : french ? `${count} action(s) prévue(s) ; ${pending} nécessitent votre autorisation avant exécution.`
+              : `Planned ${count} action(s); ${pending} need your exact approval before anything runs.`;
+          } else if (status === 'QUEUED') {
+            warned = false;
+            message = tamil ? 'வேலை வரிசையில் உள்ளது; இன்னும் தொடங்கவில்லை.'
+              : french ? 'La tâche est en file d’attente ; elle n’a pas démarré.'
+              : 'The task is queued and has not run yet.';
+          } else {
+            message = tamil ? 'தற்போதைய நிலையை Task detail-ல் பாருங்கள்.'
+              : french ? 'Consultez le détail pour connaître l’état de la tâche.'
+              : 'See Task detail for its current status.';
+          }
           reply(message);
-          setNotice({ kind: pending ? 'warn' : 'ok', text: message });
+          setNotice({ kind: warned ? 'warn' : 'ok', text: message });
         } catch (error) {
           reply(error instanceof Error ? error.message : 'Task submission failed.');
           throw error;
@@ -689,7 +711,7 @@ export default function App() {
     setVoiceInterrupt((value) => value + 1);
     setSelectedTaskId(null);
     setSelectedTask(null);
-    setChatMode(true);
+    setCommandMode(true);
     setSettingsOpen(false);
     setNotice({ kind: 'ok', text: 'HUD reset. Saved settings and conversation kept.' });
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
@@ -788,7 +810,7 @@ export default function App() {
         canCancelTask={canCancelTask}
         geminiReady={geminiReady}
         chatMode={chatMode}
-        onChatMode={setChatMode}
+        onChatMode={setCommandMode}
         audioDockRef={setAudioDock}
         onAttachments={() => openSettings('attachments')}
         attachmentCount={attachments.length}

@@ -119,8 +119,9 @@ def test_a_capture_of_an_app_outside_the_session_is_refused(app, simulator):
 
 
 def test_capture_label_cannot_name_another_directory(app, simulator):
-    from jarvis.control.tools import CaptureArgs
     from pydantic import ValidationError
+
+    from jarvis.control.tools import CaptureArgs
 
     with pytest.raises(ValidationError):
         CaptureArgs(target=window_target(simulator), label='../outside')

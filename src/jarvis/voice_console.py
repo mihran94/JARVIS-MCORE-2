@@ -227,7 +227,7 @@ def turn_report(
         'task_error_detail': view.get('error_detail'),
         'actions': view.get('actions', []),
         'spoken_chunks': spoken,
-        'speaker': 'live' if is_live else 'fixture',
+        'speaker': ('live' if spoken else 'not_played') if is_live else 'fixture',
         'audio_written': False,
         'reason': turn.reason,
     }
