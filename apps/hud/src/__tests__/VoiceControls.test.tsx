@@ -39,16 +39,21 @@ it('keeps recognised speech visible when Gemini sends no playable audio', async 
   expect(screen.queryByLabelText('Gemini voice reply')).not.toBeInTheDocument();
 });
 
-it('shows only default input and output tests without opening capture', () => {
+it('keeps Geminis local test unavailable if only the Windows default is available', async () => {
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({devices: [], preferred_input: null});
+  const check = vi.spyOn(api, 'checkMicrophone');
   const getUserMedia = vi.fn();
   const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
   try {
     const turn = vi.spyOn(api, 'geminiTurn');
     render(<VoiceSettings enabled />);
-    expect(screen.getByRole('button', { name: 'Test microphone' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Test Windows default microphone' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Test speaker' })).toBeEnabled();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(await screen.findByText(/No JARVIS microphone available/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Test Gemini input locally' })).toBeDisabled();
+    expect(check).not.toHaveBeenCalled();
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(turn).not.toHaveBeenCalled();
   } finally {
@@ -247,6 +252,7 @@ it('stays silent on an unrecognized studio transcript and waits for another Mic 
 });
 
 it('releases default microphone tracks if the settings close during the permission prompt', async () => {
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({devices: [], preferred_input: null});
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
   let allow!: (stream: MediaStream) => void;
   const getUserMedia = vi.fn(() => new Promise<MediaStream>(resolve => { allow = resolve; }));
@@ -261,7 +267,7 @@ it('releases default microphone tracks if the settings close during the permissi
   vi.stubGlobal('AudioContext', Context);
   try {
     const view = render(<VoiceSettings enabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Test microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test Windows default microphone' }));
     expect(getUserMedia).toHaveBeenCalledWith({audio:true, video:false});
     view.unmount();
     await act(async () => allow({ getTracks: () => [{ stop }] } as unknown as MediaStream));
@@ -271,4 +277,27 @@ it('releases default microphone tracks if the settings close during the permissi
     if (descriptor) Object.defineProperty(navigator, 'mediaDevices', descriptor);
     else Reflect.deleteProperty(navigator, 'mediaDevices');
   }
+});
+
+
+it('tests the same chosen Gemini mic locally only after a click', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
+    key === 'jarvis.voice.input-device' ? 'chosen' : null,
+  );
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [{device_id:'preferred', name:'Backend default'}, {device_id:'chosen', name:'Chosen headset'}],
+    preferred_input: 'preferred',
+  });
+  const check = vi.spyOn(api, 'checkMicrophone').mockResolvedValue({
+    device_id: 'chosen', passed: true, ended_closed: true, provider_calls: 0,
+  });
+  const live = vi.spyOn(api, 'geminiTurn');
+  render(<VoiceSettings enabled />);
+  expect(await screen.findByText('Chosen headset')).toBeVisible();
+  expect(screen.queryByText('Backend default')).not.toBeInTheDocument();
+  expect(check).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Test Gemini input locally' }));
+  expect(await screen.findByText(/Chosen headset: local capture and mute passed.*Live Gemini was not tested/)).toBeVisible();
+  expect(check).toHaveBeenCalledExactlyOnceWith('chosen');
+  expect(live).not.toHaveBeenCalled();
 });

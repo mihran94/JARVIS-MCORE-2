@@ -8,7 +8,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it('only checks hardware after an explicit click, then reports capture closed', async () => {
   vi.spyOn(api, 'audioDevices').mockResolvedValue({devices: [{device_id:'mic',name:'Brio'}],preferred_input:'mic'});
-  const check = vi.spyOn(api, 'checkMicrophone').mockResolvedValue({passed:true,ended_closed:true});
+  const check = vi.spyOn(api, 'checkMicrophone').mockResolvedValue({device_id:'mic',passed:true,ended_closed:true,provider_calls:0});
   const view = render(<LocalMicrophone enabled />);
   await screen.findByText('Brio');
   expect(check).not.toHaveBeenCalled();

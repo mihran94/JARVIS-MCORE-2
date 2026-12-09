@@ -211,7 +211,7 @@ export const api = {
       method: 'POST', body: JSON.stringify({adapter_id: adapterId, target, operation}),
     }),
   audioDevices: () => request<{devices: {device_id: string; name: string}[]; preferred_input: string | null}>('/api/voice/devices'),
-  checkMicrophone: (deviceId: string) => request<{passed: boolean; ended_closed: boolean}>('/api/voice/microphone/check', {
+  checkMicrophone: (deviceId: string) => request<{device_id: string; passed: boolean; ended_closed: boolean; provider_calls: number}>('/api/voice/microphone/check', {
     method: 'POST', body: JSON.stringify({device_id: deviceId}),
   }),
   missions: () => request<{ missions: Mission[] }>('/api/missions'),

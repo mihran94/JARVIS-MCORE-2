@@ -288,8 +288,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Voice & devices' }));
     const settings = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(settings).getByRole('button', { name: 'Test microphone' })).toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: 'Test Windows default microphone' })).toBeInTheDocument();
     expect(within(settings).getByRole('button', { name: 'Test speaker' })).toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: 'Test Gemini input locally' })).toBeInTheDocument();
     expect(within(settings).queryByRole('region', { name: 'Voice controls' })).not.toBeInTheDocument();
     expect(within(settings).queryByRole('button', { name: /^Tools$/ })).not.toBeInTheDocument();
     fireEvent.click(within(settings).getByRole('button', { name: 'Workspace' }));

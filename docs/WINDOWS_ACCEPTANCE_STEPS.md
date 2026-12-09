@@ -96,22 +96,25 @@ lifecycle follow the [W3C Media Capture and Streams specification](https://www.w
 
 ## Step 2 - Microphone
 
-The HUD says **no audio is captured**, because no microphone is configured and no
-provider is authorised. That is deliberate: nothing is recorded today, and a
-credential alone does not change it - the provider also needs the owner's switch, a
-wired transport and a spending cap above zero.
+The microphone starts closed. **Settings → Voice & devices** has two separate checks:
 
-When a provider is authorised:
+1. **Windows default microphone** measures the Windows-default input locally.
+   A signal here does not prove that the input used for Gemini is available.
+2. **Gemini input (local check)** displays JARVIS's chosen device. **Test** briefly
+   reads and discards two frames and verifies mute, fresh capture and closure.
+   This uses no provider, credential, or spending cap. If no device appears,
+   first check the owner-local audio opt-in and whether the same Python used by
+   the launcher has the optional audio backend. Do not retry the Windows meter
+   or change the Gemini key to diagnose a missing JARVIS input.
 
-1. The device list shows your microphone and you can select one.
-2. Mute stops capture: no audio reaches the provider while muted.
-3. Unplugging the device is reported, not silently ignored, and capture stops.
-4. The HUD state word changes only from real capture, never from an animation.
-5. Barge-in stops the spoken reply, and "Stop speaking" stays separate from
-   "Cancel task" and from the emergency stop.
+Only after the local input check, verify the current billing-disabled project
+and matching saved credential as described in [Voice interface](voice-interface.md).
+A local pass or a transcript does not prove the owner can hear a live Gemini
+reply. In an authorized live test, verify audible speech, mute, disconnect, and
+interrupt without changing the Emergency Stop behavior.
 
-**Send back:** the device name, the state words you saw, and whether mute stopped
-capture.
+**Send back:** the selected Gemini input name, local capture closure result,
+and separately whether a live reply was audible (or not tested).
 
 ---
 

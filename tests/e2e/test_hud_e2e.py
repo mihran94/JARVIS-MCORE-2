@@ -265,7 +265,7 @@ def test_chat_and_local_voice_controls_across_window_sizes(page) -> None:
 
     def fixture_microphone(route):
         checks.append(route.request.post_data_json)
-        route.fulfill(json={'passed': True, 'ended_closed': True})
+        route.fulfill(json={'device_id': 'fixture-mic', 'passed': True, 'ended_closed': True, 'provider_calls': 0})
 
     page.route('**/api/voice/devices', lambda route: route.fulfill(json={
         'devices': [{'device_id': 'fixture-mic', 'name': 'Fixture microphone'}],
@@ -273,28 +273,26 @@ def test_chat_and_local_voice_controls_across_window_sizes(page) -> None:
     }))
     page.route('**/api/voice/microphone/check', fixture_microphone)
 
-    for compact in (False, True):
-        page.set_viewport_size({'width': 900 if compact else 1280, 'height': 720})
-        text = 'check my pc status' if not compact else 'check my PC resources'
+    for index, width in enumerate((1280, 900)):
+        page.set_viewport_size({'width': width, 'height': 720})
+        text = '/help' if index == 0 else '/HELP'
         entry = page.get_by_role('textbox', name='Command or goal')
         entry.fill(text)
         entry.press('Enter')
         log = page.get_by_role('log', name='Conversation')
         log.get_by_text(text, exact=True).wait_for()
-        log.locator('.chat-turn').last.get_by_text('Planned', exact=False).wait_for()
-        if compact:
-            assert log.get_by_text('check my pc status', exact=True).is_visible()
+        log.locator('.chat-turn').last.get_by_text('opens private notes', exact=False).wait_for()
 
-        voice = page.get_by_role('region', name='Voice controls')
-        voice.get_by_role('button', name='Voice settings', exact=True).click()
+        page.get_by_role('button', name='Settings', exact=True).click()
         settings = page.get_by_role('dialog', name='Settings', exact=True)
-        check = settings.get_by_role('button', name='Test mic and mute locally')
-        settings.get_by_role('combobox', name='Conversation microphone').wait_for()
-        assert len(checks) == int(compact)
+        settings.get_by_role('button', name='Voice & devices', exact=True).click()
+        check = settings.get_by_role('button', name='Test Gemini input locally')
+        settings.get_by_text('Fixture microphone', exact=True).wait_for()
+        assert len(checks) == index
         check.click()
-        settings.get_by_text('Microphone now closed', exact=False).wait_for()
-        settings.get_by_role('button', name='Reset HUD', exact=True).click()
-        assert voice.is_visible()
+        settings.get_by_text('Microphone closed.', exact=False).wait_for()
+        settings.get_by_role('button', name='Close', exact=True).click()
+        assert page.get_by_role('group', name='Audio controls').is_visible()
         assert settings.is_hidden()
         assert log.get_by_text(text, exact=True).is_visible()
 

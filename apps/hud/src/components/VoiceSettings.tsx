@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 
-// Conversation routing is unchanged; the Settings tests use Windows defaults only.
+// Keep the local Gemini check and the actual voice turn on the same input selection rule.
 const DEVICE_KEY = 'jarvis.voice.input-device';
 type DeviceReport = Awaited<ReturnType<typeof api.audioDevices>>;
 export function preferredMicrophone(report: DeviceReport) {
@@ -11,13 +11,17 @@ export function preferredMicrophone(report: DeviceReport) {
     ?? report.devices.find(item => item.device_id === report.preferred_input) ?? report.devices[0] ?? null;
 }
 
-type TestKind = 'mic' | 'speaker';
+type TestKind = 'mic' | 'speaker' | 'gemini';
+type GeminiInput =
+  | { kind: 'loading' | 'unavailable' | 'missing' }
+  | { kind: 'ready'; device: NonNullable<ReturnType<typeof preferredMicrophone>> };
 type AudioTest = { close: () => void };
 export function VoiceSettings({ enabled }: { enabled: boolean }) {
   const [names, setNames] = useState({mic: '', speaker: ''});
   const [active, setActive] = useState<TestKind | null>(null);
   const [status, setStatus] = useState('');
   const [level, setLevel] = useState(0);
+  const [gemini, setGemini] = useState<GeminiInput>({kind: 'loading'});
   const current = useRef<AudioTest | null>(null);
   const stop = () => { const test = current.current; current.current = null; test?.close(); };
   useEffect(() => {
@@ -36,7 +40,52 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
     return () => { live = false; media?.removeEventListener?.('devicechange', refresh); stop(); };
   }, [enabled]);
 
-  const start = async (kind: TestKind) => {
+  useEffect(() => {
+    if (!enabled) { setGemini({kind: 'loading'}); return; }
+    let live = true;
+    let version = 0;
+    const refresh = () => {
+      const expected = ++version;
+      setGemini({kind: 'loading'});
+      void api.audioDevices().then(report => {
+        if (!live || expected !== version) return;
+        const device = preferredMicrophone(report);
+        setGemini(device ? {kind: 'ready', device} : {kind: 'missing'});
+      }).catch(() => {
+        if (live && expected === version) setGemini({kind: 'unavailable'});
+      });
+    };
+    refresh();
+    const media = navigator.mediaDevices;
+    media?.addEventListener?.('devicechange', refresh);
+    return () => { live = false; media?.removeEventListener?.('devicechange', refresh); };
+  }, [enabled]);
+
+  const checkGeminiInput = async () => {
+    if (!enabled || gemini.kind !== 'ready' || current.current) return;
+    const device = gemini.device;
+    // The local check closes capture on the backend, including on failure.
+    const test = { close: () => undefined };
+    current.current = test;
+    setActive('gemini');
+    setStatus(`Testing ${device.name} on this PC only…`);
+    try {
+      const result = await api.checkMicrophone(device.device_id);
+      if (current.current !== test) return;
+      setStatus(result.device_id === device.device_id && result.passed && result.ended_closed && result.provider_calls === 0
+        ? `${device.name}: local capture and mute passed. Microphone closed. Live Gemini was not tested.`
+        : 'Gemini input check did not verify capture and closure. Live Gemini was not tested.');
+    } catch (reason) {
+      if (current.current === test) setStatus(reason instanceof Error ? reason.message : 'Gemini input check failed.');
+    } finally {
+      if (current.current === test) {
+        stop();
+        setActive(null);
+      }
+    }
+  };
+
+  const start = async (kind: Exclude<TestKind, 'gemini'>) => {
     if (!enabled || current.current) return;
     let stream: MediaStream | undefined;
     let context: AudioContext | undefined;
@@ -78,7 +127,7 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
           setLevel(Math.min(100, Math.round(rms * 300)));
         }, 75);
         window.clearTimeout(timeout);
-        timeout = window.setTimeout(() => finish(peak >= .006 ? 'Mic signal detected. Microphone closed.' : 'No clear mic signal. Microphone closed.'), 3000);
+        timeout = window.setTimeout(() => finish(peak >= .006 ? 'Windows default mic signal detected. Microphone closed.' : 'No clear mic signal. Microphone closed.'), 3000);
       } else {
         if (!await ready || current.current !== test) { finish('Speaker test unavailable.'); return; }
         const tone = context.createOscillator(), gain = context.createGain();
@@ -95,13 +144,25 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
   return <section aria-labelledby="voice-settings-title" className="voice-settings">
     <h3 id="voice-settings-title">Voice &amp; devices</h3>
     <div className="provider-row audio-test-row">
-      <div><strong>Microphone (Input)</strong><div className="muted">{names.mic || 'Windows default input'}</div></div>
-      <button className="btn small" type="button" aria-label="Test microphone" disabled={!enabled || active !== null} onClick={() => void start('mic')}>Test</button>
+      <div><strong>Windows default microphone</strong><div className="muted">{names.mic || 'Windows default input'}</div></div>
+      <button className="btn small" type="button" aria-label="Test Windows default microphone" disabled={!enabled || active !== null} onClick={() => void start('mic')}>Test</button>
     </div>
     {active === 'mic' && <><meter aria-label="Microphone level" min={0} max={100} value={level} /><button className="btn small" type="button" onClick={() => { stop(); setActive(null); setLevel(0); setStatus('Microphone test stopped.'); }}>Stop test</button></>}
     <div className="provider-row audio-test-row">
       <div><strong>Speaker (Output)</strong><div className="muted">{names.speaker || 'Windows default output'}</div></div>
       <button className="btn small" type="button" aria-label="Test speaker" disabled={!enabled || active !== null} onClick={() => void start('speaker')}>Test</button>
+    </div>
+    <div className="provider-row audio-test-row">
+      <div>
+        <strong>Gemini input (local check)</strong>
+        <div className="muted">{!enabled ? 'Unavailable while voice controls are paused.' :
+          gemini.kind === 'ready' ? gemini.device.name :
+          gemini.kind === 'missing' ? 'No JARVIS microphone available. The Windows test does not check this input.' :
+          gemini.kind === 'unavailable' ? 'Could not list JARVIS microphones.' : 'Finding JARVIS microphones…'}</div>
+      </div>
+      <button className="btn small" type="button" aria-label="Test Gemini input locally"
+        disabled={!enabled || gemini.kind !== 'ready' || active !== null}
+        onClick={() => void checkGeminiInput()}>Test</button>
     </div>
     <p role="status">{status || 'Tests run on this PC. No audio is recorded or sent.'}</p>
   </section>;
