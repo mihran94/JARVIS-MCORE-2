@@ -99,6 +99,8 @@ def run(app: Any, *, port: int | None = None) -> int:
             raise Refused('Desktop window failed. Check Microsoft Edge WebView2 Runtime and desktop dependencies.',
                           code='desktop_window_failed') from None
         finally:
+            with contextlib.suppress(Exception):
+                api.state.begin_shutdown()
             if window is not None:
                 with contextlib.suppress(Exception):
                     window.destroy()

@@ -51,48 +51,43 @@ still missing?".
 
 ---
 
-## Step 1 - HUD display scaling (do this next)
+## Step 1 - Native window and display scaling
 
 Start the same mock-only preview in CMD:
 
-    "%JARVIS_PY%" -m jarvis --root "%JARVIS_PREVIEW%\data" --provider mock serve --host 127.0.0.1 --port 18765
+    "%JARVIS_PY%" -m jarvis --root "%JARVIS_PREVIEW%\data" --provider mock desktop --port 18765
 
-Open the one-time URL in your normal Windows browser. Do not paste that URL into a
-report or let it appear in screenshots. Verify both the Mission Workspace and
-Compact Corner load before taking measurements. If the HUD is not built, stop and
-check the checkout and matching asset path rather than running an installer.
+Expect one visible, resizable JARVIS window. No browser tab, separate webpage or
+Compact Corner should open. WebView2 helper processes are expected and do not
+count as separate windows. If the HUD or WebView2 is missing, record the error
+and stop this check rather than opening a browser workaround.
 
-Browser viewport emulation is separate from Windows display scaling. Do not run
-a fixed-viewport Playwright capture or reuse a redeemed one-time URL for this
-acceptance. Record the original scale, monitor, display resolution, browser version
-and browser zoom (keep zoom at 100%). For each offered Windows scale, 100%, 125%,
-150% and 200%:
+For each available Windows scale (100%, 125%, 150% and 200%):
 
-1. Change **Settings > System > Display > Scale** in the actual Windows session.
-   If a sign-out is needed, close other work first or record that scale as NOT RUN.
-2. Reload the existing HUD tab. If a new session is required, restart the same mock
-   preview and use its new one-time URL; never reuse an old one.
-3. Check both modes for clipping, hidden controls, overlapping panels, unintended
-   horizontal scrolling, Emergency Stop reachability and placement in the work area.
-4. Save distinct captures for the Display Settings scale and both modes, for example
-   `scale-125-display.png`, `scale-125-workspace.png`, and `scale-125-compact.png`.
-   Crop unrelated content; keep bootstrap URLs, account details and keys out.
-5. Record PASS, FAIL with the exact control, or NOT RUN for an unavailable scale.
-   Restore the original Windows scale at the end and stop the preview in CMD.
+1. Change Windows **Settings > System > Display > Scale**. If it requires signing
+   out while other work is open, record that scale as NOT RUN.
+2. Start the same preview. Resize it down, maximize and restore it. Check that
+   the panel text wraps, there is no horizontal page overflow, and the composer,
+   Settings and Emergency Stop remain reachable.
+3. Close the window. Confirm the preview CMD returns to its prompt; relaunch on
+   the same port to verify the previous backend released it. The microphone
+   should remain off throughout this mock-only check.
+4. Record PASS, FAIL with the exact control, or NOT RUN. Restore the original
+   Windows scale. If sharing a capture, crop unrelated content and omit secrets.
 
-**Send back:** the exact source SHA, browser version/zoom and results with one set
-of captures per tested scale. Do not infer native audio or desktop automation from
-this mock preview.
+**Send back:** exact source SHA, scaling/window results, and whether re-launch
+on the same port worked. A passing Chromium fixture or hosted CI job does not
+replace this Windows check. This step does not verify live voice or Computer Use.
 
 ---
 
 ## Optional camera preview check (local, no API key)
 
 In the same isolated preview, select **Start camera** only when ready to allow
-the local browser to use the webcam. Verify that it stays off before the click,
+the desktop window to use the webcam. Verify that it stays off before the click,
 never asks for microphone access, and shows **Camera on** only when video plays.
-Test permission denial, **Stop camera**, switching HUD modes, hiding the tab,
-and camera removal. A return to the tab must not restart the camera. Record
+Test permission denial, **Stop camera**, minimizing or closing the window,
+and camera removal. Restoring the window must not restart the camera. Record
 statuses only; do not capture or share images of the camera feed. This is a local
 preview, not AI vision, recording, or a call. Camera permission and track
 lifecycle follow the [W3C Media Capture and Streams specification](https://www.w3.org/TR/mediacapture-streams/).
@@ -184,7 +179,7 @@ in docs/LIVE_PROVIDER_SETUP.md.
 ## What to send back
 
 - The two probe reports from Step 0.
-- The Step 1 SHA/browser details, scale results, and Display Settings, Workspace and Compact Corner screenshots.
+- The Step 1 SHA, native window scale results, and same-port re-launch result.
 - The microphone notes, once a provider is authorised.
 - The desktop-control notes, if the MFC runtime was installed.
 - The browser-workflow notes.

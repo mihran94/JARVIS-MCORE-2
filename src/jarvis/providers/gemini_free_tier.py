@@ -106,6 +106,7 @@ class FreeTierGemini:
         self.lock = threading.Lock()
         self.state_lock = threading.RLock()
         self.cancelled = threading.Event()
+        self.closed = threading.Event()
         self.cancelled_turns: deque[str] = deque(maxlen=100)
         self.turn_id: str | None = None
         self.socket: Any = None
@@ -167,7 +168,14 @@ class FreeTierGemini:
                 if self.socket is not None:
                     self.socket.close()
 
+    def close(self) -> None:
+        """Stop the active turn and close this server's provider."""
+        self.closed.set()
+        self.cancel()
+
     def check(self) -> None:
+        if self.closed.is_set():
+            raise Refused('The desktop is closing.', code='desktop_closing')
         if self.cancelled.is_set() or self.turn_id in self.cancelled_turns or self.app.repos.is_stopped():
             raise Refused('Gemini turn stopped. Microphone and output are closed.')
 
@@ -307,10 +315,15 @@ class FreeTierGemini:
             raise Refused('Live Voice requires a microphone and an empty text input.')
         if attachments and (live or device_id is not None or not text):
             raise Refused('Attachments require an explicit typed Gemini Chat message.')
+        if self.closed.is_set():
+            raise Refused('The desktop is closing.', code='desktop_closing')
         key = self.key()
         if not self.lock.acquire(blocking=False):
             raise Refused('A Gemini turn is already active.')
         with self.state_lock:
+            if self.closed.is_set():
+                self.lock.release()
+                raise Refused('The desktop is closing.', code='desktop_closing')
             self.turn_id = turn_id
             self.cancelled.clear()
             self.reply_turn_id = turn_id if live else None

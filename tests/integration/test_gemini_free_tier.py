@@ -444,3 +444,20 @@ def test_brio_rate_is_converted_after_capture_closes(app, monkeypatch):
     monkeypatch.setattr(service, 'exchange', exchange)
     assert service.turn('', 'brio', 'fresh-brio')['text'] == 'fixture reply'
     assert capture.closed and not service.lock.locked()
+
+
+def test_desktop_close_releases_audio_and_refuses_new_gemini_turn(app, monkeypatch):
+    from types import SimpleNamespace
+
+    service = verified(app)
+    released = []
+    service.capture = SimpleNamespace(close=lambda: released.append('microphone'))
+    service.socket = SimpleNamespace(close=lambda: released.append('websocket'))
+    service.reply_pcm.extend(b'fixture')
+    monkeypatch.setattr(service, 'exchange', lambda *args: pytest.fail('A closed server must not call Gemini'))
+    service.close()
+    assert released == ['microphone', 'websocket']
+    assert not service.reply_pcm
+    with pytest.raises(Refused, match='closing'):
+        service.turn('hello')
+    assert not service.lock.locked()

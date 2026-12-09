@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 from unicodedata import normalize
 
@@ -107,6 +107,7 @@ def _error(error_code: str, message: str, status: int) -> JSONResponse:
 def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI:
     auth = SessionAuth(app.repos, port=port, owner_id=app.orchestrator.owner_id)
     hub = EventHub()
+    closing = Event()
 
     api = FastAPI(
         title='JARVIS M-CORE 2.0 local API',
@@ -148,6 +149,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         if not auth.origin_ok(request.headers.get('origin')):
             return _error('origin_not_allowed', 'Origin is not allowed.', 403)
 
+        if closing.is_set() and (request.url.path.startswith('/api/') or request.url.path == '/auth/bootstrap'):
+            return _error('desktop_closing', 'JARVIS is closing. Open it again to start a new session.', 503)
         if request.url.path.startswith('/api/'):
             session = auth.lookup(request.cookies.get(SESSION_COOKIE))
             if session is None:
@@ -257,6 +260,13 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     # ------------------------------------------------------------- providers
     from ..providers.gemini_free_tier import FreeTierGemini
     free_gemini = FreeTierGemini(app)
+
+    def begin_shutdown() -> None:
+        # Seal intake before closing the live microphone, websocket and audio queue.
+        closing.set()
+        free_gemini.close()
+
+    api.state.begin_shutdown = begin_shutdown
 
     @api.get('/api/gemini/status')
     def gemini_status(
@@ -770,6 +780,9 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     # -------------------------------------------------------------- event stream
     @api.websocket('/ws/events')
     async def ws_events(websocket: WebSocket) -> None:
+        if closing.is_set():
+            await websocket.close(code=1012)
+            return
         if not auth.host_ok(websocket.headers.get('host')) or not auth.origin_ok(websocket.headers.get('origin')):
             await websocket.close(code=1008)
             return

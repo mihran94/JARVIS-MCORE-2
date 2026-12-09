@@ -189,3 +189,21 @@ def test_websocket_shutdown_is_not_reported_as_an_error(app):
 
     asyncio.run(exercise())
     assert api.state.hub.subscriber_count == 0, 'the websocket did not unsubscribe'
+
+
+def test_desktop_close_seals_http_intake_before_destroy(app, monkeypatch):
+    ui = WindowBoundary()
+    states = []
+
+    def destroy():
+        with httpx.Client(trust_env=False, timeout=1) as client:
+            response = client.get(ui.origin + '/api/status')
+            states.append((response.status_code, response.json()['error_code']))
+        ui.destroyed = True
+
+    ui.destroy = destroy
+    monkeypatch.setattr(desktop, '_load_webview', lambda: ui)
+    assert desktop.run(app, port=0) == 0
+    assert states == [(503, 'desktop_closing')]
+    assert ui.destroyed
+    assert not app.repos.is_stopped()
