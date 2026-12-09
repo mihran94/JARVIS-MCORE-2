@@ -29,9 +29,10 @@ from ..core.errors import DeadlineExceeded, Refused, ToolFailed, UncertainEffect
 from ..core.redaction import redact
 from ..policy.engine import ActionGrant, PolicyEngine
 from ..policy.registry import ToolRegistry
-from ..storage.mapping import dumps, row_to_proposal
+from ..storage.mapping import dumps, row_to_proposal, row_to_result
 from ..storage.repositories import Repositories
 from ..tasks.models import ActionProposal, ActionStatus, TaskStatus
+from ..tasks.specialists import SNAPSHOT_PROVIDER, SNAPSHOT_TOOL, specialist_for
 from .base import ToolContext
 
 TERMINAL_ACTION_STATUSES = frozenset(
@@ -79,7 +80,8 @@ class ToolBroker:
         self._tool_guard = tool_guard
 
     # ------------------------------------------------------------------ dispatch
-    def dispatch(self, *, action_id: str, deadline_seconds: float, _mission_token: str | None = None) -> dict[str, Any]:
+    def dispatch(self, *, action_id: str, deadline_seconds: float, _mission_token: str | None = None,
+                 _revoked: Callable[[], bool] | None = None) -> dict[str, Any]:
         """Execute one action. Policy denials are recorded, not raised."""
         started = now()
         from ..missions.guards import task_permitted
@@ -135,7 +137,7 @@ class ToolBroker:
                 action_status=ActionStatus.UNCERTAIN,
             )
 
-        if self.repos.is_stopped():
+        if self.repos.is_stopped() or (_revoked is not None and _revoked()):
             return self._record(
                 proposal,
                 status='blocked',
@@ -191,6 +193,15 @@ class ToolBroker:
                 action_status=ActionStatus.FAILED,
             )
 
+        verified_observation = None
+        if spec.tool_id == SNAPSHOT_TOOL:
+            verified_observation = self._snapshot_observation(proposal, task_row['provider_id'])
+            if verified_observation is None:
+                return self._record(
+                    proposal, status='blocked', error_code='observation_missing',
+                    started=started, action_status=ActionStatus.CANCELLED,
+                )
+
         if decision.needs_approval:
             try:
                 self.approvals.consume(
@@ -210,10 +221,13 @@ class ToolBroker:
                     action_status=ActionStatus.CANCELLED,
                 )
 
+        specialist = specialist_for(proposal.tool_id)
+
         # Persist the claim in its own committed transaction BEFORE any effect, so a crash
         # can never return a claimed action to the approved pool.
         with self.repos.db.tx() as claim:
-            if self.repos.is_stopped() or not task_permitted(self.repos.db, proposal.task_id, _mission_token):
+            if (self.repos.is_stopped() or (_revoked is not None and _revoked())
+                    or not task_permitted(self.repos.db, proposal.task_id, _mission_token)):
                 raise Refused('Mission or emergency stop changed before dispatch')
             claim.execute('UPDATE actions SET status = ?, updated_at = ? WHERE action_id = ? AND status = ?',
                           (ActionStatus.RUNNING.value, now(), proposal.action_id, ActionStatus.APPROVED.value))
@@ -226,7 +240,8 @@ class ToolBroker:
                 action_id=proposal.action_id,
                 decision='allow',
                 reason=decision.reason,
-                metadata={'tool_id': proposal.tool_id, 'tool_version': proposal.tool_version},
+                metadata={'tool_id': proposal.tool_id, 'tool_version': proposal.tool_version,
+                          'specialist': specialist.name if specialist else None},
             )
 
         ctx = ToolContext(
@@ -239,9 +254,13 @@ class ToolBroker:
             # The tool sends this key with an external request, so a repeat can be
             # refused at the destination and a lost response can be reconciled.
             idempotency_key=proposal.idempotency_key,
+            verified_observation=verified_observation,
+            revoked=_revoked if spec.tool_id == SNAPSHOT_TOOL else None,
         )
 
         try:
+            if _revoked is not None and _revoked():
+                raise Refused('Emergency Stop revoked this action', code='emergency_stop')
             if self._tool_guard is not None:
                 self._tool_guard(proposal.tool_id)
             outcome = tool.run(args, ctx)
@@ -302,6 +321,36 @@ class ToolBroker:
             evidence=outcome.evidence,
             cost=outcome.cost,
         )
+
+    def _snapshot_observation(self, proposal: ActionProposal, provider_id: str | None) -> dict[str, Any] | None:
+        # This is not general store lookup. Both dependencies must belong to this
+        # exact task, match the pinned workflow, and have real verifier evidence.
+        if provider_id != SNAPSHOT_PROVIDER or proposal.seq != 3:
+            return None
+        rows = self.repos.actions_for_task(proposal.task_id)
+        if len(rows) != 3:
+            return None
+        merged = {}
+        for row, tool_id, arg, source, field in (
+            (rows[0], 'system.stats', 'observation_id', 'local_machine', 'stats'),
+            (rows[1], 'workspace.health', 'workspace_observation_id', 'local_workspace', 'workspace_health'),
+        ):
+            dependency_id = proposal.typed_args[arg]
+            if (row['action_id'] != dependency_id or row['tool_id'] != tool_id
+                    or row['tool_version'] != '1' or row['status'] != ActionStatus.SUCCEEDED.value):
+                return None
+            evidence = self.repos.evidence_for_action(dependency_id)
+            if (not evidence or not all(item['result'] == 'pass' for item in evidence)
+                    or not any(item['verifier'] == f'{tool_id}/1' and item['source'] == source for item in evidence)):
+                return None
+            result = self.repos.get_result(dependency_id)
+            if result is None or result['status'] != 'succeeded':
+                return None
+            data = row_to_result(result).output.get(field)
+            if not isinstance(data, dict) or not data:
+                return None
+            merged[field] = data
+        return merged
 
     # ------------------------------------------------------------------- recording
     def _record(

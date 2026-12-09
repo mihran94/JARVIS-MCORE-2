@@ -180,6 +180,7 @@ export interface ActionView {
   seq: number;
   tool_id: string;
   tool_version: string;
+  specialist?: string | null;
   typed_args: Record<string, unknown>;
   risk: string;
   target: string | null;

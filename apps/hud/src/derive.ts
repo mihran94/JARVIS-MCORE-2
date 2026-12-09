@@ -210,3 +210,17 @@ export function matchLocalCommand(text: string): LocalCommand | null {
   if (!trimmed) return null;
   return LOCAL_COMMANDS.find((command) => command.pattern.test(trimmed)) ?? null;
 }
+
+
+/** Match the exact, local snapshot recipe before any Gemini or attachment routing. */
+export function localSnapshotGoal(text: string): string | null {
+  const goal = text.normalize('NFC').trim()
+    .replace(/^(?:(?:hey|hi)\s+jarvis|ஹே\s+ஜார்விஸ்)(?:[\s,!:]+|$)/iu, '')
+    .trim().replace(/\s+/gu, ' ').replace(/[.!?]+$/u, '').toLowerCase();
+  return [
+    '/snapshot',
+    'check my pc and save a verified system snapshot',
+    'pc check panni verified system snapshot save pannu',
+    'கணினியைச் சரிபார்த்து உறுதிசெய்த கணினி நிலையைச் சேமி',
+  ].includes(goal) ? goal : null;
+}

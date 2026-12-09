@@ -20,19 +20,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from unicodedata import category
 
 from .core.clock import now
 from .core.errors import ValidationFailed
 from .voice.agent import STATUS_IGNORED, FixtureSpeaker, VoiceAgent, VoiceTurn
 from .voice.models import AudioChunk, ChunkKind
 
-#: The phrases that wake the agent. The first is the one the acoustic detector
-#: is configured with; the last is the Tamil spelling of the same signal.
-#:
-#: A Tamil word ends in a combining vowel sign, so a word boundary never matches
-#: inside one. These phrases are matched as whole substrings of the folded text.
+#: Supported typed/transcript wake phrases, independent of acoustic templates.
 WAKE_PHRASES: tuple[str, ...] = (
     'hey jarvis',
+    'hi jarvis',
     'ஹே ஜார்விஸ்',
 )
 
@@ -61,10 +59,29 @@ def folded(text: str) -> str:
     return ' '.join(text.casefold().split())
 
 
+def _token_character(char: str) -> bool:
+    # Unicode marks can be part of a word (including the final Tamil sign),
+    # even though Python's regex word boundary treats them as non-word chars.
+    kind = category(char)
+    return kind[0] in 'LMN' or kind == 'Pc'
+
+
+def _has_wake_phrase(text: str, phrase: str) -> bool:
+    start = text.find(phrase)
+    while start != -1:
+        end = start + len(phrase)
+        if (start == 0 or not _token_character(text[start - 1])) and (
+            end == len(text) or not _token_character(text[end])
+        ):
+            return True
+        start = text.find(phrase, start + 1)
+    return False
+
+
 def detect_wake(text: str, mode: str = 'auto') -> bool:
     """True when this turn carries the wake signal.
 
-    In 'auto' the phrase is looked for in the text. 'always' and 'never' are the
+    In 'auto' the phrase must use whole tokens. 'always' and 'never' are the
     owner's explicit override, and they are how a test proves the gate holds.
     """
     if mode not in WAKE_MODES:
@@ -74,7 +91,7 @@ def detect_wake(text: str, mode: str = 'auto') -> bool:
     if mode == 'never':
         return False
     haystack = folded(text)
-    return any(phrase in haystack for phrase in WAKE_PHRASES)
+    return any(_has_wake_phrase(haystack, phrase) for phrase in WAKE_PHRASES)
 
 
 def _transcript_chunks(text: str) -> tuple[AudioChunk, ...]:

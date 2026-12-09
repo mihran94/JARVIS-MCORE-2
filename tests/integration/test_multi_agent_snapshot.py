@@ -1,0 +1,150 @@
+"""Production entry point: use the same session API as the desktop HUD."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from threading import Barrier
+
+import pytest
+
+from jarvis.app import App
+from jarvis.core.errors import InvalidState, Refused
+from jarvis.tasks.specialists import SNAPSHOT_TOOL
+
+GOAL = 'Check my PC and save a verified system snapshot'
+
+
+def request(client, csrf, path, body=None):
+    return client.post(path, headers={'X-Jarvis-CSRF': csrf}, json=body)
+
+
+def approve(client, csrf, action):
+    return request(client, csrf, f"/api/actions/{action['action_id']}/approve", {'action_hash': action['action_hash']})
+
+
+@pytest.mark.parametrize('goal', [
+    GOAL,
+    'PC check panni verified system snapshot save pannu!',
+    'கணினியைச் சரிபார்த்து உறுதிசெய்த கணினி நிலையைச் சேமி',
+])
+def test_local_owner_gates_verified_specialist_handoff(api_client, goal):
+    client, csrf = api_client
+    response = request(client, csrf, '/api/tasks', {'goal': goal})
+    assert response.status_code == 201
+    value = response.json()
+    task_id = value['task']['task_id']
+    assert value['task']['status'] == 'WAITING_APPROVAL'
+    assert value['task']['provider_id'] == 'local-workflow'
+    read, workspace, write = value['actions']
+    assert [action['specialist'] for action in value['actions']] == [
+        'Local diagnostics', 'Workspace inspection', 'File management',
+    ]
+    assert write['tool_id'] == SNAPSHOT_TOOL
+    assert write['typed_args']['observation_id'] == read['action_id']
+    assert write['typed_args']['workspace_observation_id'] == workspace['action_id']
+    destination = Path(write['target'])
+    assert not destination.exists()
+    assert request(client, csrf, f'/api/tasks/{task_id}/run').status_code >= 400
+    assert request(client, csrf, f"/api/actions/{write['action_id']}/approve", {'action_hash': '0' * 64}).status_code >= 400
+    assert not destination.exists()
+
+    assert approve(client, csrf, write).status_code == 200
+    finished = request(client, csrf, f'/api/tasks/{task_id}/run').json()
+    assert finished['task']['status'] == 'SUCCEEDED'
+    read, workspace, write = finished['actions']
+    assert write['approvals'][0]['consumed_at'] is not None
+    assert write['result']['output']['verified'] is True
+    assert json.loads(destination.read_text(encoding='utf-8')) == {
+        **read['result']['output'], **workspace['result']['output'],
+    }
+    assert all(action['evidence'][0]['result'] == 'pass' for action in (read, workspace, write))
+    assert request(client, csrf, f'/api/tasks/{task_id}/run').status_code >= 400
+
+
+def test_emergency_stop_then_fast_resume_never_dispatches_second_specialist(app, monkeypatch):
+    workflow = app.orchestrator.submit(GOAL)
+    write = workflow['actions'][-1]
+    app.orchestrator.approve_action(write['action_id'], write['action_hash'])
+    _, observer = app.registry.get('system.stats')
+    original = observer.run
+
+    def stop_after_observation(args, ctx):
+        outcome = original(args, ctx)
+        app.orchestrator.emergency_stop()
+        app.orchestrator.emergency_resume()
+        return outcome
+
+    monkeypatch.setattr(observer, 'run', stop_after_observation)
+    finished = app.orchestrator.run(workflow['task']['task_id'])
+    assert finished['task']['status'] == 'CANCELLED'
+    assert finished['task']['error_code'] == 'emergency_stop'
+    assert finished['actions'][0]['result']['status'] == 'succeeded'
+    assert finished['actions'][-1]['status'] == 'cancelled'
+    assert not Path(write['target']).exists()
+
+
+def test_snapshot_writer_rejects_direct_caller_and_unverified_result(app, monkeypatch):
+    with pytest.raises(Refused, match='pinned system snapshot'):
+        app.orchestrator.submit_typed_action(
+            tool_id=SNAPSHOT_TOOL, typed_args={'name': 'bad', 'observation_id': 'act_other'},
+        )
+    workflow = app.orchestrator.submit(GOAL)
+    write = workflow['actions'][-1]
+    app.orchestrator.approve_action(write['action_id'], write['action_hash'])
+    _, observer = app.registry.get('system.stats')
+    original = observer.run
+
+    def without_evidence(args, ctx):
+        result = original(args, ctx)
+        result.evidence.clear()
+        return result
+
+    monkeypatch.setattr(observer, 'run', without_evidence)
+    finished = app.orchestrator.run(workflow['task']['task_id'])
+    assert finished['task']['status'] == 'BLOCKED'
+    blocked = finished['actions'][-1]
+    assert blocked['result']['error_code'] == 'observation_missing'
+    assert blocked['approvals'][0]['consumed_at'] is None
+    assert not Path(write['target']).exists()
+
+
+def test_only_independent_reads_overlap_and_writer_waits(app, monkeypatch):
+    workflow = app.orchestrator.submit(GOAL)
+    write = workflow['actions'][-1]
+    app.orchestrator.approve_action(write['action_id'], write['action_hash'])
+    pending = Barrier(2, timeout=5)
+
+    def synchronized(original):
+        def probe(args, ctx):
+            pending.wait()
+            assert not Path(write['target']).exists()
+            return original(args, ctx)
+        return probe
+
+    for tool_id in ('system.stats', 'workspace.health'):
+        _, specialist = app.registry.get(tool_id)
+        monkeypatch.setattr(specialist, 'run', synchronized(specialist.run))
+    finished = app.orchestrator.run(workflow['task']['task_id'])
+    assert finished['task']['status'] == 'SUCCEEDED'
+    assert Path(write['target']).is_file()
+
+
+def test_verified_snapshot_and_approval_survive_restart_without_replay(data_root):
+    with App.open(data_root) as app:
+        workflow = app.orchestrator.submit(GOAL)
+        task_id = workflow['task']['task_id']
+        write = workflow['actions'][-1]
+        app.orchestrator.approve_action(write['action_id'], write['action_hash'])
+
+    with App.open(data_root) as app:
+        assert task_id in app.orchestrator.recover()['resumable']
+        assert not Path(write['target']).exists()
+        finished = app.orchestrator.run(task_id)
+        assert finished['task']['status'] == 'SUCCEEDED'
+        checksum = finished['actions'][-1]['result']['output']['sha256']
+
+    with App.open(data_root) as app:
+        assert app.orchestrator.get_task(task_id)['actions'][-1]['result']['output']['sha256'] == checksum
+        with pytest.raises(InvalidState):
+            app.orchestrator.run(task_id)

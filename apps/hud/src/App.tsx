@@ -10,7 +10,7 @@ import type {
   SystemStats,
   TaskView,
 } from './types';
-import { deriveCoreState, diskLoad, formatGpu, gpuLoad, matchLocalCommand, matchStudioConfirmation } from './derive';
+import { deriveCoreState, diskLoad, formatGpu, gpuLoad, localSnapshotGoal, matchLocalCommand, matchStudioConfirmation } from './derive';
 import { applyLook, loadLook, moduleOn, saveLook, type Look } from './design/look';
 import type { DockDrawerId } from './design/dock';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
@@ -399,7 +399,7 @@ export default function App() {
   }, [prepareEpisode]);
 
   const onSubmit = useCallback(
-    (raw: string) => {
+    (raw: string, source: 'text' | 'voice' = 'text') => {
       const text = raw.trim();
       if (!text) return;
 
@@ -425,7 +425,10 @@ export default function App() {
       }
 
       const id = ++turnSequence.current;
-      setTurns((current) => [...current, { id, prompt: text, reply: null }]);
+      setTurns((current) => [...current, {
+        id, prompt: text, reply: null, ...(source === 'voice' ? { source: 'microphone' as const } : {}),
+      }]);
+      const snapshotGoal = localSnapshotGoal(text);
       const reply = (message: string) => {
         setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
       };
@@ -546,7 +549,7 @@ export default function App() {
       }
 
       if (/^\/help$/i.test(text)) {
-        reply('/memory [search] opens private notes. /remember <note> saves a note locally. /attach previews files. /news shows cached BBC headlines. /windows lists window titles locally. /code <request> previews a coding prompt. Say “show tasks” to open the task queue.');
+        reply('/memory [search] opens private notes. /remember <note> saves a note locally. /attach previews files. /news shows cached BBC headlines. /snapshot plans a verified local system snapshot. /windows lists window titles locally. /code <request> previews a coding prompt. Say “show tasks” to open the task queue.');
         return;
       }
       if (/^\/(?:attach|files|folders)$/i.test(text)) {
@@ -597,7 +600,7 @@ export default function App() {
 
       void guarded(async () => {
         try {
-          if (chatMode) {
+          if (chatMode && !snapshotGoal) {
             if (!geminiReady) {
               reply('Gemini Chat is unavailable. Nothing was sent or queued. Select Task to use the local task planner.');
               return;
@@ -612,11 +615,11 @@ export default function App() {
             reply(response.text);
             return;
           }
-          if (attachmentsArmed) {
+          if (attachmentsArmed && !snapshotGoal) {
             reply('Select Gemini Chat with a verified Free tier key to send the staged files.');
             return;
           }
-          const result = await api.createTask(text, 'auto', 'text');
+          const result = await api.createTask(snapshotGoal ?? text, 'auto', source);
           setSelectedTaskId(result.task.task_id);
           setSelectedTask(result);
           const pending = result.actions.filter((action) => action.status === 'proposed').length;
@@ -797,6 +800,10 @@ export default function App() {
           geminiReady={geminiReady}
           lastVoiceTurn={lastVoiceTurn}
           onCommand={(prompt) => {
+            if (localSnapshotGoal(prompt)) {
+              onSubmit(prompt, 'voice');
+              return true;
+            }
             const command = matchLocalCommand(prompt);
             const confirmation = matchStudioConfirmation(prompt);
             if (!confirmation && command?.kind !== 'open-video-workspace' && command?.kind !== 'prepare-studio-episode' && command?.kind !== 'check-studio-episode' && command?.kind !== 'show-tool-report' && command?.kind !== 'open-computer-use') {

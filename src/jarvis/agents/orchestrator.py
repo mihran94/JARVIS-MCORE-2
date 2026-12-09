@@ -16,6 +16,7 @@ Three properties are enforced here and are covered by tests:
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict
 from ..core.clock import now
 from ..core.errors import NotFound, Refused
 from ..core.ids import new_id
+from ..policy.registry import ToolRegistry
 from ..tasks.models import RiskLevel
 from .gateway import PermissionGateway
 from .leases import Lease, LeaseManager
@@ -344,6 +346,10 @@ def build_agent_stack(
     *,
     owner_id: str = 'local-owner',
     executor: Callable[[GatewayRequest], dict[str, Any]] | None = None,
+    registry: ToolRegistry | None = None,
+    workspace: Path | None = None,
+    stopped: Callable[[], bool] | None = None,
+    stop_marker: Callable[[], int] | None = None,
     audit: Any = None,
     max_agents: int = DEFAULT_MAX_AGENTS,
     clock: Callable[[], float] = now,
@@ -357,6 +363,10 @@ def build_agent_stack(
     gateway = PermissionGateway(
         owner_id=owner_id,
         executor=executor,
+        registry=registry,
+        workspace=workspace,
+        stopped=stopped,
+        stop_marker=stop_marker,
         audit=audit,
         clock=clock,
     )
