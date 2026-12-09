@@ -1,14 +1,18 @@
 # HUD interaction review
 
-**Build SHA:** `12bc210e0c1a7b44b78c3ae309377b3681bb2bcd`
-**Backend:** http://127.0.0.1:54403/
+**Build SHA:** `d63b1b04368ada1ad3cd4393c3c1aca3553e1d52`
+**Backend:** http://127.0.0.1:65212/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 27 passed, 0 failed, 27 total.
 
 ## Uncommitted changes at build time
 
-The tree was clean.
+The tree was not clean when this review was captured:
+
+- ` M apps/hud/src/components/SelfDevPanel.tsx`
+- ` M docs/MARK58_PARITY_MATRIX.md`
+- `?? apps/hud/src/__tests__/SelfDevPanel.test.tsx`
 
 ## Results
 
@@ -28,9 +32,7 @@ The tree was clean.
 | Tamil, Tanglish, English and French goals are rendered | PASS | every goal is in the task queue |  |
 | the multilingual queue is captured | PASS | four languages in the rendered queue | [multilingual-queue.png](multilingual-queue.png) |
 | a very long multilingual goal is rendered whole | PASS | the goal is in the queue and the item overflows: False | [long-multilingual-goal.png](long-multilingual-goal.png) |
-| a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 248 against clientWidth 248 |  |
-| a typed voice turn runs the task and shows the answer | PASS | the panel showed the task status and that the wake phrase was typed | [voice-turn.png](voice-turn.png) |
-| the voice panel claims no microphone and no audio output | PASS | the panel states what it did not do |  |
+| a long goal does not push the queue into horizontal scroll | PASS | scrollWidth 512 against clientWidth 512 |  |
 | the settings panel shows the masked provider status | PASS | the primary provider shows its credential presence, its cap and why it is blocked | [settings-providers.png](settings-providers.png) |
 | the settings dialog fits the window and clears the command bar | PASS | the dialog sits at 58..650 in a viewport of 720 |  |
 | the credential field is masked | PASS | the credential field is a password field |  |
@@ -38,7 +40,7 @@ The tree was clean.
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 54403 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 65212 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 

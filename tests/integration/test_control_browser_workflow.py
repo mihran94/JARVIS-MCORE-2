@@ -222,7 +222,8 @@ def test_the_browser_workflow_runs_end_to_end_against_a_local_page(app, form_ser
     assert form_server.submissions == 1, 'the approved submission reached the page once'
 
     # 4. The result is read back and it is what the page actually reported.
-    task = _submit(app, 'control.browser_read', {'target': target, 'selector': '#result'})
+    result_url = task['actions'][0]['result']['output']['evidence']['url']
+    task = _submit(app, 'control.browser_read', {'target': _target(result_url), 'selector': '#result'})
     task = _run(app, task['task']['task_id'])
     read = task['actions'][0]
     assert read['status'] == 'succeeded'

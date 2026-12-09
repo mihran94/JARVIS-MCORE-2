@@ -131,6 +131,7 @@ class KnowledgeIndex:
         trust_clause = ''
         if not include_untrusted:
             trust_clause = " AND m.trust = 'trusted'"
+        private_clause = " AND m.category != 'private_note'"
         expiry_clause = ''
         if now is not None:
             expiry_clause = ' AND (m.expires_at IS NULL OR m.expires_at > ?)'
@@ -146,7 +147,7 @@ class KnowledgeIndex:
             'JOIN memory_chunks c ON c.chunk_id = t.chunk_id '
             'JOIN memory_items m ON m.memory_id = c.memory_id '
             f'WHERE t.term IN ({placeholders}) AND m.status IN ({status_marks})'
-            f'{trust_clause}{expiry_clause}{owner_clause}'
+            f'{trust_clause}{private_clause}{expiry_clause}{owner_clause}'
         )
         rows = self.db.query(sql, tuple(params))
         if not rows:
@@ -161,7 +162,7 @@ class KnowledgeIndex:
             self.db.scalar(
                 'SELECT COUNT(*) FROM memory_chunks c '
                 'JOIN memory_items m ON m.memory_id = c.memory_id '
-                f'WHERE m.status IN ({status_marks}){trust_clause}{expiry_clause}{owner_clause}',
+                f'WHERE m.status IN ({status_marks}){trust_clause}{private_clause}{expiry_clause}{owner_clause}',
                 tuple(corpus_params),
             )
             or 0

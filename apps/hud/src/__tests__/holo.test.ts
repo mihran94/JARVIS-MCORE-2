@@ -44,7 +44,7 @@ const tokensCss = readDesignFile('../design/tokens.css');
 const topBarSource = readDesignFile('../components/TopBar.tsx');
 const leftPanelSource = readDesignFile('../components/LeftPanel.tsx');
 const bottomBarSource = readDesignFile('../components/BottomBar.tsx');
-const compactCornerSource = readDesignFile('../components/CompactCorner.tsx');
+const settingsSource = readDesignFile('../components/SettingsDialog.tsx');
 
 /** The body of the block that opens at `openIndex`, braces matched. */
 function blockBody(css: string, openIndex: number): string {
@@ -175,8 +175,8 @@ describe('the holographic layer is wired into the HUD', () => {
   });
 
   it('reaches the surfaces the HUD actually renders', () => {
-    const sources = [topBarSource, leftPanelSource, bottomBarSource, compactCornerSource].join('\n');
-    for (const surface of ['topbar', 'panel', 'bottombar', 'settings-dialog', 'compact-corner']) {
+    const sources = [topBarSource, leftPanelSource, bottomBarSource, settingsSource].join('\n');
+    for (const surface of ['topbar', 'panel', 'bottombar', 'settings-dialog']) {
       expect(sources, `the HUD does not render .${surface}`).toContain(surface);
       expect(holoCss, `the layer does not style .${surface}`).toContain(`.${surface}`);
     }

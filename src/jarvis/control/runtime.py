@@ -107,7 +107,7 @@ class ControlRuntime:
 
         return capability_report(self)
 
-    def store_capture(self, record: dict[str, Any], *, label: str = 'capture') -> dict[str, Any]:
+    def store_capture(self, record: dict[str, Any]) -> dict[str, Any]:
         """Keep a capture in the approved workspace and describe it.
 
         The adapter writes the image into its own storage, because the adapter
@@ -123,13 +123,14 @@ class ControlRuntime:
         from ..core.hashing import digest_bytes
         from ..core.paths import assert_within
 
-        directory = self.workspace / 'captures'
+        directory = assert_within(self.workspace, self.workspace / 'captures')
         directory.mkdir(parents=True, exist_ok=True)
-        # The adapter already named the file; the label only names it when the
-        # adapter did not.
-        name = source.name if source.name else 'capture.png'
-        destination = assert_within(self.workspace, directory / name)
-        shutil.move(str(source), str(destination))
+        destination = assert_within(self.workspace, directory / source.name)
+        # Exclusive creation protects an existing owner file even if an adapter
+        # unexpectedly reuses a filename.
+        with source.open('rb') as image, destination.open('xb') as output:
+            shutil.copyfileobj(image, output)
+        source.unlink()
         payload = destination.read_bytes()
         return {
             'path': str(destination),
@@ -190,6 +191,8 @@ class ControlService:
         """
         adapter = self.runtime.adapter(adapter_id)
 
+        binding = self.runtime.sessions.lease.binding
+
         # First pass: session scope only, before a fresh observation is taken.
         decision = self.runtime.sessions.check_action(action, require_observation=False)
         if not decision.granted:
@@ -212,6 +215,11 @@ class ControlService:
                 ok=False,
                 error_code=decision.reason,
                 detail='the fresh observation does not match the approved target',
+            )
+
+        if self.runtime.sessions.lease.binding is not binding:
+            return ActionOutcome(
+                ok=False, error_code='control_lease_changed', detail='the original control lease ended',
             )
 
         try:
@@ -237,6 +245,12 @@ class ControlService:
                 ok=False, error_code='adapter_failed', detail=f'{type(exc).__name__}: {exc}', released=True
             )
 
+        if self.runtime.sessions.lease.binding is not binding:
+            return ActionOutcome(
+                ok=False, error_code='uncertain_effect',
+                detail='the control lease ended during dispatch; inspect the target before taking another action',
+            )
+
         if outcome.ok:
             self.runtime.sessions.consume_action(action)
             self.runtime.sessions.note_success(action)
@@ -253,10 +267,10 @@ class ControlService:
 
     def emergency_stop(self, *, actor: str = 'owner') -> dict[str, Any]:
         """Stop every adapter, end the session and release the lease."""
+        session = self.runtime.sessions.stop(reason=f'emergency_stop_by_{actor}')
         for adapter in self.runtime.adapters().values():
             with contextlib.suppress(Exception):
                 adapter.release_all()
-        session = self.runtime.sessions.stop(reason=f'emergency_stop_by_{actor}')
         return {
             'stopped': True,
             'session': session.model_dump(mode='json') if session else None,

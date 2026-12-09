@@ -150,4 +150,3 @@ def test_the_outcome_follows_the_task_not_the_turn():
     assert outcome_for('answered', 'FAILED') == 'blocked'
     assert outcome_for('ignored', None) == 'ignored'
     assert outcome_for('refused', None) == 'refused'
-

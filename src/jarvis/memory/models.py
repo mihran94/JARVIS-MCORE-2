@@ -38,6 +38,7 @@ class MemoryCategory(StrEnum):
     EPISODIC = 'episodic'
     TASK = 'task'
     WORKFLOW = 'workflow'
+    PRIVATE_NOTE = 'private_note'
 
 
 class MemorySource(StrEnum):

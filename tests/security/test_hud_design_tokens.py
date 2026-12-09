@@ -18,6 +18,7 @@ import pytest
 HUD = Path(__file__).resolve().parents[2] / 'apps' / 'hud' / 'src' / 'design'
 TOKENS_TS = HUD / 'tokens.ts'
 TOKENS_CSS = HUD / 'tokens.css'
+LOOK_TS = HUD / 'look.ts'
 
 
 def _read(path: Path) -> str:
@@ -126,3 +127,73 @@ def test_the_spacing_scale_is_on_a_four_pixel_rhythm() -> None:
     assert spacing, 'the spacing scale is empty'
     for name, value in spacing.items():
         assert value % 4 == 0, f'spacing {name} is not on the 4px rhythm'
+
+
+def _look_presets(text: str) -> list[tuple[str, str, str]]:
+    """The colour presets the LOOK drawer offers, as (id, accent, secondary)."""
+    block = re.search(
+        r'export const PALETTES: readonly PaletteChoice\[\] = \[(?P<body>.*?)\n\];', text, re.S
+    )
+    assert block, 'the palette list was not found in look.ts'
+    found: list[tuple[str, str, str]] = []
+    for line in block.group('body').splitlines():
+        match = re.search(
+            r"id: '([^']+)', label: '[^']*', accent: (COLOR\.\w+), secondary: (COLOR\.\w+)", line
+        )
+        if match:
+            found.append((match.group(1), match.group(2), match.group(3)))
+    return found
+
+
+def test_every_look_preset_meets_the_same_contrast_target() -> None:
+    """A preset may not lower the contrast the token inventory guarantees.
+
+    The colours are measured with the independent implementation of the WCAG formula
+    in this file, against the surfaces they are painted on, so a preset cannot quietly
+    become unreadable.
+    """
+    inventory = _colour_inventory(_read(TOKENS_TS))
+    presets = _look_presets(_read(LOOK_TS))
+    assert presets, 'no LOOK preset was found'
+    for identifier, accent, secondary in presets:
+        for token, role in ((accent, 'accent'), (secondary, 'secondary')):
+            assert token.startswith('COLOR.'), f'{identifier} uses {token}, which is not a token'
+            colour = inventory[token.split('.', 1)[1]]
+            on_surface = _contrast(colour, inventory['bgSurface'])
+            on_base = _contrast(colour, inventory['bgBase'])
+            assert on_surface >= 4.5, f'{identifier} {role} is {on_surface:.2f}:1 on a panel, below 4.5:1'
+            assert on_base >= 4.5, f'{identifier} {role} is {on_base:.2f}:1 on the ground, below 4.5:1'
+
+
+def test_the_look_colours_can_only_come_from_the_inventory() -> None:
+    """The LOOK model paints with colours the inventory knows, and with nothing else."""
+    text = _read(LOOK_TS)
+    inventory = _colour_inventory(_read(TOKENS_TS))
+    used = set(re.findall(r'COLOR\.(\w+)', text))
+    assert used, 'the LOOK model uses no token colour'
+    for token in used:
+        assert token in inventory, f'the LOOK model uses {token}, which the inventory does not carry'
+
+
+def test_the_still_motion_setting_really_stills_the_hud() -> None:
+    """The model may say 'still'; the stylesheet has to honour it.
+
+    The rule has to outrank the per-element animations, so it carries ``!important``.
+    """
+    styles = _read(HUD.parent / 'styles.css')
+    block = re.search(
+        r":root\[data-look-motion='still'\][^{]*\{(?P<body>[^}]*)\}", styles
+    )
+    assert block, "the stylesheet has no rule for the 'still' motion setting"
+    body = block.group('body')
+    assert 'animation: none !important' in body, 'the still setting does not stop the animations'
+    assert 'transition: none !important' in body, 'the still setting does not stop the transitions'
+
+
+def test_the_look_rules_are_all_driven_by_the_root_element() -> None:
+    """Every LOOK rule keys off the root, so one element carries the whole look."""
+    styles = _read(HUD.parent / 'styles.css')
+    selectors = re.findall(r"^:root\[data-look-[a-z-]+='[a-z]+'\][^{]*\{", styles, re.M)
+    assert selectors, 'the stylesheet carries no LOOK rule'
+    for selector in selectors:
+        assert selector.startswith(":root[data-look-"), f'a LOOK rule is not driven by the root: {selector}'

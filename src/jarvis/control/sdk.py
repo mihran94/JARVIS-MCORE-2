@@ -28,6 +28,7 @@ import time
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ..core.errors import Refused
@@ -41,6 +42,7 @@ SDK_OPERATIONS: tuple[str, ...] = (
     'inspect_window',
     'capture_window',
     'get_ui_tree',
+    'read_visual_text',
     'find_element',
     'ground_element',
     'click',
@@ -62,6 +64,7 @@ OBSERVATION_OPERATIONS: frozenset[str] = frozenset(
         'inspect_window',
         'capture_window',
         'get_ui_tree',
+        'read_visual_text',
         'find_element',
         'ground_element',
         'wait_for_element',
@@ -166,14 +169,24 @@ class ComputerUseEngine:
 
     def capture_window(self, target: ControlTarget | dict[str, Any]) -> dict[str, Any]:
         """Capture one target window. The image stays on this machine."""
+        binding = self.runtime.sessions.lease.binding
         self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
-        capture = getattr(adapter, 'capture_window', None)
+        capture = getattr(adapter, 'capture_window_wgc', None) or getattr(adapter, 'capture_window', None)
         if capture is None:
             raise Refused(
                 'This adapter cannot capture a window', code='capture_not_supported'
             )
+        self._require_binding(binding)
         record = capture(self._hwnd(target))
+        # A stop, expired lease or scope change during the native capture invalidates
+        # the result. Never return an image acquired under a revoked grant.
+        try:
+            self._confirm_read(target, binding)
+        except Refused:
+            if record.get('path'):
+                Path(record['path']).unlink(missing_ok=True)
+            raise
         self._hook('on_observe', {'operation': 'capture_window', 'path': record.get('path')})
         return record
 
@@ -185,6 +198,7 @@ class ComputerUseEngine:
         max_nodes: int = 400,
     ) -> dict[str, Any]:
         """The accessibility tree of one window."""
+        binding = self.runtime.sessions.lease.binding
         self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
         tree = getattr(adapter, 'get_ui_tree', None)
@@ -192,9 +206,24 @@ class ComputerUseEngine:
             raise Refused(
                 'This adapter cannot read an accessibility tree', code='ui_tree_not_supported'
             )
+        self._require_binding(binding)
         record = tree(self._hwnd(target), max_depth=max_depth, max_nodes=max_nodes)
+        self._confirm_read(target, binding)
         self._hook('on_observe', {'operation': 'get_ui_tree'})
         return record
+
+    def read_visual_text(self, target: ControlTarget | dict[str, Any]) -> dict[str, Any]:
+        """Read Windows OCR as untrusted text. It never authorises a visual click."""
+        binding = self.runtime.sessions.lease.binding
+        self._observe_target(target)
+        read = getattr(self.runtime.adapter(self.adapter_id), 'read_window_ocr', None)
+        if read is None:
+            raise Refused('Local window OCR is unavailable', code='ocr_unavailable')
+        self._require_binding(binding)
+        report = read(self._hwnd(target))
+        self._confirm_read(target, binding)
+        self._hook('on_observe', {'operation': 'read_visual_text', 'trusted': False})
+        return report
 
     def find_element(
         self,
@@ -205,6 +234,7 @@ class ComputerUseEngine:
         automation_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Find one element in a window, before any coordinate is used."""
+        binding = self.runtime.sessions.lease.binding
         self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
         find = getattr(adapter, 'find_element', None)
@@ -212,12 +242,14 @@ class ComputerUseEngine:
             raise Refused(
                 'This adapter cannot search for elements', code='element_search_not_supported'
             )
+        self._require_binding(binding)
         element = find(
             self._hwnd(target),
             name=name,
             control_type=control_type,
             automation_id=automation_id,
         )
+        self._confirm_read(target, binding)
         self._hook('on_observe', {'operation': 'find_element', 'found': element is not None})
         return element
 
@@ -257,8 +289,12 @@ class ComputerUseEngine:
         timeout: float = 10.0,
     ) -> dict[str, Any] | None:
         """Wait for an element to appear, and report None when it does not."""
-        deadline = time.monotonic() + max(0.0, float(timeout))
+        if not math.isfinite(timeout):
+            raise Refused('An element wait needs a finite timeout', code='invalid_wait_timeout')
+        deadline = time.monotonic() + max(0.0, timeout)
+        binding = self.runtime.sessions.lease.binding
         while True:
+            self._require_binding(binding)
             element = self.find_element(
                 target,
                 name=name,
@@ -284,13 +320,16 @@ class ComputerUseEngine:
         Nothing is reported as verified without a read: the document text and the
         window title are read from the window itself.
         """
+        binding = self.runtime.sessions.lease.binding
         observation = self._observe_target(target)
         adapter = self.runtime.adapter(self.adapter_id)
         window = observation.target
         actual_text: str | None = None
         reader = getattr(adapter, 'read_document_text', None)
-        if reader is not None and window.hwnd:
+        self._require_binding(binding)
+        if expected_text is not None and reader is not None and window.hwnd:
             actual_text = reader(int(window.hwnd))
+        self._confirm_read(target, binding)
         actual_title = observation.target.window_title
         checks: list[tuple[str, bool, Any, Any]] = []
         if expected_text is not None:
@@ -413,7 +452,17 @@ class ComputerUseEngine:
         task = self.orchestrator.submit_typed_action(
             tool_id=tool_id, typed_args=typed_args, source='computer_use'
         )
-        if str(task['task']['status']) != 'QUEUED':
+        status = str(task['task']['status'])
+        if status not in ('QUEUED', 'WAITING_APPROVAL'):
+            record = {
+                'status': status.lower(),
+                'task_id': task['task']['task_id'],
+                'error_code': task['task'].get('error_code'),
+                'detail': task['task'].get('error_detail'),
+            }
+            self._hook('on_post_action', record)
+            return record
+        if status == 'WAITING_APPROVAL':
             record = {
                 'status': 'awaiting_approval',
                 'task_id': task['task']['task_id'],
@@ -436,6 +485,8 @@ class ComputerUseEngine:
 
     def _require_session(self) -> None:
         """A window-scoped operation needs an active, consented session."""
+        if self.orchestrator is not None and self.orchestrator.repos.is_stopped():
+            raise Refused('Emergency Stop blocks observation', code='emergency_stopped')
         if self._session_state() != 'active':
             raise Refused(
                 'This operation needs an active control session',
@@ -450,25 +501,49 @@ class ComputerUseEngine:
         expiry, lease and budget guards. Reading never consumes an input action.
         """
         self._require_session()
+        binding = self.runtime.sessions.lease.binding
         window = self._as_target(target)
         action = ControlAction(kind=ControlActionKind.OBSERVE, target=window)
         self._check_observation_scope(action)
         adapter = self.runtime.adapter(self.adapter_id)
-        # Resolve caller claims against current adapter facts before observe() can
-        # read focused-control text. A supplied hwnd alone is not authority.
-        live = next((item for item in adapter.list_targets()
-                     if item.identity() == window.identity()), None)
-        if live is None or live.process_name != window.process_name or live.window_title != window.window_title:
-            raise Refused('The reviewed window identity changed', code='target_identity_mismatch')
+        live = self._live_window(window)
         self._check_observation_scope(ControlAction(kind=ControlActionKind.OBSERVE, target=live))
+        self._require_binding(binding)
         observation = adapter.observe(live)
+        self._confirm_read(window, binding)
         self._check_observation_scope(ControlAction(kind=ControlActionKind.OBSERVE, target=observation.target))
-        if observation.target.identity() != window.identity():
+        if not self._matches_window(window, observation.target):
             raise Refused('The observed window identity changed', code='target_identity_mismatch')
         age = time.time() - observation.observed_at
         if not math.isfinite(age) or age < 0 or age > self.runtime.sessions.max_observation_age:
             raise Refused('The window observation is stale', code='stale_observation')
         return observation
+
+    def _require_binding(self, binding: tuple[str, object] | None) -> None:
+        if self.runtime.sessions.lease.binding is not binding:
+            raise Refused('The original observation lease ended', code='observation_lease_changed')
+
+    def _confirm_read(self, target: ControlTarget | dict[str, Any], binding: tuple[str, object] | None) -> None:
+        window = self._as_target(target)
+        self._check_observation_scope(ControlAction(kind=ControlActionKind.OBSERVE, target=window))
+        self._require_binding(binding)
+        self._require_session()
+        live = self._live_window(window)
+        self._check_observation_scope(ControlAction(kind=ControlActionKind.OBSERVE, target=live))
+        self._require_binding(binding)
+
+    def _live_window(self, window: ControlTarget) -> ControlTarget:
+        adapter = self.runtime.adapter(self.adapter_id)
+        live = next((item for item in adapter.list_targets() if self._matches_window(window, item)), None)
+        if live is None:
+            raise Refused('The reviewed window identity changed', code='target_identity_mismatch')
+        return live
+
+    @staticmethod
+    def _matches_window(expected: ControlTarget, actual: ControlTarget) -> bool:
+        return (expected.identity(), expected.process_name, expected.window_title) == (
+            actual.identity(), actual.process_name, actual.window_title,
+        )
 
     def _check_observation_scope(self, action: ControlAction) -> None:
         decision = self.runtime.sessions.check_action(action, require_observation=False)

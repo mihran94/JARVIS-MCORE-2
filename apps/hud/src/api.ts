@@ -17,6 +17,7 @@ import type {
   ControlSession,
   ControlStatus,
   ControlTarget,
+  CodingPreview,
   ProviderSettings,
   ProviderSettingsRequest,
   SessionInfo,
@@ -94,7 +95,104 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export interface GeminiReply {
+  text: string;
+  input_text: string;
+  audio: string;
+  mime_type: string;
+  provider: string;
+  tier: string;
+  capture_closed: boolean;
+}
+
+export interface VoiceTurnStatus {
+  state: 'opening' | 'capturing' | 'waiting' | 'finished' | 'failed' | 'cancelled';
+  transcribed: boolean;
+  audio_ready: boolean;
+}
+
+interface GeminiStatus {
+  ready: boolean;
+  reason?: string;
+  phase?: 'listening' | 'thinking' | 'idle';
+  turn_id?: string;
+  last_voice_turn?: VoiceTurnStatus | null;
+  reply_audio?: { pcm: string; next_offset: number; more: boolean; interrupted: boolean; speech_ended_at_ms?: number | null };
+}
+
+export interface NewsSnapshot {
+  items: { headline: string; source: string; published_at: number | null; url: string | null }[];
+  updated_at: number | null;
+}
+
+export interface PrivateNote {
+  memory_id: string;
+  content: string;
+  updated_at: number;
+}
+
+export interface ChatAttachment {
+  name: string;
+  text: string;
+}
+
+export type EditorId = 'vscode' | 'notepad' | 'capcut' | 'aftereffects';
+export type MediaEditor = Extract<EditorId, 'capcut' | 'aftereffects'>;
+export interface SavedProject { name: string; folder: string; editor: EditorId }
+
 export const api = {
+  savedProjects: () => request<{ projects: SavedProject[] }>('/api/workbench/projects'),
+  saveProject: (body: SavedProject) => request<{ projects: SavedProject[] }>('/api/workbench/projects', {
+    method: 'PUT', body: JSON.stringify(body),
+  }),
+  removeProject: (name: string) => request<{ projects: SavedProject[] }>(
+    `/api/workbench/projects?name=${encodeURIComponent(name)}`, { method: 'DELETE' },
+  ),
+  exportEditorHandoff: (body: { title: string; target: MediaEditor; timeline: string }) =>
+    request<{ path: string }>('/api/workbench/media', { method: 'POST', body: JSON.stringify(body) }),
+  prepareStudioEpisode: () => request<{
+    title: string;
+    status: 'draft_verified' | 'flow_download_required' | 'capcut_edit_required';
+    clip_count: number;
+    missing_clips: string[];
+    restored_clips: string[];
+    subtitle_path: string;
+    capcut_directory: string;
+  }>('/api/workbench/episode/prepare', { method: 'POST' }),
+  requestFlow: (url: string) => request<{ task: { task_id: string } }>('/api/control/actions', {
+    method: 'POST', body: JSON.stringify({ tool_id: 'control.app_open',
+      typed_args: { app_id: 'chrome', flow_url: url } }),
+  }),
+  requestNotepad: () => request<{ task: { task_id: string } }>('/api/control/actions', {
+    method: 'POST', body: JSON.stringify({ tool_id: 'control.app_open', typed_args: { app_id: 'notepad' } }),
+  }),
+  news: () => request<NewsSnapshot>('/api/news'),
+  refreshNews: () => request<NewsSnapshot>('/api/news/refresh', { method: 'POST' }),
+  privateNotes: (query = '') => request<{ items: PrivateNote[] }>(
+    query ? '/api/memory/notes/search' : '/api/memory/notes',
+    query ? { method: 'POST', body: JSON.stringify({ query }) } : undefined,
+  ),
+  saveNote: (content: string, id?: string) => request<PrivateNote>(
+    id ? `/api/memory/notes/${encodeURIComponent(id)}` : '/api/memory/notes',
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify({ content }) },
+  ),
+  deleteNote: (id: string) => request<{ deleted: string }>(`/api/memory/notes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  geminiStatus: (audioTurn?: string, offset = 0) => request<GeminiStatus>(audioTurn
+    ? `/api/gemini/status?audio_turn=${encodeURIComponent(audioTurn)}&offset=${offset}`
+    : '/api/gemini/status'),
+  geminiTurn: (text: string, deviceId?: string, turnId?: string, live?: true, attachments?: ChatAttachment[]) => request<GeminiReply>('/api/gemini/turn', {
+    method: 'POST', body: JSON.stringify({text, device_id: deviceId ?? null, turn_id: turnId ?? null, live, attachments}),
+  }),
+  cancelGemini: (turnId: string) => request('/api/gemini/cancel', {method: 'POST', body: JSON.stringify({turn_id: turnId})}),
+
+  engineObserve: (adapterId: string, target: ControlTarget, operation: 'inspect' | 'tree' | 'capture' | 'ocr') =>
+    request<{result: Record<string, unknown>}>('/api/control/engine/observe', {
+      method: 'POST', body: JSON.stringify({adapter_id: adapterId, target, operation}),
+    }),
+  audioDevices: () => request<{devices: {device_id: string; name: string}[]; preferred_input: string | null}>('/api/voice/devices'),
+  checkMicrophone: (deviceId: string) => request<{passed: boolean; ended_closed: boolean}>('/api/voice/microphone/check', {
+    method: 'POST', body: JSON.stringify({device_id: deviceId}),
+  }),
   missions: () => request<{ missions: Mission[] }>('/api/missions'),
   createMission: (goal: string, checkpoints: string[]) =>
     request<Mission>('/api/missions', {
@@ -165,6 +263,16 @@ export const api = {
   // ---------------------------------------------------------------- providers
   providers: () =>
     request<{ providers: ProviderSettings[]; live_requests_possible: boolean }>('/api/providers'),
+  previewCodingDraft: (providerId: string, message: string) =>
+    request<CodingPreview>(
+      `/api/providers/${encodeURIComponent(providerId)}/coding-preview`,
+      { method: 'POST', body: JSON.stringify({ message }) },
+    ),
+  requestCodingDraft: (providerId: string, approvalId: string) =>
+    request<{ status: string; model: string | null; reply: string | null }>(
+      `/api/providers/${encodeURIComponent(providerId)}/coding-draft`,
+      { method: 'POST', body: JSON.stringify({ approval_id: approvalId }) },
+    ),
   updateProvider: (providerId: string, body: ProviderSettingsRequest) =>
     request<{ provider: ProviderSettings }>(`/api/providers/${encodeURIComponent(providerId)}`, {
       method: 'POST',

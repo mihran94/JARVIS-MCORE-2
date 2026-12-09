@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '../api';
@@ -33,6 +33,7 @@ const ROWS = [
     blocked_reason: '',
     is_primary: false,
   },
+  { provider_id: 'openai', title: 'OpenAI voice', credential: 'missing' as const, owner_enabled: false, transport_available: false, live_audio: true, languages: ['en'], spending_cap: 0, spent: 0, can_incur_charges: true, blocked_reason: 'no credential', is_primary: false },
 ];
 
 const SECRET = 'a-credential-value-that-must-not-be-shown';
@@ -73,9 +74,9 @@ describe('the provider settings panel', () => {
     stubApi();
     render(<ProviderSettings onNotice={() => {}} />);
     await waitFor(() => expect(screen.getByTestId('provider-gemini_live')).toBeInTheDocument());
-    expect(screen.getByText(/credential: missing/)).toBeInTheDocument();
-    expect(screen.getByText(/a request on this path can incur charges/)).toBeInTheDocument();
-    expect(screen.getByText(/blocked: no credential/)).toBeInTheDocument();
+    expect(screen.queryByTestId('provider-openai')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('provider-local')).not.toBeInTheDocument();
+    expect(screen.getByText('Coding & creative')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(SECRET);
   });
 
@@ -96,7 +97,7 @@ describe('the provider settings panel', () => {
     const field = document.querySelector('#key-gemini_live') as HTMLInputElement;
     fireEvent.change(field, { target: { value: SECRET } });
     await waitFor(() => expect(field.value).toBe(SECRET));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save the credential' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() =>
       expect(calls.some((call) => call.url.includes('/api/providers/gemini_live'))).toBe(true),
     );
@@ -110,6 +111,7 @@ describe('the provider settings panel', () => {
     const notices: string[] = [];
     render(<ProviderSettings onNotice={(kind, text) => notices.push(kind + ':' + text)} />);
     await waitFor(() => expect(screen.getByTestId('provider-gemini_live')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Advanced'));
     const cap = document.querySelector('#cap-gemini_live') as HTMLInputElement;
     fireEvent.change(cap, { target: { value: '-1' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save the cap' })[0]);
@@ -121,6 +123,17 @@ describe('the provider settings panel', () => {
     stubApi();
     render(<ProviderSettings onNotice={() => {}} />);
     await waitFor(() => expect(screen.getByTestId('provider-gemini_live')).toBeInTheDocument());
-    expect(screen.getByText(/Gemini Live \(Google\) \(primary\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Gemini Live · Primary/)).toBeInTheDocument();
   });
+});
+
+it('shows only the selected coding provider and sends nothing on selection', async () => {
+  const { calls } = stubApi();
+  render(<ProviderSettings onNotice={() => {}} />);
+  const dropdown = await screen.findByRole('combobox', { name: 'Add provider' });
+  fireEvent.change(dropdown, { target: { value: 'openai' } });
+  const selected = screen.getByTestId('provider-openai');
+  expect(within(selected).getByLabelText('API key for OpenAI')).toBeInTheDocument();
+  expect(screen.getByTestId('provider-gemini_live')).toBeInTheDocument();
+  expect(calls.every(call => call.body === undefined)).toBe(true);
 });

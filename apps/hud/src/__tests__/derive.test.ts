@@ -10,6 +10,7 @@ import {
   formatPercent,
   formatTime,
   matchLocalCommand,
+  matchStudioConfirmation,
 } from '../derive';
 import type { StatusResponse, TaskSummary } from '../types';
 
@@ -151,13 +152,34 @@ describe('matchLocalCommand', () => {
     expect(matchLocalCommand('stop all tasks')?.kind).toBe('stop-all');
   });
 
-  it('reports microphone and barge-in as unavailable rather than acting', () => {
-    expect(matchLocalCommand('mute microphone')?.kind).toBe('unavailable');
-    expect(matchLocalCommand('interrupt')?.kind).toBe('unavailable');
+  it('routes mute to closure and unmute to controls requiring a new click', () => {
+    expect(matchLocalCommand('mute microphone')?.kind).toBe('mute-voice');
+    expect(matchLocalCommand('interrupt')?.kind).toBe('mute-voice');
+    expect(matchLocalCommand('unmute microphone')?.kind).toBe('open-voice');
   });
 
   it('treats anything else as a goal', () => {
     expect(matchLocalCommand('check my PC and create a system report')).toBeNull();
     expect(matchLocalCommand('   ')).toBeNull();
   });
+});
+
+it('matches only the requested video workspace in Tamil and English', () => {
+  expect(matchLocalCommand('ஜார்விஸ், வீடியோ எடிட்டிங் திற.')?.kind).toBe('open-video-workspace');
+  expect(matchLocalCommand('Jarvis, open video workspace')?.kind).toBe('open-video-workspace');
+  expect(matchLocalCommand('download and export every video')).toBeNull();
+});
+
+it('accepts the observed Brio transcription without matching unrelated track commands', () => {
+  expect(matchLocalCommand('Jeeves, prepare the Kavalan track.')?.kind).toBe('prepare-studio-episode');
+  expect(matchLocalCommand('காவலன் தயார் செய்.')?.kind).toBe('prepare-studio-episode');
+  expect(matchLocalCommand('ஜார்விஸ், கேப்கட்டை ஓபன் பண்ணி டிராஃபை செக் பண்ணு.')?.kind).toBe('prepare-studio-episode');
+  expect(matchLocalCommand('prepare another track')).toBeNull();
+});
+
+it('requires a named studio confirmation and ignores ambiguous speech', () => {
+  expect(matchStudioConfirmation('காவலன் உறுதி.')).toBe('confirm');
+  expect(matchStudioConfirmation('Confirm Kavalan')).toBe('confirm');
+  expect(matchStudioConfirmation('காவலன் ரத்து')).toBe('cancel');
+  expect(matchStudioConfirmation('yes')).toBeNull();
 });

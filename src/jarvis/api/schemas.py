@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from ..control.models import ControlTarget
+
+
+class EngineObserveRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    adapter_id: str = Field(default='windows', min_length=1, max_length=64)
+    target: ControlTarget
+    operation: Literal['inspect', 'tree', 'capture', 'ocr'] = 'inspect'
 
 
 class SubmitTaskRequest(BaseModel):
@@ -13,6 +23,24 @@ class SubmitTaskRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=2000)
     locale: str = Field(default='en')
     source: str = Field(default='api')
+
+
+class MicrophoneCheckRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    device_id: str = Field(min_length=1, max_length=128)
+
+
+class MemoryNoteRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class MemoryNoteSearchRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+
+    query: str = Field(min_length=1, max_length=200)
 
 
 class ApproveActionRequest(BaseModel):
@@ -24,6 +52,56 @@ class ApproveActionRequest(BaseModel):
 class ErrorResponse(BaseModel):
     error_code: str
     message: str
+
+
+# ------------------------------------------------------------------------- dot
+class DotPreviewRequest(BaseModel):
+    """One owner-supplied private chat link and the owner's own goal.
+
+    The link is the only destination in the request. It is validated, never fetched
+    and never parsed.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    link: str = Field(min_length=1, max_length=2048)
+    goal: str = Field(default='', max_length=4000)
+    mission_id: str | None = Field(default=None, max_length=64)
+
+
+class DotOpenRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    link: str = Field(min_length=1, max_length=2048)
+
+
+class DotReplyRequest(BaseModel):
+    """A reply the owner pasted back from the private chat.
+
+    It is untrusted advice. The request never runs anything and never activates
+    anything; it asks for a review and, optionally, a throwaway worktree.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    handoff_id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=262144)
+    allowed_paths: list[str] = Field(default_factory=list)
+    task_id: str | None = Field(default=None, max_length=64)
+
+
+class DotFallbackRequest(BaseModel):
+    """The alternatives the owner may choose from.
+
+    A reported limit stops the run. Nothing is switched and nothing is retried here.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    reason: str = Field(default='the clarification was not answered', max_length=1000)
+    current_provider_id: str = Field(default='mock', max_length=64)
+    request_text: str = Field(default='', max_length=8000)
+    limit_reported: bool = False
 
 
 class SessionResponse(BaseModel):
@@ -185,3 +263,24 @@ class MobileBindRevokeRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     host: str = Field(min_length=1, max_length=255)
+
+
+class GeminiAttachment(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    name: str = Field(min_length=1, max_length=180)
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class GeminiTurnRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    turn_id: str | None = Field(default=None, min_length=1, max_length=64)
+    text: str = Field(default='', max_length=4000)
+    device_id: str | None = Field(default=None, min_length=1, max_length=256)
+    live: bool = False
+    attachments: list[GeminiAttachment] = Field(default_factory=list, max_length=8)
+
+
+class GeminiCancelRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    turn_id: str = Field(min_length=1, max_length=64)

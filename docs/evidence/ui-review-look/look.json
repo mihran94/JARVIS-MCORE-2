@@ -1,0 +1,13 @@
+{
+  "centre": "core",
+  "palette": "ember",
+  "accent": "#ffb020",
+  "panels": "hud",
+  "background": "hex",
+  "motion": "calm",
+  "glow": true,
+  "glass": true,
+  "parallax": true,
+  "scanlines": true,
+  "startUpBuild": true
+}

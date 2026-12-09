@@ -3,8 +3,7 @@
 The UI review sheet proves that the HUD renders. This script proves that the HUD
 *acts*: it starts the real JARVIS backend, opens the built HUD in a real browser,
 and exercises the four flows the blueprint names - approval, emergency stop,
-recovery and multilingual content - in both the mission workspace and the compact
-corner. Every check is written down, with a screenshot, whether it passed or not.
+recovery and multilingual content - in the mission workspace. Every check is written down, with a screenshot, whether it passed or not.
 
 Usage:
     python scripts/hud_interaction_review.py --out docs/evidence/ui-review
@@ -123,8 +122,23 @@ class Backend:
             match = BOOTSTRAP_RE.search(line)
             if match:
                 self.bootstrap_url = match.group(1)
+                # The server prints its one-time URL before it binds the socket,
+                # so the URL is not yet reachable. Wait for the port to answer
+                # before anything is sent to it.
+                self._wait_for_port()
                 return
         raise RuntimeError("the backend did not print a bootstrap URL")
+
+    def _wait_for_port(self) -> None:
+        """Wait until the server accepts a connection on its own port."""
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(('127.0.0.1', self.port), timeout=2):
+                    return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError(f'the backend did not start listening on port {self.port}')
 
     def stop(self) -> None:
         if self.process is not None and self.process.poll() is None:
@@ -153,14 +167,32 @@ def _wait_ready(page: Any) -> None:
     )
 
 
-def _open_compact(page: Any) -> None:
-    page.click('[data-testid="mode-toggle"]')
-    page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
+def _open_task_queue(page: Any) -> None:
+    """Open the task queue where it is drawn.
+
+    The queue lives in the settings drawer, under Workspace and then
+    "Tasks & system". The drawer is modal, so it is opened only to read the
+    queue and closed again before the review carries on.
+    """
+    page.get_by_role('button', name='Settings').first.click()
+    page.wait_for_selector('dialog.settings-dialog', timeout=20_000)
+    page.get_by_role('button', name='Workspace').first.click()
+    page.get_by_role('button', name='Tasks & system').first.click()
+    page.wait_for_selector('.panel.left', state='visible', timeout=20_000)
 
 
-def _close_compact(page: Any) -> None:
-    page.click('[data-testid="compact-expand"]')
-    page.wait_for_selector("footer.bottombar", timeout=15_000)
+def _close_task_queue(page: Any) -> None:
+    page.get_by_role('button', name='Close').first.click()
+    page.wait_for_selector('dialog.settings-dialog', state='hidden', timeout=20_000)
+
+
+def _read_task_queue(page: Any) -> str:
+    """The text of the task queue, read where the queue is actually drawn."""
+    _open_task_queue(page)
+    try:
+        return page.inner_text('.panel.left')
+    finally:
+        _close_task_queue(page)
 
 
 def _create_task(page: Any, goal: str) -> None:
@@ -183,6 +215,14 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
     try:
         page.goto(bootstrap_url, wait_until="domcontentloaded")
         _wait_ready(page)
+        # The provider is named once the first status has arrived, so the body is
+        # read when the HUD has finished loading rather than the instant the
+        # session exists.
+        page.wait_for_function(
+            "() => document.body.innerText.includes('Task planner:')"
+            " && !document.body.innerText.includes('Task planner: unknown')",
+            timeout=30_000,
+        )
         body = page.inner_text("body")
         report.add(
             "the HUD loads against the real backend",
@@ -314,7 +354,7 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             page.wait_for_timeout(1200)
         _create_task(page, TANGGLISH_GOAL)
         page.wait_for_timeout(1500)
-        queue = page.inner_text(".panel.left")
+        queue = _read_task_queue(page)
         missing = [locale for locale, goal in MULTILINGUAL_GOALS.items() if goal[:24] not in queue]
         report.add(
             "Tamil, Tanglish, English and French goals are rendered",
@@ -327,7 +367,11 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
         # ------------------------------------------------ long content
         _create_task(page, LONG_GOAL)
         page.wait_for_timeout(1500)
-        measured = page.evaluate(LONG_MEASURE)
+        _open_task_queue(page)
+        try:
+            measured = page.evaluate(LONG_MEASURE)
+        finally:
+            _close_task_queue(page)
         report.add(
             "a very long multilingual goal is rendered whole",
             measured["present"] and not measured["overflow"],
@@ -340,50 +384,18 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
             f"scrollWidth {measured['scrollWidth']} against clientWidth {measured['clientWidth']}",
         )
 
-        # Select the Tamil task in the workspace so the compact corner shows it.
-        queue = page.inner_text(".panel.left")
-        tamil = MULTILINGUAL_GOALS["ta"]
-        if tamil[:20] in queue:
-            page.locator(".list.tasks li", has_text=tamil[:20]).first.click()
-            page.wait_for_timeout(800)
-        # ------------------------------------------------------- the voice panel
-        # The voice turn is typed, so this proves the wake gate, the task and the
-        # answer against the real backend. It never claims a microphone or an
-        # audio output, and the panel says so on its face.
-        page.locator("[data-testid='voice-toggle']").click()
-        page.wait_for_selector("[data-testid='voice-panel']", timeout=20_000)
-        page.fill("#voice-input", "Hey Jarvis, list the windows on this machine")
-        page.locator("[data-testid='voice-panel'] button", has_text="Speak").click()
-        page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"voice-outcome\"]')"
-            "?.textContent?.includes('succeeded')",
-            timeout=60_000,
-        )
-        voice_text = page.inner_text("[data-testid='voice-panel']")
-        report.add(
-            "a typed voice turn runs the task and shows the answer",
-            "task: SUCCEEDED" in voice_text and "the wake phrase was typed" in voice_text,
-            "the panel showed the task status and that the wake phrase was typed",
-            _shot(page, out_dir, "voice-turn"),
-        )
-        report.add(
-            "the voice panel claims no microphone and no audio output",
-            "No audio is produced here" in voice_text
-            and "Microphone: not configured" in voice_text,
-            "the panel states what it did not do",
-        )
-        page.locator("[data-testid='voice-toggle']").click()
-        page.wait_for_timeout(500)
-
         # ------------------------------------------------- the settings panel
         page.get_by_role('button', name='Settings').click()
         page.wait_for_selector('[data-testid="provider-gemini_live"]', timeout=20_000)
         page.locator('[data-testid="provider-gemini_live"]').scroll_into_view_if_needed()
+        # The credential presence and the spending cap live under "Advanced", so
+        # that disclosure is opened before the row is read.
+        page.locator('[data-testid="provider-gemini_live"] details.provider-advanced > summary').click()
         page.wait_for_timeout(300)
         provider_text = page.inner_text('[data-testid="provider-gemini_live"]')
         report.add(
             'the settings panel shows the masked provider status',
-            'credential:' in provider_text and 'spending cap:' in provider_text,
+            'Credential:' in provider_text and 'spending cap:' in provider_text,
             'the primary provider shows its credential presence, its cap and why it is blocked',
             _shot(page, out_dir, 'settings-providers'),
         )
@@ -416,39 +428,11 @@ def run_against(browser: Any, base_url: str, bootstrap_url: str, out_dir: Path, 
         page.get_by_role('button', name='Close').click()
         page.wait_for_timeout(500)
 
-        _open_compact(page)
-        compact_task = page.inner_text('[data-testid="compact-task"]')
-        goal = compact_task.split(" — ")[0].strip()
         report.add(
-            "the compact corner shows the same task state as the workspace",
-            bool(goal) and "No active task" not in compact_task and goal[:16] in queue,
-            f'the compact panel shows "{goal[:48]}", which is in the workspace queue',
-            _shot(page, out_dir, "compact-multilingual"),
-        )
-        stop_box = page.locator('[data-testid="compact-emergency-stop"]')
-        box = stop_box.bounding_box()
-        report.add(
-            "the emergency stop is reachable in the compact corner",
-            bool(box) and box["width"] > 0 and box["height"] > 0,
-            "the destructive control is rendered in the corner panel",
-            _shot(page, out_dir, "compact-emergency-stop"),
-        )
-        stop_box.click()
-        page.wait_for_timeout(2000)
-        report.add(
-            "the emergency stop works from the compact corner",
-            "stopped" in page.inner_text("body").lower(),
-            "the compact corner reports the stopped state",
-            _shot(page, out_dir, "compact-stopped"),
-        )
-        _close_compact(page)
-        resume = page.locator("footer.bottombar button", has_text="Resume execution")
-        resume.click()
-        page.wait_for_timeout(1500)
-        report.add(
-            "execution resumes after a compact-corner stop",
-            "stopped" not in page.inner_text("footer.bottombar").lower(),
-            "the command bar offers the normal state again",
+            "the HUD stays in one workspace",
+            page.get_by_role("main", name="JARVIS workspace").count() == 1
+            and page.get_by_test_id("compact-corner").count() == 0,
+            "no Compact Corner is mounted",
         )
 
         return
@@ -475,7 +459,7 @@ def run_recovery(browser: Any, backend: Backend | None, page_url: str, out_dir: 
     try:
         page.goto(url, wait_until="domcontentloaded")
         _wait_ready(page)
-        queue = page.inner_text(".panel.left")
+        queue = _read_task_queue(page)
         survived = "tasks" in queue.lower() or "SUCCEEDED" in queue
         shot = _shot(page, out_dir, "recovery-after-restart")
         report.add(

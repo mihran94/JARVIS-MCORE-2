@@ -117,6 +117,8 @@ export interface AuditChain {
 export interface StatusResponse {
   provider: string;
   profile: string;
+  /** The version of the running build. */
+  version?: string;
   providers: ProviderInfo[];
   stopped: boolean;
   stopped_at: number | null;
@@ -271,6 +273,7 @@ export interface ProviderSettings {
   spent: number;
   /** True when a request on this path can be billed. */
   can_incur_charges: boolean;
+  free_tier_verified?: boolean;
   /** Why the provider cannot be used, in the owner's words. Empty when it can. */
   blocked_reason: string;
   is_primary: boolean;
@@ -281,6 +284,21 @@ export interface ProviderSettingsRequest {
   spending_cap?: number;
   credential?: string;
   clear_credential?: boolean;
+}
+
+/**
+ * A coding request the server recorded. `text` is exactly what will be sent, so the
+ * owner reads the server's copy rather than a local approximation of it.
+ */
+export interface CodingPreview {
+  approval_id: string;
+  provider_id: string;
+  destination: string;
+  text: string;
+  /** What was removed from the request before it was recorded. */
+  redactions: string[];
+  sent: boolean;
+  note: string;
 }
 
 // --------------------------------------------------------------------- control
@@ -521,4 +539,3 @@ export interface VoiceTurnRecord {
   audio_written: boolean;
   reason: string;
 }
-

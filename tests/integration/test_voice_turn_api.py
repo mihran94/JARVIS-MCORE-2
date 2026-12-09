@@ -112,4 +112,3 @@ def test_the_command_does_not_exit_zero_when_the_wake_gate_held(tmp_path):
     result = command(root, 'voice', 'turn', '--text', 'list the windows on this machine')
     assert result.returncode == 1, result.stdout
     assert json.loads(result.stdout)['outcome'] == 'ignored'
-

@@ -103,4 +103,3 @@ their own approval requirement, and the report says so instead of pretending.
   ledger remembers, and the rule that a simulated run proves nothing.
 * `tests/unit/test_control_compatibility.py` - the vocabulary and the rule that
   only a live exercise may say `supported`.
-

@@ -212,7 +212,8 @@ class WindowsAdapter:
 
     adapter_id = 'windows'
 
-    def __init__(self) -> None:
+    def __init__(self, *, native_pointer: bool = False) -> None:
+        self.native_pointer = native_pointer
         self._pressed_keys: list[str] = []
         self._pressed_buttons: list[str] = []
         self._last_pointer: tuple[int, int] | None = None
@@ -281,20 +282,20 @@ class WindowsAdapter:
                 if right - left < 120 or bottom - top < 80:
                     return True
                 _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                process_name = ''
-                try:
-                    import psutil
+                import psutil
 
-                    process_name = psutil.Process(pid).name()
-                except Exception:
-                    process_name = ''
+                process = psutil.Process(pid)
+                process_name = process.name()
+                # Window re-enumeration must preserve identity, even after its title
+                # changes. Process birth time separates recycled PID/HWND pairs.
+                created = process.create_time()
                 app_id = canonical_app_id(process_name or None, title)
                 status, note = classify(app_id, title, process_name, title)
                 if status == 'blocked':
                     return True
                 targets.append(
                     ControlTarget(
-                        target_id=new_id('tgt'),
+                        target_id=f'win:{pid}:{hwnd}:{created.hex()}',
                         app_id=app_id,
                         kind='window',
                         pid=int(pid),
@@ -355,6 +356,62 @@ class WindowsAdapter:
         except Exception as exc:
             raise UncertainEffect('Notepad launch was dispatched but verification stopped; do not retry') from exc
         raise UncertainEffect('Notepad launch was dispatched but no unique new window was verified; inspect before retry')
+
+    def launch_flow(self, url: str, check_dispatch: Callable[[], None],
+                    check_active: Callable[[], None]) -> ControlTarget:
+        """Open an approved HTTPS Flow URL in the installed Chrome profile."""
+        import psutil
+        from pywinauto import Desktop
+
+        from ..tools import AppOpenArgs
+
+        AppOpenArgs(app_id='chrome', flow_url=url)
+        candidates = [
+            Path(os.environ[var]) / 'Google' / 'Chrome' / 'Application' / 'chrome.exe'
+            for var in ('ProgramFiles', 'ProgramFiles(x86)') if os.environ.get(var)
+        ]
+        executable = next((path.resolve() for path in candidates if path.is_file()), None)
+        if executable is None:
+            raise Refused('A reviewed Chrome installation was not found', code='chrome_unavailable')
+        existing = {target.hwnd for target in self.list_targets() if target.app_id == 'chrome'}
+        check_dispatch()
+        try:
+            subprocess.Popen(
+                [str(executable), '--new-window', url], cwd=executable.parent,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                shell=False,
+            )
+        except OSError as exc:
+            raise Refused('Windows refused to open Chrome', code='chrome_launch_refused') from exc
+
+        deadline = time.monotonic() + 8
+        try:
+            while time.monotonic() < deadline:
+                check_active()
+                opened = [target for target in self.list_targets() if target.app_id == 'chrome'
+                          and target.hwnd not in existing]
+                if len(opened) > 1:
+                    break
+                if opened:
+                    target = opened[0]
+                    if Path(psutil.Process(target.pid).exe()).resolve() != executable:
+                        break
+                    window = Desktop(backend='uia').window(handle=target.hwnd)
+                    addresses = [
+                        field for field in window.descendants(control_type='Edit')
+                        if field.element_info.automation_id == 'view_1012'
+                        and field.element_info.name == 'Address and search bar'
+                    ]
+                    if len(addresses) == 1:
+                        address = addresses[0].get_value().strip().rstrip('/')
+                        if address in {url.rstrip('/'), url.removeprefix('https://').rstrip('/')}:
+                            self._assert_window_identity(target)
+                            check_active()
+                            return target.model_copy(update={'url': url})
+                time.sleep(0.15)
+        except Exception as exc:
+            raise UncertainEffect('Chrome was launched but the approved Flow address could not be verified') from exc
+        raise UncertainEffect('Chrome was launched but the approved Flow address could not be verified')
 
     def _assert_window_identity(self, target: ControlTarget) -> None:
         # Adapted from legacy automation/input.py's actual-process focus check.
@@ -711,8 +768,10 @@ class WindowsAdapter:
             return ''
         try:
             buffer = win32gui.PyMakeBuffer((length + 1) * 2)
-            win32gui.SendMessage(handle, win32con.WM_GETTEXT, length + 1, buffer)
-            return buffer[:length].decode('utf-16-le', errors='replace')
+            copied = int(win32gui.SendMessage(handle, win32con.WM_GETTEXT, length + 1, buffer))
+            if not 0 < copied <= length:
+                return None
+            return bytes(buffer[:copied * 2]).decode('utf-16-le', errors='replace')
         except Exception:
             return None
 
@@ -1215,6 +1274,51 @@ class WindowsAdapter:
             ),
         }
 
+    def capture_window_wgc(self, hwnd: int) -> dict[str, Any]:
+        """Capture exactly one measured window through Windows.Graphics.Capture."""
+        import win32gui
+        import win32process
+
+        from ...core.hashing import digest_bytes
+        from ...core.paths import checked_directory
+        from .wgc import capture_png
+
+        if not win32gui.IsWindow(hwnd) or win32gui.IsIconic(hwnd):
+            raise Refused('The capture target is unavailable or minimised', code='wgc_target_unavailable')
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        geometry = win32gui.GetWindowRect(hwnd)
+        payload, width, height = capture_png(int(hwnd), int(pid))
+        if (not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid
+                or win32gui.GetWindowRect(hwnd) != geometry):
+            raise Refused('The capture target changed; its frame was discarded', code='wgc_target_changed')
+        storage = checked_directory(self._capture_storage(), create=True)
+        path = storage / f'window-{new_id("cap")}.png'
+        with path.open('xb') as output:
+            output.write(payload)
+        return {
+            'path': str(path), 'sha256': digest_bytes(payload), 'width': width, 'height': height,
+            'method': 'windows_graphics_capture', 'occluded_supported': True,
+            'coordinate_mapping_verified': False,
+            'note': 'One local window frame; minimised, protected and resized targets may be refused. No upload.',
+        }
+
+    def read_window_ocr(self, hwnd: int) -> dict[str, Any]:
+        """Local Windows OCR; no vendor receives the window image or its text."""
+        import win32gui
+        import win32process
+
+        from .wgc import read_ocr
+
+        if not win32gui.IsWindow(hwnd) or win32gui.IsIconic(hwnd):
+            raise Refused('OCR target is unavailable', code='ocr_target_unavailable')
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        geometry = win32gui.GetWindowRect(hwnd)
+        report = read_ocr(int(hwnd), int(pid))
+        if (not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid
+                or win32gui.GetWindowRect(hwnd) != geometry):
+            raise Refused('OCR target changed; its text was discarded', code='ocr_target_changed')
+        return report
+
     @staticmethod
     def _print_window(hwnd: int, hdc: int) -> bool:
         """Use the pointer-width-safe User32 ABI, independent of pywin32 exports."""
@@ -1293,13 +1397,27 @@ class WindowsAdapter:
             if kind in ('click', 'double_click', 'right_click'):
                 if geometry is None or action.x is None or action.y is None:
                     return ActionOutcome(ok=False, error_code='missing_coordinates', detail='click needs x and y')
-                if not geometry.contains(action.x, action.y):
+                if geometry != observation.target.geometry:
+                    return ActionOutcome(ok=False, error_code='target_geometry_changed', detail='the window moved or resized')
+                if not (0 <= action.x < geometry.width and 0 <= action.y < geometry.height):
                     return ActionOutcome(
                         ok=False, error_code='coordinates_outside_target', detail='the point is outside the window'
                     )
                 absolute = (geometry.left + action.x, geometry.top + action.y)
                 button = 'right' if kind == 'right_click' else 'left'
-                if kind == 'double_click':
+                if self.native_pointer:
+                    from . import sendinput
+
+                    events = [sendinput.mouse_move(*absolute, virtual=self.virtual_screen())]
+                    for _ in range(2 if kind == 'double_click' else 1):
+                        events.extend([sendinput.mouse_button(button, down=True), sendinput.mouse_button(button, down=False)])
+                    if sendinput.send_events(events) != len(events):
+                        # A partial SendInput may already have pressed a button. Try
+                        # release once, report uncertainty and never replay the click.
+                        with contextlib.suppress(Exception):
+                            sendinput.send_events([sendinput.mouse_button(button, down=False)])
+                        raise UncertainEffect('Windows accepted only part of the native pointer input')
+                elif kind == 'double_click':
                     mouse.double_click(button=button, coords=absolute)
                 else:
                     mouse.click(button=button, coords=absolute)
@@ -1308,13 +1426,20 @@ class WindowsAdapter:
             elif kind == 'scroll':
                 if action.x is None or action.y is None:
                     return ActionOutcome(ok=False, error_code='missing_coordinates', detail='scroll needs x and y')
-                absolute = (geometry.left + action.x, geometry.top + action.y) if geometry else (action.x, action.y)
+                if (geometry is None or geometry != observation.target.geometry
+                        or not (0 <= action.x < geometry.width and 0 <= action.y < geometry.height)):
+                    return ActionOutcome(ok=False, error_code='coordinates_outside_target', detail='scroll needs a point in the unchanged window')
+                absolute = (geometry.left + action.x, geometry.top + action.y)
                 mouse.scroll(coords=absolute, wheel_dist=int(action.scroll_amount or 0))
             elif kind == 'drag':
                 if None in (action.x, action.y, action.dx, action.dy):
                     return ActionOutcome(ok=False, error_code='missing_coordinates', detail='drag needs x, y, dx, dy')
                 if geometry is None:
                     return ActionOutcome(ok=False, error_code='missing_geometry', detail='drag needs window geometry')
+                if (geometry != observation.target.geometry
+                        or not (0 <= action.x < geometry.width and 0 <= action.y < geometry.height)
+                        or not (0 <= action.x + action.dx < geometry.width and 0 <= action.y + action.dy < geometry.height)):
+                    return ActionOutcome(ok=False, error_code='coordinates_outside_target', detail='drag must stay inside the unchanged window')
                 mouse.press(button='left', coords=(geometry.left + action.x, geometry.top + action.y))
                 self._pressed_buttons.append('left')
                 mouse.move(coords=(geometry.left + action.x + action.dx, geometry.top + action.y + action.dy))
@@ -1366,6 +1491,8 @@ class WindowsAdapter:
                 self._target_hwnd = target.hwnd
             else:
                 return ActionOutcome(ok=False, error_code='unsupported_action', detail=f'{kind} is not supported here')
+        except UncertainEffect:
+            raise
         except Refused as exc:
             # A refusal keeps its own code, so the reason stays machine-readable.
             return ActionOutcome(ok=False, error_code=exc.code, detail=str(exc))

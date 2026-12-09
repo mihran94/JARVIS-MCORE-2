@@ -6,6 +6,7 @@ interface LeftPanelProps {
   status: StatusResponse | null;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
+  onNavigate?: (label: string) => void;
 }
 
 function Metric({ label, value, level }: { label: string; value: string; level?: number }) {
@@ -135,7 +136,7 @@ function TaskQueue({
               }}
             >
               <div className="row-head">
-                <span className="task-goal">{task.goal}</span>
+                <span className="task-goal" title={task.goal}>{task.goal}</span>
                 <span className="badge" data-s={task.status}>
                   {task.status}
                 </span>
@@ -169,9 +170,21 @@ function ResourceSection({ status }: { status: StatusResponse | null }) {
   );
 }
 
-export function LeftPanel({ system, status, selectedTaskId, onSelectTask }: LeftPanelProps) {
+export function LeftPanel({ system, status, selectedTaskId, onSelectTask, onNavigate }: LeftPanelProps) {
   return (
     <section className="panel left" aria-label="System and queue">
+      {onNavigate && (
+        <details className="intelligence-navigation">
+          <summary>Intelligence navigation</summary>
+          <nav aria-label="Intelligence navigation">
+            {['Overview', 'AI Intelligence', 'Live Voice', 'Automation', 'Active Missions',
+              'Personal Assistant', 'Applications', 'Coding Agent', 'Files and Workspace',
+              'Communication', 'News and Research', 'System Monitoring', 'Activity History', 'Settings']
+              .map((label) => <button type="button" className="btn" key={label}
+                onClick={() => onNavigate(label)}>{label}</button>)}
+          </nav>
+        </details>
+      )}
       {/* The queue comes first: the tasks are what the owner watches, and with the
           metrics above it the queue fell below the fold of a short panel, so the
           status of a task was cut in half. */}

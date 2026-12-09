@@ -15,10 +15,10 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..core.clock import now
-from ..core.errors import Refused, ToolFailed
+from ..core.errors import Refused, ToolFailed, UncertainEffect
 from ..core.hashing import digest_bytes
 from ..core.ids import new_id
 from ..core.redaction import redact
@@ -99,7 +99,7 @@ class CaptureArgs(BaseControlArgs):
     owner keeps it and the audit trail can point at it.
     """
 
-    label: str = Field(default='capture', max_length=40)
+    label: str = Field(default='capture', min_length=1, max_length=40, pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
 
 
 class CommandRunArgs(BaseModel):
@@ -117,11 +117,21 @@ class CommandRunArgs(BaseModel):
 
 
 class AppOpenArgs(BaseModel):
-    """No executable path, command line, arguments, or URL can enter this tool."""
+    """Fixed native launchers with no user-supplied executable or arguments."""
 
     model_config = ConfigDict(extra='forbid')
 
-    app_id: Literal['notepad']
+    app_id: Literal['notepad', 'chrome']
+    flow_url: str | None = Field(
+        default=None, max_length=100,
+        pattern=r'^https://flow\.google\.com/(?:project/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$',
+    )
+
+    @model_validator(mode='after')
+    def require_reviewed_destination(self) -> AppOpenArgs:
+        if (self.flow_url is not None) != (self.app_id == 'chrome'):
+            raise ValueError('Chrome needs an exact Google Flow destination. Notepad takes no URL.')
+        return self
 
 
 class NotepadSaveArgs(BaseModel):
@@ -169,6 +179,8 @@ class _ControlTool(Tool):
         action = self.build_action(args)
         service = ControlService(self.runtime)
         outcome = service.execute(action, adapter_id=getattr(args, 'adapter_id', None))
+        if outcome.error_code == 'uncertain_effect':
+            raise UncertainEffect(outcome.detail, code='uncertain_effect')
         if not outcome.ok:
             raise Refused(
                 f'{outcome.error_code or "control_failed"}: {outcome.detail}',
@@ -238,12 +250,21 @@ class CaptureTool(_ControlTool):
                 'This adapter cannot capture the screen; nothing was captured',
                 code='capture_not_supported',
             )
+        binding = self.runtime.sessions.lease.binding
         observation = adapter.observe(args.target)
+        if observation.target.identity() != action.target.identity():
+            raise Refused('The reviewed window changed', code='target_identity_mismatch')
+        decision = self.runtime.sessions.check_action(action, require_observation=False)
+        if not decision.granted or self.runtime.sessions.lease.binding is not binding:
+            raise Refused('The approved capture session ended', code='control_lease_changed')
         hwnd = int(observation.target.hwnd or 0)
         if not hwnd:
             raise Refused('The target has no window to capture', code='capture_no_window')
         record = capture(hwnd, label=str(args.label or 'capture'))
-        kept = self.runtime.store_capture(record, label=str(args.label or 'capture'))
+        if self.runtime.sessions.lease.binding is not binding:
+            raise Refused('The approved capture session ended during capture', code='uncertain_effect')
+        self.runtime.sessions.consume_action(action)
+        kept = self.runtime.store_capture(record)
         evidence = EvidenceRecord(
             evidence_id=new_id('evd'),
             action_id=ctx.action_id,
@@ -623,7 +644,7 @@ class AppOpenTool(_ControlServiceTool):
     spec = ToolSpec(
         tool_id='control.app_open',
         version='1',
-        title='Open Windows Notepad and verify its new window',
+        title='Open a reviewed Windows application and verify its new window',
         risk=RiskLevel.R2,
         effects=('open_reviewed_windows_app',),
         args_model=AppOpenArgs,
@@ -636,13 +657,16 @@ class AppOpenTool(_ControlServiceTool):
         if session is None or session.state != 'active':
             raise Refused('No active control session', code='no_active_control_session')
         if not session.covers_app(args.app_id) or not session.covers_category('window'):
-            raise Refused('Session needs Notepad and Window scope', code='app_open_outside_scope')
+            raise Refused(f'Session needs {args.app_id} and Window scope', code='app_open_outside_scope')
+        if args.flow_url and not session.covers_origin(origin_of_download(args.flow_url)):
+            raise Refused('Session needs Google Flow origin scope', code='app_open_outside_scope')
+        binding = sessions.lease.binding
 
         def check_active() -> None:
             current = sessions.current()
             if (
                 current is None or current.state != 'active' or current.session_id != session.session_id
-                or sessions.lease.holder != session.session_id
+                or sessions.lease.holder != session.session_id or sessions.lease.binding is not binding
             ):
                 raise Refused('The original control session is not active', code='app_open_session_changed')
             ctx.check_deadline()
@@ -656,10 +680,13 @@ class AppOpenTool(_ControlServiceTool):
 
         check_active()
         adapter = self.runtime.adapters().get('windows')
-        launch = getattr(adapter, 'launch_notepad', None)
+        launch = getattr(adapter, 'launch_flow' if args.flow_url else 'launch_notepad', None)
         if launch is None:
             raise Refused('Windows app launch is unavailable', code='windows_launch_unavailable')
-        target = launch(check_dispatch, check_active)
+        target = (
+            launch(args.flow_url, check_dispatch, check_active)
+            if args.flow_url else launch(check_dispatch, check_active)
+        )
         evidence = EvidenceRecord(
             evidence_id=new_id('evd'),
             action_id=ctx.action_id,
@@ -670,7 +697,10 @@ class AppOpenTool(_ControlServiceTool):
             checksum=None,
             verifier='control.app_open/1',
             result='pass',
-            detail='Observed one new Notepad window belonging to the process launched for this action.',
+            detail=(
+                'Observed one new Chrome window at the approved Google Flow URL.'
+                if args.flow_url else 'Observed one new Notepad window belonging to the process launched for this action.'
+            ),
         )
         return ToolOutcome(
             output={
@@ -990,7 +1020,8 @@ def scope_target_for(tool_id: str, typed_args: dict[str, Any]) -> str:
       fresh file the save will create, and the same permitted-root check applies.
     """
     if tool_id == 'control.app_open':
-        return scope_token(AppOpenArgs.model_validate(typed_args).app_id)
+        launch = AppOpenArgs.model_validate(typed_args)
+        return scope_token(launch.app_id, origin_of_download(launch.flow_url) if launch.flow_url else None)
     if tool_id == 'control.command_run':
         return scope_token(MACHINE_SCOPE_APP_ID)
     if tool_id == 'control.browser_download':

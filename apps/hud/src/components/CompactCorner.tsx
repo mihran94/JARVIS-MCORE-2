@@ -2,12 +2,19 @@ import { useState } from 'react';
 
 import type { CoreState, TaskSummary } from '../types';
 import { CORNERS, type Corner } from '../design/placement';
-import { LocalCamera } from './LocalCamera';
+import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
+import { LocalDevices } from './LocalDevices';
+import { ChatTranscript, type ChatTurn } from './ChatTranscript';
+import { CoreLens } from './TopBar';
+import { SettingsButton } from './SettingsDialog';
 
 interface CompactCornerProps {
   corner: Corner;
   onCornerChange: (corner: Corner) => void;
   onExpand: () => void;
+  onOpenVoice: () => void;
+  turns: ChatTurn[];
+  onOpenSettings: () => void;
   state: CoreState;
   detail: string;
   stopped: boolean;
@@ -16,6 +23,9 @@ interface CompactCornerProps {
   cameraEnabled?: boolean;
   task: TaskSummary | null;
   notice: { kind: 'ok' | 'warn' | 'error'; text: string } | null;
+  geminiReady?: boolean;
+  chatMode?: boolean;
+  onChatMode?: (enabled: boolean) => void;
   onSubmit: (text: string) => void;
   onEmergencyStop: () => void;
 }
@@ -27,18 +37,13 @@ const CORNER_LABEL: Record<Corner, string> = {
   'top-left': 'Top left',
 };
 
-/**
- * The compact corner assistant.
- *
- * The same task and session state drives this and the full workspace, so a task
- * that is running in one is running in the other. Nothing here is allowed to imply
- * that the microphone is capturing: the microphone is not configured, and the panel
- * says so in words.
- */
 export function CompactCorner({
   corner,
   onCornerChange,
   onExpand,
+  onOpenSettings,
+  onOpenVoice,
+  turns,
   state,
   detail,
   stopped,
@@ -47,6 +52,9 @@ export function CompactCorner({
   cameraEnabled = false,
   task,
   notice,
+  geminiReady = false,
+  chatMode = false,
+  onChatMode,
   onSubmit,
   onEmergencyStop,
 }: CompactCornerProps) {
@@ -58,7 +66,8 @@ export function CompactCorner({
 
   return (
     <div
-      className="compact-corner"
+      className={`compact-corner ${OVERLAY_FRAME_CLASS}`}
+      {...overlayFrameAttribute()}
       data-corner={corner}
       data-state={state}
       data-testid="compact-corner"
@@ -67,17 +76,18 @@ export function CompactCorner({
     >
       <header className="compact-header">
         <div className="compact-head">
-          <span className="brand-mark" aria-hidden="true" />
+          <CoreLens state={state} />
           <span className="compact-name">JARVIS M-CORE</span>
-          <span className="pill" data-state={state === 'disconnected' ? 'danger' : 'ok'}>
+          <span className="pill" data-state={stopped || state === 'paused' || state === 'disconnected' ? 'danger' : 'ok'}>
             {state.toUpperCase()}
           </span>
+          <SettingsButton onClick={onOpenSettings} />
         </div>
 
-        <p className="compact-privacy">No audio captured — the microphone is not configured.</p>
+        <p className="compact-privacy">No audio captured outside your explicit local microphone check.</p>
       </header>
       <div className="compact-content" data-testid="compact-content">
-
+        <ChatTranscript turns={turns} />
         <p className="compact-task" data-testid="compact-task" aria-live="polite">
           {taskLine}
         </p>
@@ -89,40 +99,23 @@ export function CompactCorner({
           </div>
         ) : null}
 
-        <LocalCamera enabled={cameraEnabled && !stopped && !stopPending} />
-        <div className="compact-actions">
-          <button
-            type="button"
-            className="btn"
-            disabled
-            aria-disabled="true"
-            title="No microphone is configured, so no audio is captured"
-          >
-            Mic: not configured
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled
-            aria-disabled="true"
-            title="Stop speaking needs a live voice provider"
-          >
-            Stop speaking: not configured
-          </button>
-      </div>
-      <div className="compact-corners" role="group" aria-label="Assistant corner">
-        {CORNERS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className="chip"
-            aria-pressed={name === corner}
-            onClick={() => onCornerChange(name)}
-          >
-            {CORNER_LABEL[name]}
-          </button>
-        ))}
-      </div>
+        <LocalDevices enabled={cameraEnabled && !stopped && !stopPending} />
+        <div className="corner-picker">
+          <h2>Assistant corner</h2>
+          <div className="compact-corners" role="group" aria-label="Assistant corner">
+            {CORNERS.map((name) => (
+              <button
+                key={name}
+                type="button"
+                className="chip"
+                aria-pressed={name === corner}
+                onClick={() => onCornerChange(name)}
+              >
+                {CORNER_LABEL[name]}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
       <footer className="compact-dock" data-testid="compact-dock">
         <form
@@ -146,8 +139,13 @@ export function CompactCorner({
             maxLength={2000}
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder="Type a goal"
+            placeholder="Message JARVIS"
           />
+        {geminiReady && <select className="chat-mode" aria-label="Command mode" value={chatMode ? 'chat' : 'task'}
+          onChange={(event) => onChatMode?.(event.target.value === 'chat')}>
+          <option value="chat">Gemini Chat</option><option value="task">Task</option>
+        </select>}
+          <button type="button" className="btn voice-trigger" aria-haspopup="dialog" onClick={onOpenVoice}>Voice</button>
           <button type="submit" className="btn primary" disabled={busy || stopPending || value.trim().length === 0}>
             Send
           </button>

@@ -73,6 +73,8 @@ def test_native_boundary_uses_real_auth_and_stops_owned_server(app, monkeypatch,
     assert app.control.sessions.current().state == 'stopped'
     assert app.voice.conversation.state.value == 'ended'
     assert ui.destroyed is True
+    assert ui.kwargs['resizable'] is True
+    assert ui.kwargs.get('maximized', False) is False
     assert ui.settings['ALLOW_FILE_URLS'] is False
     assert ui.settings['ALLOW_DOWNLOADS'] is False
     assert 'token=' not in capsys.readouterr().out
@@ -134,3 +136,56 @@ def test_missing_native_dependency_has_actionable_error(monkeypatch):
         desktop._load_webview()
     assert exc.value.code == 'desktop_dependencies'
     assert 'setup_desktop.cmd' in exc.value.message
+
+
+def test_websocket_shutdown_is_not_reported_as_an_error(app):
+    """Closing the app must not log an unhandled cancellation.
+
+    The shell stops the server while a HUD websocket is still waiting for its
+    next event. The server cancels that wait, and the handler must treat the
+    cancellation as the normal end of a connection rather than letting it
+    escape as an unhandled ASGI exception.
+    """
+    import asyncio
+
+    from jarvis.api.auth import SESSION_COOKIE
+    from jarvis.api.server import create_app
+
+    api = create_app(app, port=8765, serve_hud=False)
+    bootstrap = api.state.auth.issue_bootstrap()
+    redeemed = api.state.auth.redeem_bootstrap(bootstrap)
+    assert redeemed is not None, 'the bootstrap token was not redeemed'
+    session_token = redeemed[0]
+
+    class FakeWebSocket:
+        def __init__(self) -> None:
+            self.headers = {'host': '127.0.0.1:8765', 'origin': 'http://127.0.0.1:8765'}
+            self.cookies = {SESSION_COOKIE: session_token}
+
+        async def accept(self) -> None:
+            return None
+
+        async def send_json(self, payload: object) -> None:
+            return None
+
+        async def close(self, code: int = 1000) -> None:
+            return None
+
+    endpoint = None
+    for route in api.routes:
+        if getattr(route, 'path', None) == '/ws/events':
+            endpoint = route.endpoint
+            break
+    assert endpoint is not None, 'the events websocket route is missing'
+
+    async def exercise() -> None:
+        task = asyncio.create_task(endpoint(FakeWebSocket()))
+        await asyncio.sleep(0.2)
+        assert api.state.hub.subscriber_count == 1, 'the websocket did not subscribe'
+        task.cancel()
+        # The handler swallows the cancellation, so the task ends quietly and
+        # the subscriber is released.
+        await asyncio.wait_for(task, timeout=5)
+
+    asyncio.run(exercise())
+    assert api.state.hub.subscriber_count == 0, 'the websocket did not unsubscribe'

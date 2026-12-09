@@ -1,5 +1,31 @@
 # Selective JARVIS-AI capability adaptation
 
+## JARVIS-M desktop comparison
+
+The owner-supplied local JARVIS-M checkout at `8f0141e` is the reference for
+this pass. M-CORE's existing native window, data store and approval broker
+remain the entry points.
+
+| Area in JARVIS-M | M-CORE status and next integration |
+|---|---|
+| Native HUD, Tamil/Tanglish Gemini Live, mic and interrupt | M-CORE already provides these using the verified Free tier route and preserves its own conversation controls. |
+| Private memory page and local commands | This pass adds save, search, edit and delete under Settings, an explicit transcript-to-note draft, and local `/memory` and `/remember` commands. Private notes stay out of automatic planner and provider prompts. |
+| News and quick commands | The existing BBC cache is available from the typed `/news` command. Refresh remains an explicit HUD action. |
+| Desktop tasks and approvals | M-CORE already has scoped control sessions, exact approvals, Stop and a verifier. Extend app-specific capabilities through that broker. Each live Windows application needs its own acceptance. |
+| File/folder attachments and saved projects | This pass adds local preview of bounded UTF-8 files or folders and explicit one-message sharing through Gemini Chat. Saved project profiles and editor shortcuts still need integration through scoped project permissions. |
+| Creative tools, business drafts and personal services | Settings includes local CapCut SRT export, an After Effects caption composition script, and business draft templates. Live media import, rendering, publication, inbox drafts, backups and device workflows require separate verification. |
+
+This comparison covers the supplied checkout. It does not import owner
+databases, credentials, installers or legacy runtime state.
+
+## Settings workbench
+
+- **Saved projects** keeps owner-entered name, folder and editor bookmarks in local application data. Copy a path into the editor and use the read-only installation inventory to check availability. The Notepad shortcut requests the existing scoped, exact-approval action.
+- **Video editors** accepts caption rows as `start | end | text`. It writes a CapCut SRT or an After Effects JSX to a new folder under the configured workspace. The JSX creates a separate editable 1080p caption composition when run manually. Import your footage in the editor.
+- **Business drafts** prepares editable Fiverr replies, gig listings, delivery or revision notes and website updates from local templates. Drafts are ready to review and copy in the HUD.
+
+## Earlier JARVIS-AI planner and control integration
+
 Date: 2026-12-05. M-CORE base: `aa3882a019d85492ff26ce2d78bde416b4e45d1c`.
 The owner authorised selective reuse from JARVIS-AI. This updates the earlier
 blueprint restriction on legacy source reuse; the independent M-CORE HUD, private

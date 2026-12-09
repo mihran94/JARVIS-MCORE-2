@@ -396,20 +396,19 @@ class BrowserAdapter:
                 continue
         return targets
 
-    def _page_for(self, target: ControlTarget) -> Any:
+    def _page_for(self, target: ControlTarget, *, initial: bool = False) -> Any:
         context = self._ensure_browser()
-        for page in context.pages:
-            try:
-                if page.url == target.url or target.url is None:
-                    return page
-            except Exception:
-                continue
-        if context.pages:
-            return context.pages[-1]
-        # A fresh context holds no page yet. The navigation is what creates the
-        # first one, so the adapter opens it here instead of refusing every
-        # first navigation with "no page matches the target".
-        return context.new_page()
+        matches = [page for page in context.pages if target.url and page.url == target.url]
+        if len(matches) == 1:
+            return matches[0]
+        if not matches and initial:
+            # Only the initial isolated blank document can be used to navigate
+            # to a new address. Never choose an unrelated existing tab.
+            if not context.pages:
+                return context.new_page()
+            if len(context.pages) == 1 and context.pages[0].url == 'about:blank':
+                return context.pages[0]
+        raise UnsupportedTarget('no unique browser page matches the reviewed target')
 
     @staticmethod
     def _wait_for_document(page: Any) -> None:
@@ -426,7 +425,7 @@ class BrowserAdapter:
 
     # -------------------------------------------------------------- observation
     def observe(self, target: ControlTarget) -> Observation:
-        page = self._page_for(target)
+        page = self._page_for(target, initial=True)
         focused = None
         try:
             focused = page.evaluate(
@@ -447,12 +446,14 @@ class BrowserAdapter:
 
     # -------------------------------------------------------------------- input
     def perform(self, action: ControlAction, observation: Observation) -> ActionOutcome:
+        kind = action.kind.value
         try:
-            page = self._page_for(action.target)
+            page = self._page_for(action.target, initial=kind == 'browser_navigate')
+            if page.url != observation.target.url:
+                raise UnsupportedTarget('the browser document changed after it was reviewed')
         except UnsupportedTarget as exc:
             return ActionOutcome(ok=False, error_code='no_page', detail=str(exc))
 
-        kind = action.kind.value
         try:
             if kind == 'browser_navigate':
                 if not action.url:

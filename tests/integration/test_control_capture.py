@@ -116,3 +116,24 @@ def test_a_capture_of_an_app_outside_the_session_is_refused(app, simulator):
         app.orchestrator.approve_action(action['action_id'], action['action_hash'])
     result = app.orchestrator.run(result['task']['task_id'])
     assert result['actions'][0]['status'] != 'succeeded'
+
+
+def test_capture_label_cannot_name_another_directory(app, simulator):
+    from jarvis.control.tools import CaptureArgs
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        CaptureArgs(target=window_target(simulator), label='../outside')
+
+
+def test_capture_storage_does_not_replace_an_existing_file(app, tmp_path):
+    source = tmp_path / 'record.png'
+    source.write_bytes(b'new')
+    destination = Path(app.workspace) / 'captures' / source.name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(b'existing')
+
+    with pytest.raises(FileExistsError):
+        app.control.store_capture({'path': str(source)})
+    assert destination.read_bytes() == b'existing'
+    assert source.read_bytes() == b'new'

@@ -1,0 +1,1 @@
+Try extracting the counter into its own module first. Keep the public name the same so the existing callers do not change, and add a test that the counter starts at zero again after a reset.

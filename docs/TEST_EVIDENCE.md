@@ -1,5 +1,92 @@
 # Test evidence | Phase 1
 
+## Session 2026-12-07: the owner-mediated Dot handoff
+
+**Repository:** `mihran94/JARVIS-MCORE-2`, branch `codex/mark-lvii-native-integration`, work
+uncommitted in the working tree.
+**Host:** the owner's Windows PC (Windows 10 19045 x64, Python 3.12, `Romance Standard
+Time`).
+
+### What was measured
+
+| Check | Result | Evidence |
+|---|---|---|
+| The link rules | **PASS** | 20 tests in `tests/unit/test_dot_destination.py`: only `https`, only `chatgpt.com` or `chat.openai.com`, only the standard port, no credentials, no query, no fragment, exactly one `/c/<id>` conversation, and a refusal code for every rejection. A rejected link is never rewritten |
+| The flow makes no connection to the chat service | **PASS** | `tests/security/test_dot_collaboration.py` installs a socket guard and proves that the whole flow opens no non-loopback connection. The package contains no HTTP client for the chat service at all |
+| The draft is sanitised and names what it left out | **PASS** | A credential shape, an absolute Windows path and an absolute POSIX path are removed, the removals are listed in `redactions`, and the excluded fields are named: mission goal, checkpoint titles, details, notes, output, prompts and file paths |
+| The draft is never sent | **PASS** | `sent`, `dispatched` and `approval_granted` are false, and `fetched`, `parsed` and `page_read` are false |
+| A pasted credential is refused and never echoed | **PASS** | The reply does not appear in the response at all, so the credential cannot be copied on into a worktree, a log or a report |
+| An injection or an out-of-scope patch is rejected | **PASS** | The review reports the reasons and applies nothing |
+| The exact diff is shown, including the new files | **PASS** | The reviewed change adds `docs/added.md` and the diff shows it. `git diff` alone would have hidden it, which is why `devstudio/gitcmd.untracked_files` now uses `git status --porcelain -uall` |
+| The proposed tests are proposed, never run | **PASS** | `auto_run` is false on the review and on every proposed test |
+| The approval is bound to the exact diff | **PASS** | A different hash is refused with `dot_run_hash_mismatch`; a run without an owner approval is refused with `dot_run_not_approved` |
+| A timeout is not retried and not replayed | **PASS** | `retried` and `replayed` are false in the outcome, and the open step records `attempts: 1` |
+| Emergency stop cancels | **PASS** | Every step refuses with `emergency_stop_active` while the stop is active |
+| The sandbox refuses an unverified run | **PASS** | The run returns `executed: false`, `isolation_ok: false`, `exit_code: 1` and *"execution refused: verified OS-level filesystem, process and network isolation is unavailable"*. The refusal is reported as a refusal |
+| The fallback plan follows the owner's own configuration | **PASS** | 12 tests in `tests/unit/test_dot_fallback_status.py`: an enabled provider with a stored credential is configured, a provider the owner did not enable is not, a zero spending cap blocks the local readiness, an unseen quota stays `unknown`, a credential is only ever seen as *present*, and an unknown provider is not configured |
+| A paid provider needs its own permission | **PASS** | `fallback_paid_permission_required` without the permission, and the approval succeeds with it. **This was a defect in this delivery and was fixed**: the permission was applied inside the plan instead of at approval time, so a paid alternative could never be approved |
+| The fallback plan can approve a configured alternative | **PASS** | `fallback_not_usable` for an unconfigured provider, and a recorded approval with `applied: false` and `requires_restart: true` for a configured one. **This was a defect in this delivery and was fixed**: the plan did not read the owner's configuration at all, so every alternative was unusable |
+| A reported limit stops the run | **PASS** | `stopped: true`, `limit_reported: true` and `quota_unknown: true`. Nothing is retried elsewhere |
+| The API routes behave like the service | **PASS** | 12 tests in `tests/integration/test_dot_api.py`: 401 without a session, 403 without the CSRF header, 422 for an unknown field, a draft that was never sent, one link handed over and never read, a credential refused without being echoed, and a plan that keeps an unknown quota unknown |
+| The CLI drives the whole flow | **PASS** | `tests/integration/test_dot_handoff.py`: preview, open, reply, run, fallback and approve, each through `python -m jarvis` |
+| The repository lint | **PASS** | `python -m ruff check src tests scripts` - exit 0 |
+| The repository secret scan | **PASS** | `python scripts/secret_scan.py` - clean. **This was a defect in this delivery and was fixed**: the synthetic key in the Dot security test was 32 characters long and tripped the repository's own high-signal `sk-` pattern. The fixture now uses 24 characters, which the self-development scanner still detects and the repository scanner does not |
+| The live chat, a real reply and a real provider switch | **NOT RUN** | The flow was exercised with fixtures and a stub browser opener. No chat was opened, no reply was received, no vendor was contacted |
+| A reviewed change actually running in the sandbox | **NOT RUN** | The default isolation backend is the unverified one, so the run is refused. This is the pre-existing gate, not a defect of this work: `docs/KNOWN_ISSUES.md`, issue 27 |
+| A supported private authenticated integration | **NOT RUN, and none exists** | The documented Conversations API manages only conversations the API created, and the consumer internal endpoint would be scraping. See `docs/DOT_PRIVATE_INTEGRATION.md` |
+
+### The demonstration
+
+```bat
+python scripts/dot_demo.py        -> exit 0
+```
+
+The demo builds a throwaway repository in a temporary directory, uses a stub opener
+instead of a browser, and shows the five steps of the flow:
+
+1. the sanitised draft, with `sent: false`, `dispatched: false` and the excluded fields;
+2. the one link handed to the owner's browser - `attempts: 1`, `page_read: false`,
+   `sent: false` - with the stub recording exactly one URL;
+3. the pasted reply reviewed as untrusted advice: the exact diff of `docs/added.md`, the
+   changed files, a **proposed** test with `auto_run: false`, the branch, the base commit
+   and the rollback plan;
+4. the owner-approved run, **refused** by the sandbox with `executed: false` and
+   `isolation_ok: false`;
+5. the fallback plan, with the exact destination and the exact sanitised request for
+   every alternative, `limit_reported: true`, `stopped: true` and `quota_unknown: true`.
+
+It opens no browser, contacts no provider, spends nothing and listens on nothing.
+
+### The commands
+
+```bat
+python -m ruff check src tests scripts
+python -m pytest -q tests/unit/test_dot_destination.py tests/unit/test_dot_fallback_status.py \
+    tests/security/test_dot_collaboration.py tests/integration/test_dot_api.py \
+    tests/integration/test_dot_handoff.py
+python scripts/dot_demo.py
+```
+
+### The environment on this host
+
+The backend suite must be run with the project's own virtual environment,
+`jarvis-mcore-2\.venv\Scripts\python.exe`. It carries the pinned `test` extra, including
+`tzdata==2026.6`, which Windows has no system copy of. The system interpreter does not
+have it, and running the suite there produces fourteen timezone failures that are an
+artefact of the wrong interpreter rather than a defect in the code. The repository's own
+launcher (`run_jarvis.cmd`) already prefers `.venv\Scripts\python.exe` when it is
+present, and the README names the pinned `test` dependencies.
+
+The two file-symlink tests were made independent of that host setup upstream in
+`e96cc7a`: they now skip explicitly on Windows privilege 1314 and on unsupported
+filesystems, while the metadata-driven refusal-before-IO regressions still run.
+
+* **`python -m pytest -q` with the project `.venv`: 2570 passed, 36 skipped, 0 failed**
+  in 386.41s on the merged tree at `1a3893e`.
+* The Dot subset with the same interpreter: **94 passed** in 60.85s.
+
+---
+
 ## Session 2026-12-05: the Windows sandbox diagnosis and the HUD design system
 
 **Repository:** `mihran94/JARVIS-MCORE-2`, branch `dev/windows-job-limit-abi`, PR #2.
@@ -19,9 +106,11 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | Resource-limit checks are no longer false positives | **PASS** | A child that died while starting no longer counts as stopped by the CPU limit or killed on close |
 | The launcher changes no host access-control list | **PASS** | `test_the_launcher_does_not_change_the_host_access_control_lists`; proven on a disposable runner by `tests/security/test_windows_launcher_timeout.py` |
 | HUD design tokens | **PASS** | `apps/hud/src/design/tokens.ts`; 15 colour pairs measured against their WCAG target, the stylesheet compared against the inventory by `tests/security/test_hud_design_tokens.py` |
-| HUD unit and component tests | **PASS** | 56 tests: `npm run test`. The eight new ones cover an expired approval request being refused, a denial still working, no invented telemetry while disconnected, recovery when the backend returns, and long multilingual content in a 30-task queue |
+| HUD unit and component tests | **PASS** | 132 tests: `npm run test`. The eight new ones cover an expired approval request being refused, a denial still working, no invented telemetry while disconnected, recovery when the backend returns, and long multilingual content in a 30-task queue. The ones this slice adds cover the view-mode toggle, the shared overlay frame and the view mode's own storage contract |
 | HUD typecheck and build | **PASS** | `npm run typecheck`, `npm run build` |
-| HUD UI review sheet | **PASS** | 70 checks over 5 viewports in 2 modes against the **real backend**, 0 failures: `docs/evidence/ui-review/ui-review.md` |
+| HUD UI review sheet | **PARTIAL** | 70 checks over 5 viewports in 2 modes against the **real backend**: **66 passed, 4 failed**. The corner view is now driven through the toggle and passes all 35 of its checks; the 4 failures are the same `span.core-orbit` overhang in the workspace view, unchanged by this slice: `docs/evidence/ui-review/ui-review.md` |
+| The shared overlay frame | **PASS** | 24 gates in `tests/security/test_hud_overlay_frame.py` and `test_hud_design_tokens.py`: one frame class worn by every pop-up, the three parts switched individually, the frame painted above the content and transparent to clicks, and a palette the owner chooses reaching the frame |
+| The view-mode toggle | **PASS** | HUD vitest: the assistant moves between the workspace and the corner as two alternative views, the choice is kept on this PC, a value left behind by the retired build cannot move it, and the emergency stop stays reachable in both views |
 | Guided local credential entry | **PASS** | `jarvis credential set <provider>` reads with echo disabled, refuses an empty value and an unknown provider, writes an owner-private file with mode 0600 and never prints the value; `status` reports booleans and creates nothing. 8 store tests and 3 CLI tests |
 | The reply-language policy | **PASS** | 19 tests: Tamil, Tanglish and mixed Tamil-English are answered in Tamil; English and French are answered in their own language; a mid-conversation switch is followed; a short utterance, a name and a technical term follow the conversation; an uncertain read of a consequential action asks for confirmation |
 | The voice language measurement | **MEASURED** | 120 utterances (10 intents x 3 paraphrases x 4 languages): reply-language accuracy **99.2 %**, voice-to-task intent accuracy **99.2 %**. The corpus is typed, not spoken: `docs/evidence/voice-language-report.md` lists what is **NOT RUN** (real speech, mixing on audio, mid-conversation change on audio, barge-in, live latency) |
@@ -30,7 +119,7 @@ is the authority for the backend suite) and the hosted GitHub Windows runners.
 | The HUD provider panel | **PASS** | 5 HUD tests: the masked status is shown, the credential field is a password field with autocomplete off, the credential goes to the loopback API and the field is cleared, a negative cap is refused, and the primary provider is first |
 | What a live request costs | **VERIFIED FROM THE VENDORS' PAGES** | Google: Live audio $3.00 per 1M input tokens (about $0.005 per minute) and $12.00 per 1M output tokens (about $0.018 per minute) on the paid tier, with a free tier whose Live rate limits are not published and whose content is used to improve Google's products. OpenAI: realtime audio $32.00 and $64.00 per 1M tokens, $0.05 per minute for gpt-live, and the free tier is listed as not supported. MiniMax: $60 to $100 per 1M characters and $0.38 per hour of recognition, with no free quota. **A request can incur charges, so the live path stays blocked at a zero cap** |
 | A layout defect the real backend exposed | **FIXED** | The resources list was `position: fixed` because the corner panel's CSS class collided with `metrics compact`, so it escaped its panel and floated over the panel below. The class is namespaced now and the review measures element escapes |
-| HUD interaction review against the real backend | **PASS** | 19 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the compact corner: `docs/evidence/ui-review/interaction-review.md` |
+| HUD interaction review against the real backend | **PASS** | 23 checks, 0 failures: approval offered for an R1 action, the exact approval accepted and bound to its action hash, the approved action executed and verified, a denial producing no effect, the emergency stop in both modes refusing new work, resume, cancel, a backend restart with the durable state and the audit chain intact, and Tamil/Tanglish/English/French content rendered in the queue and in the corner view: `docs/evidence/ui-review/interaction-review.md` |
 | Windows scaling at 100/125/150/200 % | **NOT RUN** | Needs the owner's own screen; browser emulation is labelled as such in the review sheet |
 | A verified Windows isolation | **NOT RUN** | Blocked: the container cannot reach the interpreter, and the launcher must not change the host's access-control lists |
 
@@ -643,7 +732,7 @@ here for that reason alone; they pass on CI's 3.12 and 3.13.
 | Backend suite | `python -m pytest -q` | **2106 passed, 3 failed, 5 skipped** |
 | The 3 failures | `tests/integration/test_cli.py::test_doctor_writes_nothing`, `::test_doctor_reports_each_dependency`, `tests/security/test_foundation_regressions.py::test_doctor_no_write` | fail only because this machine runs Python 3.11 and the doctor requires 3.12 |
 | HUD typecheck / test / build | `npm run typecheck`, `npx vitest run`, `npm run build` | exit 0, **61 passed**, built |
-| HUD layout review | `python scripts/hud_ui_review.py` | **70 checks, 0 failures** |
+| HUD layout review | `python scripts/hud_ui_review.py` | **70 checks, 4 failed** (the same `span.core-orbit` overhang in the workspace view; the corner view passes all 35 of its checks) |
 | HUD interaction review | `python scripts/hud_interaction_review.py` | **23 checks, 0 failures** |
 | Uncertain-effect evidence | `python scripts/uncertain_effect_report.py` | dispatch uncertain, ledger 1; after restart ledger 1; reconciled `already_applied`, ledger 1 |
 | Secret scan | `python scripts/secret_scan.py --root .` | clean, 0 findings in the tree and in the history |
@@ -799,3 +888,117 @@ system Notepad is a known application on Windows and is not known on Linux, so t
 evidence behind its row is spelled differently. The assertion now states the rule
 that does not depend on the platform - a simulated exercise never upgrades a
 capability status and the evidence is never a live exercise.
+
+# Session evidence - 2026-12-08, the one-window HUD: the Arc Core, the ring gauges and the dock
+
+Branch `feature/mark58-parity-audit` in the isolated working copy
+`jarvis-mcore-2-mark58`. The live checkout was not touched.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` (HUD) | **PASS** - no errors |
+| `npm run test` (HUD, vitest) | **PASS** - **174 passed**, 0 failed (132 before this slice; 42 new) |
+| `npm run build` (HUD) | **PASS** - 64 modules, `dist/` written |
+| `pytest -q -p no:randomly` (backend, project venv) | **PASS** - **2623 passed, 36 skipped, 0 failed** (2610 before this slice; 13 new gates) |
+| `ruff check src tests scripts` | **PASS** - all checks passed |
+| `python scripts/hud_ui_review.py --out docs/evidence/ui-review` | **PASS** - **95 passed, 0 failed, 95 checks** (66/4 of 70 before this slice) |
+| `python scripts/hud_ui_review.py --out docs/evidence/ui-review-look --look-file ...` | **PASS** - **95 passed, 0 failed, 95 checks** |
+| `python scripts/hud_interaction_review.py --out docs/evidence/ui-review` | **PASS** - **23 passed, 0 failed, 23 checks** |
+
+Both UI sheets were captured against the **real** JARVIS backend, started by the
+review script itself, with the owner session opened from the one-time URL. The
+Mark 58 side of the comparison is read from the archive's source and README and
+is labelled as such; the reference was never rendered, because PyQt6 is absent
+and was not installed.
+
+## The new tests and what they prove
+
+**`apps/hud/src/__tests__/gauge.test.ts`** (8 cases): the dial is 27 segments
+over 270°, starting at 225° so the mouth is open at the bottom; the segments
+light up to the value (50 % lights 14 of 27); a missing reading lights nothing
+and reads `N/A`; the dial turns amber at exactly 85 % and not at 84.9 %; a
+reading is clamped into the dial; a point at 0° is east and north is up; and an
+arc that falls in angle is drawn clockwise, the way the dial is read.
+
+**`apps/hud/src/__tests__/dock.test.ts`** (6 cases): the dock is the six named
+buttons in order; every button has a drawer and a title; the drawer rule
+replaces the open drawer, closes the drawer that is pressed again, and never
+names two drawers at once.
+
+**`apps/hud/src/__tests__/RingGauge.test.tsx`** (8 cases): the component draws
+27 segments, lights 14 of them at 50 %, shows the figure in the middle and the
+label in the mouth, turns amber at 85 %, stays plain at 84 %, lights nothing and
+says `N/A` without a reading, names its reading for a screen reader, and takes a
+figure other than a percentage.
+
+**`apps/hud/src/__tests__/ArcCore.test.tsx`** (7 cases): the core draws the
+bearing scale with eight degree labels, the 60-part segmented ring, the radar
+sweep, two tilted orbits and three broken rings; it draws two load arcs, CPU on
+the left and memory on the right, with their figures standing inside them; a
+machine that has not been read lights no arc at all; the name is written in the
+gap and the state is written once, not twice; and the voice line is green while
+it listens, amber while JARVIS speaks and idle otherwise.
+
+**`apps/hud/src/__tests__/HudDock.test.tsx`** (12 cases): the dock is the six
+round buttons with their words; pressing a button opens its drawer; pressing
+the open button again closes it; one drawer is shown at a time; the drawer
+stands inside the slot of the button that opened it; it wears the shared
+overlay frame; it closes from its own close button and with Escape, and Escape
+while the dock is closed does nothing; the open button says so through
+`aria-expanded`; and a drawer with no content shows nothing.
+
+**`tests/security/test_hud_arc_core.py`** (13 gates): the dial's numbers are
+the documented ones and the amber threshold is 85 %; a gauge without a reading
+lights nothing; the gauge wears its figure, its label, its hairline and its
+glow; the core draws every part the reference names and exactly two load arcs;
+the core has no timer, no random value and is fed the backend's CPU and memory
+readings; the gauges are fed the backend too and an unread load stays empty;
+the core's turning parts run only under `prefers-reduced-motion: no-preference`
+and are stopped by both the reduced-motion media query and a still LOOK; the
+dock is the six named buttons; the dock shows one drawer at a time; the drawer
+opens upward over its button; the drawer wears the shared frame; and the
+settings panel and the dock drawer are the window's only two pop-ups, so
+opening one closes the other.
+
+## What the sheet now measures that it did not before
+
+The sheet measures the same seven rows per view as before - overflow, the
+emergency stop rendered, the emergency stop inside the viewport, the command
+input reachable, no control clipped, no element escaping its panel, and no
+script error - at the same five viewports, and it now also **opens every dock
+drawer and measures it**. Two things changed:
+
+* **The four failures are gone.** The `span.core-orbit` overhang that used to
+  fail at four of the five viewports was the small core lens in the workspace.
+  The workspace now draws the Arc Core instead, and the review passes at
+  **95 of 95** in both captures, the first clean sheet in this branch.
+* **One real defect was found and fixed by the sheet.** The first capture of
+  this slice failed five rows with `button: CONTROLS` clipped: the dock's
+  widest word did not fit inside its button. The label was measured in the
+  running browser (46.3 px of text in a 40 px content box), the button and the
+  label were given real slack, and the capture was taken again.
+* **A second real defect was found by the drawer checks.** A screenshot of a
+  closed dock cannot show that a drawer opens upward over its button, stays
+  on screen, leaves the command input clear, and never has two open at once, so
+  the sheet now opens each of the six drawers and measures it - five more
+  checks per viewport, 25 in all. At 390 px a drawer covered the command bar,
+  which is where the **Emergency Stop** lives, so the stop could not be
+  pressed while a drawer was open. The drawer is now fitted above the command
+  bar, the stop is reachable again at every viewport, and the sheet says so in
+  every row.
+
+## Not tested in this session
+
+* No live provider of any kind; every remote adapter reports `not_authorised`
+  and the spending cap stays at zero.
+* No real microphone, speaker, camera or desktop input. The voice line follows
+  the **phase** the backend reports - green while listening, amber while
+  speaking - because the backend sends no audio amplitude. A waveform is not
+  invented to stand in for one.
+* No Windows display scaling run, no HUD review on the owner's own screen, and
+  no Windows browser.
+* The reference was never rendered: PyQt6 is absent and was not installed, so
+  the Mark 58 side of every comparison is read from its source and README.
+

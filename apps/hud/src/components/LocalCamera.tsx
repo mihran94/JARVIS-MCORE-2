@@ -55,6 +55,18 @@ export function LocalCamera({ enabled }: { enabled: boolean }) {
     };
   }, [release, stop]);
 
+  useLayoutEffect(() => {
+    if (state !== 'starting' || !video.current || !stream.current) return;
+    const current = stream.current;
+    video.current.scrollIntoView?.({ block: 'nearest' });
+    void video.current.play()?.catch(() => {
+      if (stream.current !== current) return;
+      release();
+      setState('unavailable');
+      setReason('The browser could not display the camera.');
+    });
+  }, [state, release]);
+
   const start = async () => {
     if (!enabled || tabHidden() || pending.current || stream.current) return;
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) || !navigator.mediaDevices?.getUserMedia) {

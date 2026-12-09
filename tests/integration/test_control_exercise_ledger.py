@@ -129,4 +129,3 @@ def test_the_owner_can_run_the_exercise_from_the_command_line(capsys, tmp_path: 
         assert row['capability_status'] != 'supported'
         assert row['evidence']['kind'] == EVIDENCE_SIMULATED
     assert 'never the application' in report['note']
-

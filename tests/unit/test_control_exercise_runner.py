@@ -73,4 +73,3 @@ def test_a_simulated_run_never_proves_an_application(app):
     rows = capability_matrix(ledger=app.control.exercises)
     assert rows
     assert not [row for row in rows if row['capability_status'] == 'supported']
-
