@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `0d8a3c6e822f400f180d09d04e9005322a039f04`
-**Rendered against:** http://127.0.0.1:63380/
+**Build commit:** `d63b1b04368ada1ad3cd4393c3c1aca3553e1d52`
+**Rendered against:** http://127.0.0.1:65167/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 105 passed, 0 failed, 105 total.
@@ -10,12 +10,8 @@
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/components/HudConnectors.tsx`
 - ` M apps/hud/src/components/SelfDevPanel.tsx`
-- ` M scripts/hud_ui_review.py`
-- ` M tests/security/test_hud_mark58_surface.py`
-- `?? apps/hud/src/__tests__/HudConnectors.test.tsx`
+- ` M docs/MARK58_PARITY_MATRIX.md`
 - `?? apps/hud/src/__tests__/SelfDevPanel.test.tsx`
 
 ## Measured results

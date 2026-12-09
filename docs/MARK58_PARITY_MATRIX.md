@@ -373,7 +373,7 @@ approval and the broker.
 | The drawer opens upward over the button that opened it | **PASS** — the gate checks the drawer is positioned above its slot |
 | The drawer wears the shared overlay frame | **PASS** — the gate checks it names the shared class |
 | The settings panel and the dock drawer are the window's only two pop-ups | **PASS** — opening one closes the other; the gate checks both entry points |
-| The emergency stop, the voice, the task approvals and the coding preview still work | **PASS** — 193 HUD tests and 2631 backend tests, unchanged paths |
+| The emergency stop, the voice, the task approvals and the coding preview still work | **PASS** — 193 HUD tests and 2633 backend tests, unchanged paths |
 | The workspace is measured at five viewports in two looks | **PASS** — **105 of 105** in both captures. The sheet opens every dock drawer and measures it, so a drawer that covered the command bar — and with it the Emergency Stop — could not pass unnoticed. It also counts the lines drawn from the numbered modules to the centre, which is what caught the connector defect described above |
 | The interaction flows still work against the real backend | **PASS** — 23 of 23 |
 

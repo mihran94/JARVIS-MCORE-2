@@ -1,7 +1,7 @@
 # HUD interaction review
 
-**Build SHA:** `2bed495a06708507e7d84462deb536ccd9d4df3e`
-**Backend:** http://127.0.0.1:63019/
+**Build SHA:** `d63b1b04368ada1ad3cd4393c3c1aca3553e1d52`
+**Backend:** http://127.0.0.1:65212/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 23 passed, 0 failed, 23 total.
@@ -11,6 +11,7 @@
 The tree was not clean when this review was captured:
 
 - ` M apps/hud/src/components/SelfDevPanel.tsx`
+- ` M docs/MARK58_PARITY_MATRIX.md`
 - `?? apps/hud/src/__tests__/SelfDevPanel.test.tsx`
 
 ## Results
@@ -37,7 +38,7 @@ The tree was not clean when this review was captured:
 | the emergency stop is reachable in the compact corner | PASS | the destructive control is rendered in the corner panel | [compact-emergency-stop.png](compact-emergency-stop.png) |
 | the emergency stop works from the compact corner | PASS | the compact corner reports the stopped state | [compact-stopped.png](compact-stopped.png) |
 | execution resumes after a compact-corner stop | PASS | the command bar offers the normal state again |  |
-| the state survives a backend restart | PASS | the task queue is still there after the server on port 63019 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
+| the state survives a backend restart | PASS | the task queue is still there after the server on port 65212 was restarted | [recovery-after-restart.png](recovery-after-restart.png) |
 | the owner session is re-established with the one-time URL | PASS | the restarted server issued a new one-time URL and the HUD opened with it |  |
 | the audit chain is intact after the restart | PASS | the audit chain reports no break |  |
 
