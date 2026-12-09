@@ -88,6 +88,7 @@ def _fixture_payloads() -> dict[str, Any]:
         "/api/status": {
             "provider": "mock",
             "profile": "lite",
+            "version": "0.2.0",
             "providers": [
                 {
                     "provider_id": "mock",
@@ -299,11 +300,15 @@ def _uncommitted() -> list[str]:
     except (OSError, subprocess.SubprocessError):
         return ["the working tree could not be read"]
     # The review's own output is not an uncommitted change to the source: it is
-    # what this run produces. Everything else in the tree is listed.
+    # what this run produces. Everything else in the tree is listed - including
+    # the second capture's own folder, which is evidence just as much as the
+    # first one's.
     return [
         line
         for line in result.stdout.splitlines()
-        if line.strip() and "docs/evidence/ui-review/" not in line
+        if line.strip()
+        and "docs/evidence/ui-review/" not in line
+        and "docs/evidence/ui-review-look/" not in line
     ]
 
 
@@ -346,6 +351,12 @@ MEASURE = """
   const stopBox = stop ? stop.getBoundingClientRect() : null;
   const input = document.querySelector('#command-input, #compact-command-input');
   const inputBox = input ? input.getBoundingClientRect() : null;
+  // The lines to the centre are measured from the DOM at runtime, so the only
+  // way to know they are drawn is to look for them in the rendered page. A
+  // check that read the source would pass while the component drew nothing.
+  const connectorPaths = Array.from(document.querySelectorAll('.hud-connectors path.hud-connector'));
+  const connectorPulses = Array.from(document.querySelectorAll('.hud-connectors path.hud-connector-pulse'));
+  const numberedModules = document.querySelectorAll('.mark-workspace .panel[data-hud-index]');
   return {
     scrollWidth: doc.scrollWidth,
     clientWidth: doc.clientWidth,
@@ -356,7 +367,55 @@ MEASURE = """
     stopInViewport: Boolean(stopBox && stopBox.top >= 0 && stopBox.left >= 0 && stopBox.bottom <= window.innerHeight + 1),
     inputVisible: Boolean(inputBox && inputBox.width > 0 && inputBox.height > 0),
     mode: document.querySelector("[data-testid='compact-corner']") ? 'compact' : 'workspace',
+    connectorCount: connectorPaths.length,
+    connectorPulseCount: connectorPulses.length,
+    numberedModuleCount: numberedModules.length,
   };
+}
+"""
+
+
+MEASURE_DOCK = """
+async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const buttons = Array.from(document.querySelectorAll('.hud-dock-button'));
+  const results = [];
+  for (const button of buttons) {
+    button.click();
+    await sleep(220);
+    const drawer = document.querySelector('.hud-drawer');
+    const slot = button.closest('.hud-dock-slot');
+    const input = document.querySelector('#command-input');
+    let opensUpward = false;
+    let insideViewport = false;
+    let clearOfInput = true;
+    let oneAtATime = false;
+    if (drawer && slot) {
+      const box = drawer.getBoundingClientRect();
+      const slotBox = slot.getBoundingClientRect();
+      opensUpward = box.height > 0 && box.bottom <= slotBox.top + 2;
+      insideViewport = box.top >= 0 && box.bottom <= window.innerHeight + 1;
+      oneAtATime = document.querySelectorAll('.hud-drawer').length === 1;
+      if (input) {
+        const inputBox = input.getBoundingClientRect();
+        const overlaps =
+          box.left < inputBox.right && box.right > inputBox.left &&
+          box.top < inputBox.bottom && box.bottom > inputBox.top;
+        clearOfInput = !overlaps;
+      }
+    }
+    results.push({
+      id: String(button.getAttribute('data-testid') || ''),
+      visible: Boolean(drawer),
+      opensUpward: opensUpward,
+      insideViewport: insideViewport,
+      clearOfInput: clearOfInput,
+      oneAtATime: oneAtATime,
+    });
+    button.click();
+    await sleep(120);
+  }
+  return results;
 }
 """
 
@@ -373,6 +432,7 @@ def capture(
     out_dir: Path,
     executable: str | None,
     bootstrap_url: str = "",
+    look: dict[str, Any] | None = None,
 ) -> None:
     try:
         from playwright.sync_api import sync_playwright
@@ -388,6 +448,13 @@ def capture(
             context = browser.new_context(
                 viewport={"width": first_width, "height": first_height}
             )
+            if look is not None:
+                # Seed the chosen LOOK before the HUD reads it, so the sheet shows the
+                # look it says it shows.
+                stored = json.dumps(json.dumps(look))
+                context.add_init_script(
+                    "window.localStorage.setItem('jarvis.look', " + stored + ");"
+                )
             page = context.new_page()
             problems: list[str] = []
             page.on("pageerror", lambda error, sink=problems: sink.append(str(error)))
@@ -395,21 +462,22 @@ def capture(
                 page.goto(bootstrap_url, wait_until="domcontentloaded")
             for width, height in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": height})
-                for mode in ("workspace", "compact"):
+                for mode in ("workspace", "corner"):
                     page.goto(base_url, wait_until="domcontentloaded")
                     page.wait_for_function(
                         "() => document.querySelector('[data-testid=\"session-owner\"]')"
                         "?.textContent?.trim() !== 'no session'",
                         timeout=30_000,
                     )
-                    if mode == "compact":
-                        page.click('[data-testid="mode-toggle"]')
-                        page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
-                    elif page.locator('[data-testid="compact-corner"]').count():
-                        # The view mode is remembered, so the previous round may have
-                        # left the HUD in the corner.
+                    # The view mode is remembered, so a round can start in either
+                    # view. Every round starts in the workspace and then moves to
+                    # the view it measures, so each round is measured on its own.
+                    if page.locator('[data-testid="compact-corner"]').count():
                         page.click('[data-testid="compact-expand"]')
                         page.wait_for_selector("footer.bottombar", timeout=15_000)
+                    if mode == "corner":
+                        page.click('[data-testid="mode-toggle"]')
+                        page.wait_for_selector('[data-testid="compact-corner"]', timeout=15_000)
                     else:
                         page.wait_for_selector("footer.bottombar", timeout=15_000)
                     page.wait_for_timeout(500)
@@ -445,6 +513,27 @@ def capture(
                         bool(measured["inputVisible"]),
                         "visible" if measured["inputVisible"] else "the command input was not rendered",
                     )
+                    if mode == "workspace":
+                        # The lines to the centre are measured from the DOM, so
+                        # they have to be looked for in the rendered page.
+                        sheet.add(
+                            label,
+                            mode,
+                            "a line runs from every numbered module to the centre",
+                            measured["connectorCount"] == measured["numberedModuleCount"]
+                            and measured["connectorCount"] > 0,
+                            f"{measured['connectorCount']} line(s) from "
+                            f"{measured['numberedModuleCount']} numbered module(s)",
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "the pulse runs along the line",
+                            measured["connectorPulseCount"] == measured["connectorCount"]
+                            and measured["connectorCount"] > 0,
+                            f"{measured['connectorPulseCount']} pulse(s) on "
+                            f"{measured['connectorCount']} line(s)",
+                        )
                     sheet.add(
                         label,
                         mode,
@@ -468,6 +557,66 @@ def capture(
                         not problems,
                         "no error" if not problems else "; ".join(problems[:3]),
                     )
+
+                    # The dock's drawers are measured with the dock closed as
+                    # well: a drawer that opens off screen, or over the command
+                    # input, is a defect no screenshot of a closed dock would
+                    # show.
+                    if mode == "workspace":
+                        drawers = page.evaluate(MEASURE_DOCK)
+                        names = [item["id"] for item in drawers]
+                        sheet.add(
+                            label,
+                            mode,
+                            "every dock drawer opens",
+                            bool(drawers) and all(item["visible"] for item in drawers),
+                            f"{sum(1 for item in drawers if item['visible'])} of {len(drawers)} opened: {', '.join(names)}",
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "every dock drawer opens upward over its button",
+                            all(item["opensUpward"] for item in drawers),
+                            "each drawer stands above its own button"
+                            if all(item["opensUpward"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["opensUpward"]
+                            ),
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "every dock drawer stays inside the viewport",
+                            all(item["insideViewport"] for item in drawers),
+                            "all drawers are on screen"
+                            if all(item["insideViewport"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["insideViewport"]
+                            ),
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "no dock drawer covers the command input",
+                            all(item["clearOfInput"] for item in drawers),
+                            "the command input stays clear"
+                            if all(item["clearOfInput"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["clearOfInput"]
+                            ),
+                        )
+                        sheet.add(
+                            label,
+                            mode,
+                            "one dock drawer is open at a time",
+                            all(item["oneAtATime"] for item in drawers),
+                            "one drawer at a time"
+                            if all(item["oneAtATime"] for item in drawers)
+                            else "; ".join(
+                                item["id"] for item in drawers if not item["oneAtATime"]
+                            ),
+                        )
+                        page.wait_for_timeout(300)
 
                     name = f"{mode}-{width}x{height}.png"
                     page.screenshot(path=str(out_dir / name), full_page=False)
@@ -552,7 +701,39 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--bootstrap-url", default="", help="the one-time URL that opens the owner session")
     parser.add_argument("--fixture", action="store_true", help="serve a fixture API instead of the real backend")
     parser.add_argument("--chromium", default="", help="the Chromium executable to drive")
+    parser.add_argument(
+        "--look",
+        default="",
+        help="a LOOK to render, as JSON: the appearance the sheet is captured with",
+    )
+    parser.add_argument(
+        "--look-file",
+        default="",
+        help="a file holding that JSON, for when the shell would mangle the quotes",
+    )
     args = parser.parse_args(argv)
+
+    look: dict[str, Any] | None = None
+    raw_look = args.look
+    if args.look_file:
+        look_path = Path(args.look_file)
+        if not look_path.is_absolute():
+            look_path = PROJECT_ROOT / look_path
+        try:
+            raw_look = look_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"--look-file could not be read: {exc}", file=sys.stderr)
+            return 2
+    if raw_look:
+        try:
+            parsed = json.loads(raw_look)
+        except ValueError as exc:
+            print(f"--look is not valid JSON: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(parsed, dict):
+            print("--look must be a JSON object", file=sys.stderr)
+            return 2
+        look = parsed
 
     out_dir = (PROJECT_ROOT / args.out).resolve() if not Path(args.out).is_absolute() else Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -589,7 +770,7 @@ def main(argv: list[str]) -> int:
     sheet = Sheet(commit=_git_commit(), server=base_url)
     uncommitted = _uncommitted()
     try:
-        capture(sheet, base_url, out_dir, args.chromium or None, bootstrap_url)
+        capture(sheet, base_url, out_dir, args.chromium or None, bootstrap_url, look)
     finally:
         if server is not None:
             server.shutdown()

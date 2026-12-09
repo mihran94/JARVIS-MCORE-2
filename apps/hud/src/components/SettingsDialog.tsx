@@ -1,15 +1,25 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { formatBytes } from '../derive';
+import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
+import type { Look } from '../design/look';
 import type { Capabilities, StatusResponse } from '../types';
+import { LookSettings } from './LookSettings';
 import { ProviderSettings } from './ProviderSettings';
 import { VoiceSettings } from './VoiceSettings';
+import { BusinessDrafts, MediaHandoffs, SavedProjects } from './Workbench';
+import { MemoryNotes } from './MemoryNotes';
 
 const SECTIONS = [
+  { id: 'look', label: 'LOOK' },
   { id: 'providers', label: 'AI providers' },
   { id: 'voice', label: 'Voice & devices' },
+  { id: 'memory', label: 'Memory' },
+  { id: 'attachments', label: 'Files & folders' },
   { id: 'limits', label: 'System & limits' },
-  { id: 'tools', label: 'Tools' },
+  { id: 'projects', label: 'Saved projects' },
+  { id: 'media', label: 'Video editors' },
+  { id: 'business', label: 'Business drafts' },
   { id: 'workspace', label: 'Workspace' },
 ] as const;
 
@@ -17,13 +27,23 @@ type Section = (typeof SECTIONS)[number]['id'];
 type NoticeValue = { kind: 'ok' | 'warn' | 'error'; text: string };
 
 interface SettingsDialogProps {
-  initialSection?: 'providers' | 'workspace' | 'voice';
+  initialSection?: Section;
+  attachmentPanel?: ReactNode;
+  memoryDraft?: string;
+  memoryQuery?: string;
   devicesEnabled?: boolean;
+  showToolReport?: boolean;
+  voiceControlsRef?: (element: HTMLDivElement | null) => void;
+  look: Look;
+  prefersReducedMotion: boolean;
+  onLookChange?: (look: Look) => void;
   children?: ReactNode;
   capabilities: Capabilities | null;
   status: StatusResponse | null;
   stopPending: boolean;
   onClose: () => void;
+  onReviewTask?: (id: string) => void;
+  onResetHud?: () => void;
   onStop: () => void;
 }
 
@@ -36,7 +56,9 @@ export function SettingsButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function SettingsDialog({ capabilities, status, stopPending, onClose, onStop, initialSection = 'providers', devicesEnabled = false, children }: SettingsDialogProps) {
+export function SettingsDialog({ capabilities, status, stopPending, onClose, onResetHud, onStop, onReviewTask,
+  initialSection = 'providers', memoryDraft, memoryQuery, attachmentPanel, devicesEnabled = false, voiceControlsRef,
+  showToolReport = true, look, prefersReducedMotion, onLookChange, children }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [section, setSection] = useState<Section>(initialSection);
@@ -51,7 +73,8 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onS
 
   return (
     <dialog
-      className="settings-dialog"
+      className={`settings-dialog ${OVERLAY_FRAME_CLASS}`}
+      {...overlayFrameAttribute()}
       ref={dialog}
       aria-labelledby="settings-title"
       onCancel={(event) => {
@@ -62,7 +85,10 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onS
       <div className="settings-shell">
         <header className="settings-header">
           <h2 id="settings-title">Settings</h2>
-          <button type="button" className="btn" onClick={onClose}>Close</button>
+          <div className="settings-header-actions">
+            {onResetHud && <button type="button" className="btn" onClick={onResetHud}>Reset HUD</button>}
+            <button type="button" className="btn" onClick={onClose}>Close</button>
+          </div>
         </header>
         <div className="settings-layout">
           <nav className="settings-nav" aria-label="Settings sections">
@@ -80,10 +106,41 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onS
           <div className="settings-content" ref={content}>
             {notice && <div className="notice" data-kind={notice.kind} role="status">{notice.text}</div>}
             <div hidden={section !== 'workspace'} className="settings-workspace">{children}</div>
+            {section === 'workspace' && showToolReport && <section className="provider-row" aria-labelledby="tool-report-title">
+              <h3 id="tool-report-title">Tool report</h3>
+              <p>See what JARVIS can use. Copying the report never runs a tool or sends anything.</p>
+              <button type="button" className="btn small" disabled={!capabilities} onClick={async () => {
+                if (!capabilities) return;
+                const line = (value: string) => value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 170);
+                const report = ['JARVIS tool report', ...capabilities.tools.map(tool =>
+                  [tool.tool_id, tool.title, tool.risk, tool.effects.join(', ')].map(line).join(' | '))].join('\n');
+                try {
+                  await navigator.clipboard.writeText(report);
+                  setNotice({ kind: 'ok', text: 'Tool report copied to your clipboard.' });
+                } catch { setNotice({ kind: 'warn', text: 'Clipboard unavailable. Open Registered tools to read the report.' }); }
+              }}>Copy tool report</button>
+              <details><summary>Registered tools ({capabilities?.tools.length ?? '—'})</summary>
+                {capabilities ? <ul className="list">{capabilities.tools.map(tool => (
+                  <li key={tool.tool_id}><strong>{tool.title}</strong><div className="muted">{tool.tool_id} · {tool.risk} · {tool.effects.join(', ')}</div></li>
+                ))}</ul> : <p>Tool information unavailable.</p>}
+              </details>
+            </section>}
             {section === 'voice' && <VoiceSettings enabled={devicesEnabled} />}
+            {section === 'look' && (
+              <LookSettings look={look} prefersReducedMotion={prefersReducedMotion}
+                onChange={(next) => onLookChange?.(next)} />
+            )}
+            {section === 'memory' && <MemoryNotes initialDraft={memoryDraft} initialQuery={memoryQuery} />}
+            {section === 'attachments' && attachmentPanel}
+            {section === 'projects' && <SavedProjects onReviewTask={onReviewTask} stopped={status?.stopped === true || stopPending} />}
+            {section === 'media' && <>
+              <div ref={voiceControlsRef} className="btn-row" />
+              <MediaHandoffs stopped={status?.stopped === true || stopPending} onReviewTask={onReviewTask} />
+            </>}
+            {section === 'business' && <BusinessDrafts />}
             <section hidden={section !== 'providers'} aria-labelledby="settings-providers">
-              <h3 id="settings-providers">Providers, credentials and spending</h3>
-              <p className="muted">Credentials are stored on this PC. Checking a credential runs locally.</p>
+              <h3 id="settings-providers">AI providers</h3>
+              <p className="muted">Keys are stored on this PC. Saving a key does not send a request.</p>
               <ProviderSettings onNotice={(kind, text) => setNotice({ kind, text })} />
             </section>
             <section hidden={section !== 'limits'} aria-labelledby="settings-limits">
@@ -127,34 +184,7 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onS
                 </div>
               </dl>
             </section>
-            <section hidden={section !== 'tools'} aria-labelledby="settings-tools">
-              <h3 id="settings-tools">Registered tools</h3>
-              <ul className="list">
-                {(capabilities?.tools ?? []).map((tool) => (
-                  <li key={tool.tool_id}>
-                    <div className="row-head">
-                      <span>
-                        {tool.tool_id} v{tool.version}
-                      </span>
-                      <span className="badge" data-s="RUNNING">
-                        {tool.risk}
-                      </span>
-                    </div>
-                    <div className="muted">{tool.title}</div>
-                    <div className="task-id">effects: {tool.effects.join(', ')}</div>
-                  </li>
-                ))}
-              </ul>
 
-              <h3>Not configured in Phase 1</h3>
-              <ul className="list">
-                {(capabilities?.not_configured ?? []).map((name) => (
-                  <li key={name} className="muted">
-                    {name}
-                  </li>
-                ))}
-              </ul>
-            </section>
           </div>
         </div>
         <footer className="settings-footer">

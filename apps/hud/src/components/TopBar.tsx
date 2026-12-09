@@ -1,6 +1,9 @@
 import type { CoreState } from '../types';
 import { ALL_STATES, UNAVAILABLE_STATES, formatTime } from '../derive';
+import type { Centre } from '../design/look';
 import { SettingsButton } from './SettingsDialog';
+import { ArcCore } from './ArcCore';
+import { ReactorCore } from './ReactorCore';
 
 interface TopBarProps {
   geminiReady?: boolean;
@@ -32,7 +35,7 @@ export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopp
           {connText}
         </span>
         <span className="pill" data-state={provider ? 'warn' : 'unknown'}>
-          {provider ? `Provider: ${provider} (no AI inference)` : 'Provider: unknown'}
+          {provider ? `Task planner: ${provider === 'mock' ? 'Mock (no AI inference)' : provider === 'ollama-local' ? 'Ollama (local)' : provider}` : 'Task planner: unknown'}
         </span>
         <span className="pill" data-state={stopped ? 'danger' : 'ok'}>
           {stopped ? 'Execution: STOPPED' : 'Execution: enabled'}
@@ -54,6 +57,8 @@ export function CoreLens({ state }: { state: CoreState }) {
       <div className="core-ring" />
       <div className="core-ring inner" />
       <span className="core-orbit" aria-hidden="true" />
+      <span className="core-meridian" aria-hidden="true" />
+      <span className="core-platform" aria-hidden="true" />
       <svg className="core-monogram" viewBox="0 0 64 64" aria-hidden="true">
         <path className="core-prism" d="M32 5 54 18v28L32 59 10 46V18Z" />
         <path className="core-monogram-echo" d="M20 43V22l12 12 12-12v21" />
@@ -66,29 +71,54 @@ export function CoreLens({ state }: { state: CoreState }) {
 interface CorePanelProps {
   state: CoreState;
   detail: string;
+  voiceAvailable?: boolean;
+  /** The machine's CPU load, straight from the backend. */
+  cpu?: number | null;
+  /** The machine's memory load, straight from the backend. */
+  memory?: number | null;
+  /** The live voice phase, when the microphone is open. */
+  voicePhase?: CoreState | null;
+  /** Which centrepiece to draw. */
+  centre?: Centre;
 }
 
-export function CorePanel({ state, detail }: CorePanelProps) {
+export function CorePanel({
+  state,
+  detail,
+  voiceAvailable = false,
+  cpu = null,
+  memory = null,
+  voicePhase = null,
+  centre = 'core',
+}: CorePanelProps) {
+  const figure =
+    cpu === null || memory === null
+      ? undefined
+      : `CPU ${Math.round(cpu)}%  ·  MEM ${Math.round(memory)}%`;
   return (
     <div className="core-summary" data-state={state}>
-      <CoreLens state={state} />
+      {centre === 'reactor' ? (
+        <ReactorCore state={state} voicePhase={voicePhase} figure={figure} />
+      ) : (
+        <ArcCore state={state} cpu={cpu} memory={memory} voicePhase={voicePhase} />
+      )}
       <div className="core-copy">
         <h2>Holographic Core</h2>
-        <strong className="core-label">{state.toUpperCase()}</strong>
+        <strong className="core-label" role="status" aria-atomic="true">{state.toUpperCase()}</strong>
         <p className="core-detail">{detail}</p>
       </div>
       <details className="disclosure core-states">
         <summary>Core states</summary>
         <ul className="state-legend">
           {ALL_STATES.map((name) => {
-            const available = !UNAVAILABLE_STATES.has(name);
+            const available = voiceAvailable || !UNAVAILABLE_STATES.has(name);
             return (
               <li
                 key={name}
                 data-state={name}
                 data-available={String(available)}
                 data-active={String(name === state)}
-                title={available ? '' : 'Live conversation is off.'}
+                title={available ? '' : 'Live voice is unavailable.'}
               >
                 {name}
               </li>

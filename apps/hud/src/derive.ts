@@ -5,7 +5,7 @@
  * "no status on screen is invented" is checkable in one place.
  */
 
-import type { CoreState, StatusResponse, TaskSummary } from './types';
+import type { CoreState, StatusResponse, SystemStats, TaskSummary } from './types';
 
 /** States the Phase 1 HUD can actually enter. Listening and speaking need audio. */
 export const UNAVAILABLE_STATES: ReadonlySet<CoreState> = new Set<CoreState>(['listening', 'speaking']);
@@ -80,6 +80,43 @@ export function formatPercent(value: number | null | undefined): string {
   return `${Number(value).toFixed(1)} %`;
 }
 
+/**
+ * A load the backend measured, as a percentage and as the figure behind it.
+ *
+ * A load that was not measured is `null`, never zero: a gauge that cannot
+ * read must not look like an idle machine.
+ */
+export interface Load {
+  percent: number | null;
+  text: string;
+}
+
+/** How full the system disk is. */
+export function diskLoad(system: SystemStats | null): Load {
+  const total = system?.disk_total_bytes ?? 0;
+  if (!system || total <= 0) return { percent: null, text: 'N/A' };
+  const used = Math.max(0, total - Math.max(0, system.disk_free_bytes));
+  return { percent: Math.min(100, (used / total) * 100), text: formatBytes(used) };
+}
+
+/**
+ * How full the graphics memory is.
+ *
+ * The backend measures the card's memory, not its load, so this is the one
+ * number the GPU gauge can honestly show.
+ */
+export function gpuLoad(system: SystemStats | null): Load {
+  const gpu = system?.gpu;
+  if (!gpu || gpu === 'none_detected' || gpu === 'not_probed' || gpu.length === 0) {
+    return { percent: null, text: 'N/A' };
+  }
+  const total = gpu.reduce((sum, device) => sum + Math.max(0, device.vram_total_bytes), 0);
+  const free = gpu.reduce((sum, device) => sum + Math.max(0, device.vram_free_bytes), 0);
+  if (total <= 0) return { percent: null, text: 'N/A' };
+  const used = Math.max(0, total - free);
+  return { percent: Math.min(100, (used / total) * 100), text: formatBytes(used) };
+}
+
 export function formatTime(timestamp: number | null | undefined): string {
   if (!timestamp) return '--';
   return new Date(timestamp * 1000).toLocaleString();
@@ -104,11 +141,31 @@ export function describeChain(chain: { intact: boolean; broken_at: number | null
  */
 export interface LocalCommand {
   pattern: RegExp;
-  kind: 'focus-tasks' | 'open-settings' | 'stop-all' | 'mute-voice' | 'open-voice';
+  kind: 'focus-tasks' | 'show-tool-report' | 'open-computer-use' | 'open-settings' | 'stop-all' | 'mute-voice' | 'open-voice' | 'open-video-workspace' | 'prepare-studio-episode';
   message: string;
 }
 
 export const LOCAL_COMMANDS: readonly LocalCommand[] = [
+  {
+    pattern: /^(?:(?:jarvis|jeeves|ஜார்விஸ்)[,،]?\s*)?(?:prepare\s+(?:the\s+)?(?:kaavalan|kavalan)\s+(?:episode|draft|track)|(?:kaavalan|kavalan)\s+draft\s+ready\s+pannu|காவலன்\s+(?:டிராஃப்ட்|டிராப்ட்|டிராஃப்டை|டிராப்டை|டிராக்|டிராக்கை)\s+தயார்\s+(?:செய்|பண்ணு)|காவலன்\s+தயார்\s+செய்|check\s+(?:the\s+)?capcut\s+draft|(?:கேப்கட்(?:டை|டில்)?|capcut)\s+(?:ஓபன்\s+பண்ணி\s+)?(?:டிராஃப்ட்(?:டை)?|டிராப்ட்(?:டை)?|டிராஃபை|draft)\s+(?:செக்\s+பண்ணு|சரிபார்))[-.!।]?$/i,
+    kind: 'prepare-studio-episode',
+    message: 'Checking the episode clips, Tamil subtitles and saved CapCut draft.',
+  },
+  {
+    pattern: /^(?:(?:jarvis|ஜார்விஸ்)[,،]?\s*)?(?:open\s+(?:the\s+)?video\s+workspace|video\s+editing\s+open\s+pannu|வீடியோ\s+எடிட்டிங்\s+திற(?:க்கவும்)?|காவலன்\s+வீடியோ\s+வேலைப்பகுதியைத்\s+திற)[.!।]?$/i,
+    kind: 'open-video-workspace',
+    message: 'Video editors opened. Review the Flow project and prepare editable Tamil captions for CapCut here.',
+  },
+  {
+    pattern: /^(?:(?:jarvis|ஜார்விஸ்)[,،]?\s*)?(?:open (?:the )?computer (?:use|control)|computer (?:use|control) (?:open pannu|திற|திறந்து காட்டு))[.!?]?$/i,
+    kind: 'open-computer-use',
+    message: 'Computer Use opened. No control session was started.',
+  },
+  {
+    pattern: /^(?:(?:jarvis|ஜார்விஸ்)[,،]?\s*)?(?:show (?:the )?tool report|tool report kaatu|tool report காட்டு)[.!?]?$/i,
+    kind: 'show-tool-report',
+    message: 'Tool report opened in Workspace. Use Copy tool report to copy it.',
+  },
   {
     pattern: /^(jarvis,?\s*)?show\s+tasks$/i,
     kind: 'focus-tasks',
@@ -135,6 +192,13 @@ export const LOCAL_COMMANDS: readonly LocalCommand[] = [
     message: 'Voice controls opened. Click Talk to start a fresh turn.',
   },
 ];
+
+export function matchStudioConfirmation(text: string): 'confirm' | 'cancel' | null {
+  const spoken = text.trim().toLowerCase().replace(/[.!?।]+$/, '').trim();
+  if (/^(?:confirm (?:kaavalan|kavalan)|காவலன் உறுதி|காவலன் உறுதி செய்)$/.test(spoken)) return 'confirm';
+  if (/^(?:cancel (?:kaavalan|kavalan)|காவலன் ரத்து|காவலன் ரத்து செய்)$/.test(spoken)) return 'cancel';
+  return null;
+}
 
 export function matchLocalCommand(text: string): LocalCommand | null {
   const trimmed = text.trim();

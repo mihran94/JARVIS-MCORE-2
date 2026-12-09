@@ -93,8 +93,13 @@ def show_file(repo: Path, commit: str, relative: str) -> str:
 
 
 def untracked_files(repo: Path) -> list[str]:
-    """The files in the worktree that Git does not track yet."""
-    result = run_git(repo, 'status', '--porcelain')
+    """The files in the worktree that Git does not track yet.
+
+    ``-uall`` lists the individual files. Without it Git collapses a new directory
+    into one entry, so a change that added three files would be reported as one
+    directory name and the evidence would not name what actually changed.
+    """
+    result = run_git(repo, 'status', '--porcelain', '-uall')
     if result.returncode != 0:
         return []
     found: list[str] = []

@@ -61,13 +61,20 @@ function badgeState(status: string): string {
   return 'QUEUED';
 }
 
-export function CapabilitiesPanel({ onNotice }: { onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void }) {
+export function CapabilitiesPanel({ onNotice, requestedSection }: { requestedSection?: string; onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void }) {
   const [reports, setReports] = useState<Record<string, Report> | null>(null);
   const [open, setOpen] = useState<string>('voice');
   const [bind, setBind] = useState<MobileBindStatus | null>(null);
   const [bindHost, setBindHost] = useState('');
   const [bindReason, setBindReason] = useState('');
   const [bindBusy, setBindBusy] = useState(false);
+
+
+  useEffect(() => {
+    if (requestedSection && SECTIONS.some((section) => section.key === requestedSection)) {
+      setOpen(requestedSection);
+    }
+  }, [requestedSection]);
 
   const refresh = useCallback(async () => {
     try {

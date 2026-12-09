@@ -329,3 +329,72 @@ def test_a_failing_hook_cannot_change_the_outcome(engine, session):
     assert engine.list_windows()
     record = engine.click(_target(engine), 5, 5)
     assert record['status'] == 'succeeded'
+
+
+@pytest.mark.parametrize(('operation', 'method', 'kwargs'), [
+    ('get_ui_tree', 'get_ui_tree', {}),
+    ('find_element', 'find_element', {'control_type': 'Edit'}),
+    ('read_visual_text', 'read_window_ocr', {}),
+    ('verify_result', 'read_document_text', {'expected_text': 'private'}),
+])
+def test_pause_and_resume_discards_in_flight_window_reads(engine, session, monkeypatch, operation, method, kwargs):
+    adapter = engine.runtime.adapter(engine.adapter_id)
+    sessions = engine.runtime.sessions
+
+    def read(*args, **kwargs):
+        sessions.pause()
+        assert sessions.resume().session_id == session.session_id
+        return 'private'
+
+    monkeypatch.setattr(adapter, method, read, raising=False)
+    with pytest.raises(Refused) as exc:
+        getattr(engine, operation)(_target(engine), **kwargs)
+    assert exc.value.code == 'observation_lease_changed'
+
+
+def test_dispatch_does_not_inherit_a_resumed_lease(engine, session, monkeypatch):
+    adapter = engine.runtime.adapter(engine.adapter_id)
+    original = adapter.observe
+
+    def resume_during_observation(target):
+        observation = original(target)
+        engine.runtime.sessions.pause()
+        engine.runtime.sessions.resume()
+        return observation
+
+    monkeypatch.setattr(adapter, 'observe', resume_during_observation)
+    monkeypatch.setattr(adapter, 'perform', lambda *args: pytest.fail('A revoked action reached dispatch'))
+    record = engine.type_text(_target(engine), 'owner text')
+    assert record['error_code'] == 'control_lease_changed'
+    assert engine.runtime.sessions.current().actions_used == 0
+
+
+def test_policy_denial_without_action_row_is_reported_as_blocked(engine, monkeypatch):
+    def denied(**kwargs):
+        return {'task': {'status': 'BLOCKED', 'task_id': 'tsk_denied', 'error_code': 'policy_denied'}, 'actions': []}
+
+    monkeypatch.setattr(engine.orchestrator, 'submit_typed_action', denied)
+    assert engine.launch_app() == {
+        'status': 'blocked', 'task_id': 'tsk_denied', 'error_code': 'policy_denied', 'detail': None,
+    }
+
+
+def test_dispatch_with_revoked_lease_is_uncertain_without_charging_the_new_session(engine, session, monkeypatch):
+    adapter = engine.runtime.adapter(engine.adapter_id)
+    original = adapter.perform
+    calls = []
+
+    def dispatch_and_revoke(action, observation):
+        calls.append(action)
+        outcome = original(action, observation)
+        engine.runtime.sessions.stop()
+        engine.runtime.sessions.start(allowed_apps=('notepad',), allowed_categories=('text', 'window'))
+        return outcome
+
+    monkeypatch.setattr(adapter, 'perform', dispatch_and_revoke)
+    record = engine.type_text(_target(engine), 'owner text')
+    assert record['status'] == 'uncertain'
+    assert record['error_code'] == 'uncertain_effect'
+    assert len(calls) == 1
+    assert engine.runtime.sessions.current().session_id != session.session_id
+    assert engine.runtime.sessions.current().actions_used == 0

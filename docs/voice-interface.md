@@ -7,11 +7,22 @@ alternative app surface. Provider credentials remain in the existing private dat
 directory. A session transcript is held in memory; this change adds no persistent
 conversation memory.
 
-Opening Voice or selecting a microphone never starts capture. Talk explicitly
-requests one four-second turn. Mute closes capture and discards pending output;
+Opening the HUD or selecting a microphone never starts capture. The Mic button
+in the command dock opens a hands-free session. A natural pause ends an utterance, and capture closes
+while JARVIS replies. After playback ends, the active session opens a fresh capture.
+Idle listening and unusually long utterances have internal safety limits. Each
+utterance uses its own Gemini turn with explicit speech boundaries. The speech
+starts streaming once detected. The HUD plays reply PCM as it arrives and opens
+the microphone again only after the completed reply drains from playback and
+the reported Windows speaker latency has elapsed.
+Interrupt stops the queued speaker output and discards buffered PCM.
+The transcript shows estimated reply latency from the last detected speech to
+the first audio buffer scheduled for the speaker. This is measured in memory.
+Turning Mic off or selecting Interrupt closes capture and discards pending output;
 a new turn remains blocked until cancellation is acknowledged. A failed
 cancellation requires another successful mute or Emergency Stop. Reconnect,
-Resume and unmuting replies never start capture or replay buffered audio.
+Resume and unmuting either control never start capture or replay buffered audio.
+Mute replies independently pauses spoken output.
 
 The signal animation represents observed listening/speaking states, not measured
 audio amplitude. Core task activity remains separate from voice activity. Reduced
@@ -31,10 +42,10 @@ This local record is an owner attestation, not a Google billing-status API check
 It cannot detect a later billing change in AI Studio. Use it only with an
 independently verified billing-disabled project, and disable the provider if that
 status changes. A cap of zero on the ordinary paid path does not itself verify
-the separate project's billing state. This PR performs no live provider calls.
+the separate project's billing state.
 
 Wake-word listening, continuous duplex, echo cancellation and offline STT/TTS are
-not connected to this HUD. A four-second turn must not be presented as those
+not connected to this HUD. A six-second turn must not be presented as those
 features. Real provider voice playback and an owner-spoken full conversation are
 separate live acceptance work.
 

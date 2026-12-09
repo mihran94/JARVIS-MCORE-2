@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setCsrfToken } from '../api';
+import { api, setCsrfToken } from '../api';
 import { ControlPanel } from '../components/ControlPanel';
 
 const STATUS = {
@@ -112,6 +112,29 @@ describe('the computer control panel', () => {
     await waitFor(() =>
       expect(calls.some((call) => call.url === '/api/control/emergency-stop' && call.method === 'POST')).toBe(true),
     );
+  });
+
+  it('keeps Stop available during a read and discards a late observation', async () => {
+    const { calls } = stubApi();
+    vi.spyOn(api, 'controlTargets').mockResolvedValue({
+      adapter_id: 'simulator',
+      targets: [{ target_id: 'sim:1', app_id: 'notepad', kind: 'window', pid: 1, hwnd: 2,
+        window_title: 'Fixture Notepad', process_name: 'notepad.exe', geometry: null,
+        selector: null, url: null, dpi_scale: 1, foreground: true }],
+    });
+    let finishRead!: (value: { result: Record<string, unknown> }) => void;
+    vi.spyOn(api, 'engineObserve').mockImplementation(() => new Promise(resolve => { finishRead = resolve; }));
+    render(<ControlPanel onNotice={() => {}} />);
+    await screen.findByText(/Session active/);
+    fireEvent.click(screen.getByRole('button', { name: 'List targets' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Inspect$/ }));
+
+    const stop = screen.getByRole('button', { name: 'Emergency stop' });
+    expect(stop).toBeEnabled();
+    fireEvent.click(stop);
+    await waitFor(() => expect(calls.some(call => call.url === '/api/control/emergency-stop')).toBe(true));
+    await act(async () => finishRead({ result: { text: 'Late private observation' } }));
+    expect(screen.queryByLabelText('Computer Use observation')).not.toBeInTheDocument();
   });
 
   it('scopes the session to the applications and the categories the owner chose', async () => {

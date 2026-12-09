@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, HudError } from '../api';
 import type { ControlApp, ControlStatus, ControlTarget } from '../types';
@@ -6,16 +6,23 @@ import type { ControlApp, ControlStatus, ControlTarget } from '../types';
 const CATEGORY_OPTIONS = ['pointer', 'keyboard', 'text', 'clipboard', 'window'];
 
 interface ControlPanelProps {
+  mode?: 'general' | 'desktop' | 'browser';
+  executionBlocked?: boolean;
   onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
 }
 
-export function ControlPanel({ onNotice }: ControlPanelProps) {
+export function ControlPanel({ onNotice, executionBlocked = false, mode = 'general' }: ControlPanelProps) {
   const [status, setStatus] = useState<ControlStatus | null>(null);
   const [apps, setApps] = useState<ControlApp[]>([]);
   const [targets, setTargets] = useState<ControlTarget[]>([]);
   const [selectedApps, setSelectedApps] = useState<string[]>([]);
+  const [allowFlow, setAllowFlow] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(['pointer', 'keyboard', 'text']);
   const [busy, setBusy] = useState(false);
+  const [adapterId, setAdapterId] = useState(mode === 'desktop' ? 'windows' : mode === 'browser' ? 'browser.chrome' : 'simulator');
+  const [observation, setObservation] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const observationGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -31,17 +38,29 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, executionBlocked]);
+
+  useEffect(() => {
+    if (executionBlocked) {
+      observationGeneration.current += 1;
+      setObservation(null);
+      setTargets([]);
+    }
+  }, [executionBlocked]);
 
   const session = status?.session ?? null;
-  const active = status?.controller_on === true;
+  const blocked = executionBlocked || stopping;
+  const active = !blocked && status?.controller_on === true;
+  const adapterReady = mode === 'general' || status?.adapters[adapterId]?.available === true;
+  const adapterEntries = Object.entries(status?.adapters ?? {}).filter(([name]) => mode === 'general' || (mode === 'desktop' ? name === 'windows' : name.startsWith('browser.')));
 
   const startSession = async () => {
+    if (!adapterReady || blocked) return;
     setBusy(true);
     try {
       await api.startControlSession({
         allowed_apps: selectedApps,
-        allowed_origins: [],
+        allowed_origins: selectedApps.includes('chrome') && allowFlow ? ['https://flow.google.com'] : [],
         allowed_categories: selectedCategories,
         ttl_seconds: 300,
       });
@@ -56,6 +75,8 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
 
   const stopSession = async () => {
     setBusy(true);
+    observationGeneration.current += 1;
+    setObservation(null);
     try {
       await api.stopControlSession();
       onNotice('warn', 'Control session stopped and any held keys or buttons were released.');
@@ -68,7 +89,10 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
   };
 
   const emergencyStop = async () => {
-    setBusy(true);
+    setStopping(true);
+    observationGeneration.current += 1;
+    setObservation(null);
+    setTargets([]);
     try {
       await api.controlEmergencyStop();
       onNotice('error', 'Control emergency stop: the session ended and held input was released.');
@@ -76,12 +100,14 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
     } catch (error) {
       onNotice('error', error instanceof Error ? error.message : 'Control emergency stop failed');
     } finally {
-      setBusy(false);
+      setStopping(false);
     }
   };
 
   const pauseSession = async () => {
     setBusy(true);
+    observationGeneration.current += 1;
+    setObservation(null);
     try {
       await api.pauseControlSession();
       onNotice('warn', 'Control session paused. Held input was released; resume it to continue.');
@@ -107,8 +133,9 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
   };
 
   const loadTargets = async () => {
+    if (!adapterReady) return;
     try {
-      const result = await api.controlTargets(status?.default_adapter);
+      const result = await api.controlTargets(adapterId);
       setTargets(result.targets);
       if (result.targets.length === 0) {
         onNotice('warn', 'No observable targets were reported by this adapter.');
@@ -118,6 +145,18 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
     }
   };
 
+  const observe = async (target: ControlTarget, operation: 'inspect' | 'tree' | 'capture' | 'ocr') => {
+    setBusy(true);
+    setObservation(null);
+    const generation = ++observationGeneration.current;
+    try {
+      const response = await api.engineObserve(adapterId, target, operation);
+      if (observationGeneration.current === generation) setObservation(JSON.stringify(response.result, null, 2));
+    } catch (error) {
+      onNotice('error', error instanceof Error ? error.message : 'Window observation was refused');
+    } finally { setBusy(false); }
+  };
+
   const toggle = (value: string, list: string[], setter: (next: string[]) => void) => {
     setter(list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
   };
@@ -125,16 +164,17 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
   // Only applications with a reviewed adapter can be scoped: a session that named an
   // application with no adapter would authorise nothing. The rest of the inventory stays
   // available through /api/control/apps, but it is not an approval choice.
-  const driveableApps = apps.filter((app) => app.installed && app.adapter_available);
+  const driveableApps = apps.filter((app) => app.installed && app.adapter_available && (mode !== 'browser' || ['chrome', 'edge', 'firefox'].includes(app.app_id)));
   const adapterlessCount = apps.filter((app) => app.installed && !app.adapter_available).length;
 
   return (
-    <section className="panel block panel-pinned" aria-label="Computer control">
+    <section className="panel block panel-pinned" aria-label={mode === 'browser' ? 'Browser control' : 'Computer control'}>
       {/* Everything that may grow lives in one scroll area. The action row below is a
           sibling, not a child, so its sticky offset resolves against the page and it stays
           reachable without scrolling the panel. */}
       <div className="panel-scroll">
-        <h2>Computer control</h2>
+        <h2>{mode === 'browser' ? 'Browser / Chrome' : 'Computer control'}</h2>
+        {mode !== 'general' && !adapterReady && <p className="not-configured">{status ? status.adapters[adapterId]?.detail ?? 'Adapter not available on this PC.' : 'Checking adapter availability…'}</p>}
 
         <div className="row-head">
           <span>Controller</span>
@@ -206,6 +246,11 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
           </p>
         ) : null}
 
+        {selectedApps.includes('chrome') && <label>
+          <input type="checkbox" checked={allowFlow} onChange={(event) => setAllowFlow(event.target.checked)} />
+          Allow the Google Flow origin
+        </label>}
+
         <h3>Approved operations</h3>
         <div className="chip-row">
           {CATEGORY_OPTIONS.map((category) => (
@@ -221,8 +266,14 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
         </div>
 
         <h3>Adapters</h3>
+        <label>Computer Use adapter <select aria-label="Computer Use adapter" value={adapterId}
+          disabled={busy} onChange={event => { setAdapterId(event.target.value); setTargets([]); setObservation(null); }}>
+          {!adapterEntries.some(([name]) => name === adapterId) && <option value={adapterId}>{adapterId}</option>}
+          {adapterEntries.map(([name]) => <option key={name} value={name}>{name}</option>)}
+        </select></label>
+        <p className="muted">{mode === 'browser' ? 'Uses a separate browser profile. Navigation and actions depend on an approved site and session.' : 'Inspection of a window needs an active session with window permission. Nothing is sent to Gemini.'}</p>
         <ul className="list">
-          {Object.entries(status?.adapters ?? {}).map(([name, info]) => (
+          {adapterEntries.map(([name, info]) => (
             <li key={name}>
               <div className="row-head">
                 <span>{name}</span>
@@ -250,15 +301,21 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
                   <div className="task-id">
                     {target.app_id} pid={target.pid ?? '-'} hwnd={target.hwnd ?? '-'} dpi={target.dpi_scale}
                   </div>
+                  <div className="btn-row">
+                    {(['inspect', 'tree', 'capture', 'ocr'] as const).map(operation =>
+                      <button key={operation} type="button" className="btn small" disabled={busy || !active || !adapterReady}
+                        onClick={() => void observe(target, operation)}>{operation === 'capture' ? 'WGC capture' : operation === 'tree' ? 'UIA tree' : operation === 'ocr' ? 'Local OCR' : 'Inspect'}</button>)}
+                  </div>
                 </li>
               ))}
             </ul>
           </>
         ) : null}
+        {active && observation && <pre aria-label="Computer Use observation" style={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{observation}</pre>}
       </div>
 
       <div className="btn-row panel-actions" data-testid="control-actions">
-        <button type="button" className="btn small primary" disabled={busy} onClick={startSession}>
+        <button type="button" className="btn small primary" disabled={busy || blocked || !adapterReady} onClick={startSession}>
           Start scoped session
         </button>
         <button type="button" className="btn small" disabled={busy} onClick={stopSession}>
@@ -267,13 +324,13 @@ export function ControlPanel({ onNotice }: ControlPanelProps) {
         <button type="button" className="btn small" disabled={busy} onClick={pauseSession}>
           Pause session
         </button>
-        <button type="button" className="btn small" disabled={busy} onClick={resumeSession}>
+        <button type="button" className="btn small" disabled={busy || blocked} onClick={resumeSession}>
           Resume session
         </button>
-        <button type="button" className="btn small" disabled={busy} onClick={loadTargets}>
+        <button type="button" className="btn small" disabled={busy || blocked || !adapterReady} onClick={loadTargets}>
           List targets
         </button>
-        <button type="button" className="btn small danger" disabled={busy} onClick={emergencyStop}>
+        <button type="button" className="btn small danger" disabled={stopping} onClick={emergencyStop}>
           Emergency stop
         </button>
       </div>

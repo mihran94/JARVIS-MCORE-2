@@ -1709,14 +1709,15 @@ body {
   .core[data-state='thinking'] .core-ring { animation: pulse 4s ease-in-out infinite; }
 }
 
-/* Final ZIP visual composition bound to the existing runtime. */
+/* Final ZIP visual composition bound to the existing runtime.
+   The accent is deliberately not repeated here: the design tokens own it, and the LOOK
+   drawer changes it. A literal in this block would silently override both, and the
+   colour the HUD actually painted would not be the colour the system measures. */
 :root {
   --bg: #05070b;
   --panel: #0b0f17;
   --panel-2: #111827;
   --line: #202b3b;
-  --accent: #22d3ee;
-  --accent-2: #8b5cf6;
 }
 
 body { background: #05070b; }
@@ -1842,8 +1843,13 @@ body { background: #05070b; }
 
 /* A single native voice workspace. Signal motion represents observed states only. */
 .voice-controls { background: linear-gradient(115deg, #0b1824, #090f19); border: 1px solid #214454; border-radius: 12px; margin-top: 0.5rem; }
-.voice-eyebrow { color: #83b9ca; font-size: 0.68rem; letter-spacing: 0.16em; }
-.voice-header { margin-bottom: 0.65rem; }
+.voice-header { margin-bottom: 0.65rem; flex-wrap: wrap; }
+.voice-header p { color: var(--muted); font-size: 0.78rem; margin: 0.2rem 0 0; }
+.voice-header-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.voice-overview + section { margin-top: 0.6rem; }
+.voice-status { color: var(--text); font-size: 0.875rem; overflow-wrap: anywhere; }
+.voice-controls[data-voice-phase='Attention required'] .voice-status,
+.voice-controls[data-voice-phase='Closure unconfirmed'] .voice-status { color: var(--warn); }
 .voice-overview { display: flex; align-items: center; gap: 0.8rem; }
 .voice-overview p { margin: 0.25rem 0; font-size: 0.82rem; }
 .voice-signal { display: flex; align-items: center; justify-content: center; gap: 4px; width: 3rem; height: 3rem; flex-shrink: 0; border: 1px solid #285366; border-radius: 50%; }
@@ -1858,5 +1864,1254 @@ body { background: #05070b; }
 .voice-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-block: 0.65rem; color: var(--muted); }
 .voice-settings .mic-input { display: grid; gap: 0.5rem; margin-block: 1rem; }
 .voice-settings select { min-width: 0; max-width: 100%; padding: 0.6rem; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+
+/* JARVIS-AI Prime layout: activity, assistant and conversation in one window. */
+.prime-workspace {
+  font-family: "Segoe UI Variable", "Segoe UI", "Nirmala UI", system-ui, sans-serif;
+  grid-template: minmax(0, 1fr) / minmax(13rem, 0.75fr) minmax(17rem, 1fr) minmax(20rem, 1.45fr);
+  grid-template-areas: "activity assistant chat";
+}
+.prime-workspace .hud-side { grid-area: activity; }
+.prime-assistant, .prime-chat { min-width: 0; min-height: 0; }
+.prime-assistant {
+  grid-area: assistant;
+  overflow: auto;
+  background: radial-gradient(ellipse at 50% 23%, #142e42 0%, #0c1826 48%, #0a111c 82%);
+}
+.prime-assistant > .core-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  padding: clamp(0.75rem, 2.4vh, 1.5rem) 0.4rem;
+}
+.prime-assistant .core-copy { min-width: 0; }
+.prime-assistant .voice-controls { max-height: none; }
+.prime-assistant:has(.voice-controls) > .core-summary {
+  margin-bottom: 0.5rem;
+  padding-block: 0.55rem;
+}
+.voice-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+  align-items: stretch;
+  gap: 0.4rem;
+}
+.voice-actions .btn { min-height: 2.5rem; white-space: normal; }
+.voice-actions .primary { grid-column: 1 / -1; min-height: 2.75rem; }
+.voice-actions .btn[aria-pressed='true'] { border-color: var(--warn); color: var(--warn); }
+.voice-controls[data-voice-phase='Listening'] .voice-overview strong { color: #a6edf6; }
+.voice-controls[data-voice-phase='Listening'] .voice-signal { border-color: #75d9ed; }
+.prime-assistant .voice-controls { margin-inline: auto; width: min(100%, 32rem); }
+.prime-chat { grid-area: chat; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; background: #101b2b; }
+.prime-chat .chat-surface { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; margin: 0; }
+.prime-chat .chat-transcript { max-height: none; min-height: 0; }
+@media (max-width: 940px) {
+  .prime-workspace { grid-template: minmax(0, 3fr) minmax(5rem, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr); grid-template-areas: "assistant chat" "activity activity"; }
+}
+@media (max-width: 620px) {
+  .prime-workspace { grid-template: minmax(0, 1.4fr) minmax(0, 1fr) minmax(3rem, 0.55fr) / minmax(0, 1fr); grid-template-areas: "assistant" "chat" "activity"; }
+  .prime-assistant > .core-summary { flex-direction: row; text-align: start; gap: 0.6rem; }
+  .prime-assistant .core-states { display: none; }
+}
 @keyframes voice-signal-pulse { from { height: 5px; } to { height: 20px; } }
 @media (prefers-reduced-motion: reduce) { .voice-signal i { animation: none !important; } }
+
+/* Mark workspace: one native window with a dedicated voice stage and command dock. */
+.audio-dock { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.settings-header-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.audio-dock .btn { min-height: 2.4rem; }
+.audio-dock .dock-mic { border-color: #29707a; background: #0a2029; color: #aaeff8; }
+.dock-mic span { margin-inline-start: 0.35em; font-size: 0.76em; }
+.audio-dock .dock-mic[data-listening='true'] { border-color: #31d59c; color: #84ffcc; }
+.audio-dock .dock-interrupt { border-color: #796608; background: #242010; color: #f7d888; }
+.mark-workspace .prime-assistant, .mark-workspace .prime-chat {
+  border: 1px solid #285362;
+  border-radius: 0.35rem;
+  background-color: #07151d;
+}
+.mark-workspace .prime-assistant {
+  display: grid;
+  grid-template-rows: minmax(min-content, 1fr) auto auto;
+  background-image: linear-gradient(90deg, #19566a22 1px, transparent 1px),
+    linear-gradient(#19566a22 1px, transparent 1px), radial-gradient(ellipse at 50% 45%, #07303c, #06141c 66%);
+  background-size: 2rem 2rem, 2rem 2rem, auto;
+}
+.mark-workspace .prime-assistant > .core-summary {
+  justify-content: center;
+  gap: clamp(0.35rem, 1.5vh, 1rem);
+  margin: 0;
+  padding: clamp(0.75rem, 3vh, 2rem) 0.6rem;
+}
+.mark-workspace .core-summary[data-state='listening'] { --core-light: #37eab1; }
+.core-meridian, .core-platform { display: none; }
+.mark-workspace .voice-controls {
+  background: #06121bea;
+  width: min(100%, 34rem);
+  border-radius: 0.35rem;
+  margin-block: 0 0.35rem;
+}
+.mark-workspace .voice-header { margin-bottom: 0.35rem; }
+.mark-workspace .voice-overview { gap: 0.65rem; }
+.mark-workspace .voice-signal { width: 3.6rem; height: 1.9rem; border-radius: 0.3rem; }
+.mark-workspace .voice-actions { display: flex; }
+.mark-workspace .voice-actions .btn { min-height: 2rem; }
+.mark-workspace .prime-chat .chat-surface > h2 {
+  padding-block: 0.35rem 0.7rem;
+  border-bottom: 1px solid #285362;
+  color: #a7e8f4;
+  letter-spacing: 0.055em;
+}
+.mark-workspace .chat-message span { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 941px) {
+  .mark-workspace { grid-template-columns: minmax(12rem, 0.75fr) minmax(17rem, 1.55fr) minmax(19rem, 1.2fr); }
+}
+@media (max-width: 620px) {
+  .mark-workspace .prime-assistant > .core-summary { gap: 0.65rem; padding-block: 0.5rem; }
+}
+
+#root:has(> .mark-workspace) { grid-template-rows: auto minmax(0, 1fr); }
+#root > .mark-workspace {
+  grid-template-areas: "activity assistant chat" "activity news command";
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-auto-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.mark-workspace .panel h2, .mark-workspace .bottombar h2 {
+  font-size: 0.88rem;
+  letter-spacing: 0.08em;
+  color: #a7e8f4;
+  text-transform: uppercase;
+}
+.mark-workspace .hud-side { gap: 0.45rem; }
+.mark-workspace .hud-side .panel, .mark-news, .mark-workspace .bottombar {
+  border: 1px solid #285362;
+  border-radius: 0.35rem;
+  background-color: #07151d;
+}
+.mark-status-list dd { font-variant-numeric: tabular-nums; }
+.mark-status-list { margin: 0.6rem 0 0; font-size: 0.76rem; }
+.mark-status-list > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem; padding-block: 0.24rem; border-top: 1px solid #1c3641; }
+.mark-status-list dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.mark-status-list dt { color: var(--muted); }
+.mark-news { grid-area: news; min-width: 0; min-height: 0; overflow: auto; }
+.mark-news-header { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.mark-news-header h2 { margin: 0; }
+.mark-news .muted { margin: 0.35rem 0 0.45rem; font-size: 0.76rem; }
+.mark-news-list { display: grid; gap: 0.38rem; margin: 0; padding: 0; list-style: none; }
+.mark-news-list li { display: flex; justify-content: space-between; gap: 0.5rem; border-top: 1px solid #1c3641; padding-top: 0.35rem; }
+.mark-news-list a { color: #b7eef6; }
+.mark-news-list time { flex: 0 0 auto; color: var(--muted); font-size: 0.74rem; }
+.memory-notes form { display: grid; gap: .45rem; margin-block: .9rem; }
+.memory-notes textarea, .memory-notes input {
+  min-width: 0; width: 100%; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: .35rem; padding: .55rem; font: inherit;
+}
+.memory-notes .memory-search input { flex: 1; width: auto; }
+.private-note-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+.draft-transcript-note { display: block; margin-block-start: .45rem; }
+.attachment-panel label { display: grid; gap: .3rem; margin-block: .6rem; }
+.attachment-panel input[type='file'], .attachment-panel select { min-width: 0; max-width: 100%; }
+.attachment-panel label:has(input[type='checkbox']) { display: flex; align-items: flex-start; }
+.attachment-preview {
+  max-height: 15rem; overflow: auto; margin: .55rem 0; padding: .65rem;
+  white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: .35rem;
+}
+.mark-workspace .bottombar {
+  grid-area: command;
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  min-width: 0;
+}
+.mark-workspace .bottombar h2 { margin: 0; }
+.mark-workspace .command { align-items: stretch; }
+.mark-workspace .command textarea { min-height: 2.45rem; padding: 0.45rem; }
+.mark-workspace .command select { max-width: min(8.25rem, 34%); }
+.mark-workspace .dock-tools { flex-wrap: wrap; }
+.mark-workspace .dock-tools .btn { padding-inline: 0.55rem; }
+.mark-workspace .bottombar > .btn { justify-self: end; }
+.mark-workspace .prime-assistant { grid-template-rows: minmax(0, 1fr) auto auto; }
+.mark-workspace .prime-assistant > .core-summary { min-height: 0; overflow: hidden; }
+.mark-workspace .voice-controls { max-height: min(100%, 14rem); }
+.mark-workspace .voice-status { margin-block: 0.45rem 0.1rem; }
+@media (max-width: 940px) and (min-width: 621px) {
+  #root > .mark-workspace {
+    grid-template-areas: "assistant chat" "activity command" "news command";
+    grid-template-rows: minmax(0, 1fr) minmax(4.5rem, 0.26fr) minmax(4.5rem, 0.26fr);
+  }
+}
+@media (max-width: 620px) {
+  #root > .mark-workspace {
+    grid-template: minmax(0, 1fr) minmax(3rem, 0.3fr) auto / minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "assistant chat" "activity news" "command command";
+  }
+  .mark-workspace .hud-side { grid-row: auto; }
+  .mark-workspace .voice-controls { padding: 0.45rem; max-height: min(58%, 11rem); }
+}
+@media (max-height: 600px) {
+  .mark-workspace .prime-assistant > .core-summary { padding-block: 0.25rem; gap: 0.25rem; }
+  .mark-workspace .voice-controls { padding: 0.4rem; max-height: 7rem; }
+}
+
+.workbench,
+.workbench form {
+  display: grid;
+  gap: var(--gap, 12px);
+  justify-items: start;
+}
+.workbench form,
+.workbench label,
+.workbench .list {
+  width: 100%;
+}
+.workbench label {
+  display: grid;
+  gap: 5px;
+}
+.workbench :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+}
+.workbench textarea {
+  resize: vertical;
+}
+.workbench-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.workbench-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* Single workspace: core, task rail and conversation are separate surfaces. */
+#root > .mark-workspace {
+  grid-template: minmax(0, 1fr) / minmax(10.5rem, .68fr) minmax(0, 1.15fr) minmax(19rem, 1.12fr);
+  grid-template-areas: "activity assistant chat";
+  gap: clamp(.55rem, 1vw, 1rem);
+}
+.mark-workspace .hud-side { grid-row: auto; min-height: 0; overflow: auto; }
+.mark-workspace .prime-assistant { grid-template-rows: minmax(0, 1fr) auto; }
+.mark-workspace .prime-assistant > .core-summary { display: grid; align-content: center; justify-items: center; text-align: center; overflow: auto; min-height: 0; }
+.mark-workspace .prime-chat { grid-template-rows: minmax(0, 1fr) auto auto; gap: .55rem; min-height: 0; }
+.mark-workspace .prime-chat .voice-controls { margin: 0; max-height: min(24vh, 10rem); padding: .5rem .65rem; border-radius: .55rem; }
+.mark-workspace .prime-chat .bottombar { grid-area: auto; border: 0; border-top: 1px solid var(--line); background: transparent; padding: .55rem 0 0; }
+.mark-workspace .prime-chat .bottombar > h2 { display: none; }
+.mark-workspace .prime-chat .command textarea { min-width: 0; }
+.chat-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.workspace-inspector { padding: .45rem .65rem; border: 1px solid var(--line); border-radius: .55rem; }
+.workspace-inspector summary { cursor: pointer; color: var(--text); }
+.workspace-inspector > .panel { margin-block-start: .45rem; }
+@media (max-width: 940px) and (min-width: 621px) {
+  #root > .mark-workspace { grid-template: minmax(0, 1fr) minmax(0, .35fr) / minmax(0, 1fr) minmax(17rem, 1.18fr); grid-template-areas: "assistant chat" "activity chat"; }
+}
+@media (max-width: 620px) {
+  #root > .mark-workspace { grid-template: minmax(4rem, .35fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "assistant activity" "chat chat"; }
+  .mark-workspace .prime-chat .voice-controls { max-height: 7rem; }
+}
+@media (max-height: 540px) {
+  .mark-workspace .prime-chat .voice-controls { max-height: 5.2rem; }
+  .mark-workspace .prime-chat .bottombar { gap: .25rem; padding-top: .3rem; }
+}
+/* Keep the conversation tall; advanced voice controls live in Settings. */
+.mark-workspace .prime-chat { grid-template-rows: minmax(0, 1fr) auto; }
+.voice-composer-stack { min-width: 0; }
+.voice-compact-feedback { color: var(--warn); font-size: .82rem; padding: 0 .25rem .4rem; }
+.voice-compact-feedback p { margin: 0; }
+.voice-compact-feedback audio { display: block; width: 100%; height: 2rem; }
+.settings-dialog .voice-controls { max-height: none; overflow: visible; }
+
+.audio-test-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-block: .6rem; }
+.provider-advanced { margin-top: .55rem; }
+.provider-settings h4 { margin: .8rem 0 .4rem; }
+
+/* Workspace exposes one area at a time; the settings footer stays outside its scroll. */
+.workspace-hub { min-width: 0; margin-bottom: .7rem; }
+.workspace-hub > h3 { margin: 0 0 .45rem; }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .8rem; }
+.workspace-nav [aria-pressed='true'] { border-color: var(--accent, #65d8ed); color: var(--accent, #65d8ed); }
+.workspace-view[hidden] { display: none !important; }
+.workspace-view > .panel { position: static; max-height: none; overflow: visible; }
+.workspace-view .panel-scroll { max-height: none; overflow: visible; }
+.workspace-technical { margin-block: .6rem; }
+.workspace-technical summary { cursor: pointer; color: var(--accent, #65d8ed); }
+
+/* ============================================================================
+   LOOK: the appearance the owner chose, applied live.
+
+   The look is expressed as data attributes on the root element and two custom
+   properties, so nothing here needs to know which component painted what. The
+   motion rules never override the operating system's preference: the LOOK model
+   clamps the request before these rules are reached, and the media query below
+   still has the last word.
+   ============================================================================ */
+
+:root[data-look-background='grid'] body {
+  background-image:
+    linear-gradient(rgba(62, 207, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(62, 207, 255, 0.05) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+}
+
+:root[data-look-background='hex'] body {
+  background-image:
+    repeating-linear-gradient(60deg, rgba(157, 123, 255, 0.05) 0 1px, transparent 1px 2rem),
+    repeating-linear-gradient(-60deg, rgba(62, 207, 255, 0.05) 0 1px, transparent 1px 2rem),
+    repeating-linear-gradient(0deg, rgba(90, 169, 255, 0.04) 0 1px, transparent 1px 2rem);
+}
+
+:root[data-look-background='stars'] body {
+  background-image:
+    radial-gradient(1px 1px at 1.5rem 1.25rem, rgba(232, 241, 251, 0.16), transparent),
+    radial-gradient(1px 1px at 3.75rem 3.25rem, rgba(62, 207, 255, 0.12), transparent);
+  background-size: 5rem 5rem, 7rem 7rem;
+}
+
+:root[data-look-background='plain'] body {
+  background-image: none;
+}
+
+/* The HUD panel style: a module with a numbered tab and a header rule, instead of
+   the boxed panel. The classic style is the default, so nothing changes until the
+   owner asks for it. */
+:root[data-look-panels='hud'] .panel {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  border-top: 1px solid var(--accent);
+  box-shadow: none;
+}
+
+:root[data-look-panels='hud'] .panel > h2 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.25rem;
+}
+
+:root[data-look-glow='on'] .core {
+  filter: drop-shadow(0 0 0.75rem var(--accent));
+}
+
+:root[data-look-glass='on'] .panel {
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+:root[data-look-scanlines='on'] .panel {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.16) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+:root[data-look-motion='calm'] {
+  --motion-fast: 60ms;
+  --motion-base: 90ms;
+  --motion-slow: 120ms;
+}
+
+:root[data-look-motion='still'] *,
+:root[data-look-motion='still'] *::before,
+:root[data-look-motion='still'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-look-parallax='on'] body {
+  background-attachment: fixed;
+}
+
+/* The LOOK drawer itself. */
+.look-settings {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.look-field {
+  display: grid;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.75rem;
+  margin: 0;
+}
+
+.look-field legend {
+  padding: 0 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.look-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+
+.look-swatch {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  flex: 0 0 auto;
+}
+
+.look-custom {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+
+.look-custom input[type='text'] {
+  min-height: 2rem;
+  font-family: var(--mono);
+}
+
+.look-check {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ok);
+}
+
+.look-check.warn {
+  color: var(--warn);
+}
+/* ============================================================================
+   The shared overlay frame.
+
+   One frame, worn by every pop-up: corner brackets, scanlines and a lit top edge.
+   The parts are switched by data attributes on the pop-up, so a pop-up that cannot
+   hold one of them switches off that part and nothing else.
+
+   The frame is drawn above the pop-up's own content, the way the reference draws
+   it, and it never takes a click: the layers are transparent to the pointer, so
+   the frame can never cover a control the owner needs to press.
+   ============================================================================ */
+
+.mc-overlay-frame {
+  --mc-frame-bracket: var(--mc-accent-primary);
+  --mc-frame-scanline: color-mix(in srgb, var(--mc-accent-primary) 5%, transparent);
+  --mc-frame-edge: var(--mc-accent-primary);
+  /* Each part is one background layer, so a pop-up can switch one part off
+     without touching the others. The lit edge runs across the middle half of
+     the top edge and is brightest in the middle, as the reference draws it. */
+  --mc-frame-lit-image: linear-gradient(90deg, transparent, var(--mc-frame-edge) 50%, transparent);
+  --mc-frame-scan-image: repeating-linear-gradient(
+    to bottom,
+    var(--mc-frame-scanline) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+/* The lit top edge and the scanlines. */
+.mc-overlay-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background-image: var(--mc-frame-lit-image), var(--mc-frame-scan-image);
+  background-size: 50% 2px, 100% 3px;
+  background-position: center top, left top;
+  background-repeat: no-repeat, repeat;
+}
+
+/* The brackets: bright L-shapes at the four corners. */
+.mc-overlay-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background:
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left top / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left top / 2px 14px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right top / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right top / 2px 14px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left bottom / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) left bottom / 2px 14px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right bottom / 14px 2px no-repeat,
+    linear-gradient(var(--mc-frame-bracket), var(--mc-frame-bracket)) right bottom / 2px 14px no-repeat;
+}
+
+.mc-overlay-frame[data-frame-lit-edge='off'] {
+  --mc-frame-lit-image: none;
+}
+
+.mc-overlay-frame[data-frame-scanlines='off'] {
+  --mc-frame-scan-image: none;
+}
+
+.mc-overlay-frame[data-frame-brackets='off']::after {
+  background: none;
+}
+
+/* The view-mode toggle: the dock button that moves the assistant between the
+   workspace and the corner. */
+.mode-toggle {
+  background: transparent;
+}
+
+.mode-toggle[aria-pressed='true'] {
+  border-color: var(--mc-accent-primary);
+  color: var(--mc-accent-primary);
+}
+
+/* ============================================================================
+   One living screen: the ground, the Arc Core, the systems as ring gauges and
+   the dock. Everything here is drawn from what the backend reported; nothing
+   on this screen is a decoration pretending to be a reading.
+   ========================================================================== */
+
+/* The ground: one painted scene behind every panel — guide circles round the
+   core and the cross-hair rules that frame it. The panels sit on top of it;
+   it shows through the gaps between them. */
+/* The ground: one painted scene behind every panel — guide circles round the
+   core and the cross-hair rules that frame it. The reference paints its
+   backdrop style into this same scene, so the grid, hex and stars belong to
+   the workspace rather than to the page behind it. */
+.mark-workspace {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--bg);
+}
+
+.mark-workspace::before,
+.mark-workspace::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.mark-workspace::before {
+  background:
+    radial-gradient(circle at 22% 44%, rgba(70, 211, 231, .07) 0 25.4%, transparent 25.6%),
+    radial-gradient(circle at 22% 44%, transparent 0 38.4%, rgba(70, 211, 231, .05) 38.6% 38.75%, transparent 38.9%);
+}
+
+.mark-workspace::after {
+  background:
+    linear-gradient(90deg, transparent 21.9%, rgba(70, 211, 231, .05) 22%, transparent 22.1%),
+    linear-gradient(0deg, transparent 43.9%, rgba(70, 211, 231, .05) 44%, transparent 44.1%);
+}
+
+/* The three backdrop styles the reference offers, painted into the scene. */
+:root[data-look-background='grid'] .mark-workspace {
+  background-image:
+    linear-gradient(rgba(62, 207, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(62, 207, 255, 0.05) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+}
+
+:root[data-look-background='hex'] .mark-workspace {
+  background-image:
+    repeating-linear-gradient(60deg, rgba(157, 123, 255, 0.05) 0 1px, transparent 1px 2rem),
+    repeating-linear-gradient(-60deg, rgba(62, 207, 255, 0.05) 0 1px, transparent 1px 2rem),
+    repeating-linear-gradient(0deg, rgba(90, 169, 255, 0.04) 0 1px, transparent 1px 2rem);
+}
+
+:root[data-look-background='stars'] .mark-workspace {
+  background-image:
+    radial-gradient(1px 1px at 1.5rem 1.25rem, rgba(232, 241, 251, 0.16), transparent),
+    radial-gradient(1px 1px at 3.75rem 3.25rem, rgba(62, 207, 255, 0.12), transparent);
+  background-size: 5rem 5rem, 7rem 7rem;
+}
+
+:root[data-look-background='plain'] .mark-workspace { background-image: none; }
+
+/* The Arc Core: the centrepiece of the window. */
+.arc-core {
+  display: grid;
+  justify-items: center;
+  gap: .3rem;
+  width: 100%;
+  color: var(--accent);
+}
+
+.arc-core svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.arc-core[data-state='thinking'] { color: #ad97ff; }
+.arc-core[data-state='working'] { color: var(--ok); }
+.arc-core[data-state='paused'] { color: var(--danger); }
+.arc-core[data-state='disconnected'] { color: var(--muted); }
+.arc-core[data-state='listening'] { color: #37eab1; }
+.arc-core[data-state='speaking'] { color: var(--warn); }
+
+.arc-core .arc-core-bearing-tick {
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: .3;
+}
+
+.arc-core .arc-core-bearing-tick[data-major='true'] {
+  stroke-width: 1.6;
+  opacity: .55;
+}
+
+.arc-core .arc-core-degree {
+  fill: currentColor;
+  opacity: .45;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: .04em;
+}
+
+.arc-core .arc-core-segment {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  opacity: .14;
+}
+
+.arc-core .arc-core-highlight {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  opacity: .9;
+}
+
+.arc-core .arc-core-radar-wedge {
+  opacity: .75;
+}
+
+.arc-core .arc-core-orbit {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: .22;
+}
+
+.arc-core .arc-core-broken-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: .26;
+}
+
+.arc-core .arc-core-arc {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: butt;
+}
+
+.arc-core .arc-core-arc.track {
+  stroke: currentColor;
+  opacity: .12;
+}
+
+.arc-core .arc-core-arc.load {
+  stroke: currentColor;
+  opacity: .95;
+}
+
+.arc-core .arc-core-arc.load[data-load='memory'] {
+  stroke: var(--accent-2);
+}
+
+.arc-core .arc-core-value {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.arc-core .arc-core-caption {
+  fill: var(--muted);
+  font-size: 8px;
+  letter-spacing: .14em;
+}
+
+.arc-core .arc-core-state {
+  fill: currentColor;
+  font-size: 9px;
+  letter-spacing: .2em;
+}
+
+.arc-core .arc-core-name {
+  fill: var(--muted);
+  font-size: 9px;
+  letter-spacing: .18em;
+}
+
+.arc-core .arc-core-prism {
+  fill: rgba(6, 18, 26, .92);
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+
+.arc-core .arc-core-letter {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The voice line: green while the microphone listens, amber while JARVIS
+   speaks. It follows the voice the backend reports, never a timer. */
+.arc-core-voice {
+  display: grid;
+  justify-items: center;
+  gap: .22rem;
+  width: 100%;
+  color: var(--muted);
+}
+
+.arc-core-voice[data-phase='listening'] { color: #37eab1; }
+.arc-core-voice[data-phase='speaking'] { color: var(--warn); }
+
+.arc-core-voice-line {
+  display: block;
+  width: min(100%, 13rem);
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .38;
+}
+
+.arc-core-voice-text {
+  font-size: .62rem;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+
+/* The core's turning parts. The operating system's motion preference is the
+   ceiling: with `reduce` the core never turns at all, and a still LOOK stops
+   it as well. */
+@media (prefers-reduced-motion: no-preference) {
+  .arc-core-sweep,
+  .arc-core-radar,
+  .arc-core-orbits {
+    transform-box: view-box;
+    transform-origin: 100px 100px;
+    animation: mc-arc-turn 18s linear infinite;
+  }
+
+  .arc-core-radar {
+    animation-duration: 9s;
+    animation-direction: reverse;
+  }
+
+  .arc-core-orbits {
+    animation-duration: 48s;
+  }
+}
+
+@keyframes mc-arc-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-core-sweep,
+  .arc-core-radar,
+  .arc-core-orbits {
+    animation: none !important;
+  }
+}
+
+:root[data-look-motion='still'] .arc-core-sweep,
+:root[data-look-motion='still'] .arc-core-radar,
+:root[data-look-motion='still'] .arc-core-orbits {
+  animation: none !important;
+}
+
+:root[data-look-motion='calm'] .arc-core-sweep { animation-duration: 44s !important; }
+:root[data-look-motion='calm'] .arc-core-radar { animation-duration: 24s !important; }
+
+/* The core's size in the workspace. The columns are capped at the panel's
+   width, because the core is drawn as an SVG and an SVG carries an intrinsic
+   size that would otherwise widen the column and clip the text beside it. */
+.mark-workspace .prime-assistant,
+.mark-workspace .prime-assistant > .core-summary {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mark-workspace .arc-core { width: clamp(5rem, min(29vw, 37vh), 20rem); max-width: 90%; min-width: 0; }
+.mark-workspace .arc-core-voice { max-width: 18rem; }
+
+/* SYSTEMS as ring gauges: a 270° dial of 27 segments, lit up to the value. */
+.mark-gauges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem .35rem;
+  justify-items: center;
+}
+
+.ring-gauge {
+  position: relative;
+  width: 100%;
+  max-width: 5.25rem;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  justify-items: center;
+  color: var(--accent);
+}
+
+.ring-gauge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ring-gauge-segment {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5.2;
+  stroke-linecap: butt;
+  opacity: .16;
+}
+
+.ring-gauge-segment[data-lit='true'] {
+  opacity: 1;
+}
+
+.ring-gauge-glow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 12;
+  stroke-linecap: butt;
+  opacity: .18;
+}
+
+.ring-gauge-hairline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: .3;
+}
+
+.ring-gauge-tick {
+  stroke: currentColor;
+  stroke-width: 1.4;
+  opacity: .3;
+}
+
+.ring-gauge-figure {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  font-family: var(--mono);
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+}
+
+.ring-gauge-label {
+  position: absolute;
+  top: 69%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: .54rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ring-gauge-detail {
+  position: absolute;
+  top: 78%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: .5rem;
+  color: var(--muted);
+  opacity: .8;
+}
+
+.ring-gauge[data-tone='warn'] { color: var(--warn); }
+.ring-gauge[data-tone='warn'] .ring-gauge-figure { color: var(--warn); }
+.ring-gauge[data-value='none'] .ring-gauge-figure { color: var(--muted); }
+
+/* The dock: the window's foot. */
+.hud-dock {
+  grid-area: dock;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: .25rem .3rem;
+  padding: .3rem .5rem .35rem;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(70, 211, 231, .02), rgba(7, 21, 29, .8));
+}
+
+.hud-dock-slot {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+
+.hud-dock-button {
+  display: grid;
+  justify-items: center;
+  gap: .12rem;
+  width: 3.9rem;
+  padding: .28rem 0 .12rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.hud-dock-glyph {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: .75;
+}
+
+.hud-dock-glyph svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.hud-dock-label {
+  font-size: .48rem;
+  letter-spacing: .05em;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.hud-dock-button:hover .hud-dock-glyph,
+.hud-dock-button:focus-visible .hud-dock-glyph {
+  opacity: 1;
+}
+
+.hud-dock-button[aria-expanded='true'] {
+  border-color: var(--line);
+  background: rgba(70, 211, 231, .07);
+  color: var(--text);
+}
+
+.hud-dock-button[aria-expanded='true'] .hud-dock-glyph {
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgba(70, 211, 231, .12);
+}
+
+.hud-dock-button[aria-expanded='true'] .hud-dock-label {
+  color: var(--text);
+}
+
+/* The drawer: it opens upward over the button that opened it. */
+.hud-drawer {
+  position: absolute;
+  bottom: calc(100% + .4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(21rem, 76vw);
+  max-height: min(62vh, 30rem);
+  overflow: auto;
+}
+
+.hud-dock-slot:first-child .hud-drawer {
+  left: 0;
+  transform: none;
+}
+
+.hud-dock-slot:last-child .hud-drawer {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.hud-drawer-panel {
+  position: relative;
+  padding: .65rem .75rem .75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: .5rem;
+  background: #07151d;
+  box-shadow: 0 -.6rem 1.6rem rgba(0, 0, 0, .45);
+}
+
+.hud-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-bottom: .45rem;
+  font-size: .72rem;
+  letter-spacing: .12em;
+  color: var(--accent);
+}
+
+.hud-drawer-body {
+  min-width: 0;
+}
+
+.hud-drawer-section {
+  display: grid;
+  gap: .5rem;
+}
+
+.hud-drawer-section .mark-status-list { margin-top: 0; }
+.hud-drawer-section .btn-row { display: flex; flex-wrap: wrap; gap: .35rem; }
+.hud-drawer-body .memory-notes textarea,
+.hud-drawer-body .memory-notes input { max-width: 100%; }
+
+/* The dock takes a row of its own at the window's foot. */
+#root > .mark-workspace {
+  grid-template: minmax(0, 1fr) auto / minmax(10.5rem, .68fr) minmax(0, 1.15fr) minmax(19rem, 1.12fr);
+  grid-template-areas: "activity assistant chat" "dock dock dock";
+}
+
+@media (max-width: 940px) and (min-width: 621px) {
+  #root > .mark-workspace {
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(17rem, 1.18fr);
+    grid-template-areas: "assistant chat" "activity chat" "dock dock";
+  }
+}
+
+/* The HUD modules: a numbered tab at the outer edge of every panel, a header
+   rule that runs from the tab towards the core, and a ruler down the outer
+   edge. The panel keeps its own text; this is the frame around it. */
+.mark-workspace .panel { position: relative; }
+
+:root[data-look-panels='hud'] .mark-workspace .panel[data-hud-index]::before {
+  content: attr(data-hud-index);
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  min-width: 1.9rem;
+  padding: 0.1rem 0.3rem 0.15rem;
+  background: var(--accent);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.4rem) 100%, 0 100%);
+}
+
+:root[data-look-panels='hud'] .mark-workspace .panel[data-hud-index]::after {
+  content: '';
+  position: absolute;
+  inset-block: 0.5rem 0.5rem;
+  inset-inline-start: 0;
+  width: 0.5rem;
+  border-inline-start: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--accent) 28%, transparent) 0 1px,
+    transparent 1px 6px
+  );
+}
+
+:root[data-look-panels='hud'] .mark-workspace .panel[data-hud-index][data-hud-side='right']::before {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0.4rem 100%);
+}
+
+:root[data-look-panels='hud'] .mark-workspace .panel[data-hud-index][data-hud-side='right']::after {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  border-inline-start: 0;
+  border-inline-end: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+:root[data-look-panels='hud'] .mark-workspace .panel[data-hud-index][data-hud-side='right'] > h2 {
+  padding-inline-start: 0;
+  padding-inline-end: 2.1rem;
+  background: linear-gradient(
+    270deg,
+    color-mix(in srgb, var(--accent) 55%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent) 70%,
+    transparent
+  ) right bottom / 100% 1px no-repeat;
+}
+
+:root[data-look-panels='hud'] .mark-workspace .panel[data-hud-index] > h2 {
+  padding-inline-start: 2.1rem;
+  border-bottom: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 55%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent) 70%,
+    transparent
+  ) left bottom / 100% 1px no-repeat;
+}
+
+/* The lines from every panel to the centre, with a pulse running along them. */
+.hud-connectors {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.hud-connectors svg { display: block; }
+
+.hud-connector {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 34%, transparent);
+  stroke-width: 1;
+}
+
+.hud-connector-pulse {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 85%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 2 46;
+  animation: mc-connector-pulse 3.4s linear infinite;
+}
+
+@keyframes mc-connector-pulse {
+  from { stroke-dashoffset: 48; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-connector-pulse { animation: none; stroke-dasharray: none; opacity: .35; }
+}
+
+:root[data-look-motion='still'] .hud-connector-pulse {
+  animation: none;
+  stroke-dasharray: none;
+  opacity: .35;
+}
+
+:root[data-look-motion='calm'] .hud-connector-pulse { animation-duration: 9s; }
+
+/* The reactor: a software-rendered sphere on a lit platform. */
+.reactor-core {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  width: 100%;
+  color: var(--accent);
+}
+
+.reactor-core svg { display: block; width: 100%; height: auto; }
+
+.reactor-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.9;
+  opacity: 0.42;
+}
+
+.reactor-line.back { opacity: 0.14; }
+
+.reactor-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.8;
+  opacity: 0.3;
+}
+
+.reactor-mote { fill: currentColor; opacity: 0.7; }
+
+.reactor-core[data-state='thinking'] { color: var(--accent-2); }
+.reactor-core[data-state='working'] { color: var(--ok); }
+.reactor-core[data-state='paused'] { color: var(--danger); }
+.reactor-core[data-state='disconnected'] { color: var(--muted); }
+
+.reactor-figure {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+/* The dock's own status strip and shortcut hints. */
+.hud-dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hud-dock-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  justify-content: flex-start;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.hud-dock-status-item { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+
+.hud-dock-dot {
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.hud-dock-status-item[data-tone='ok'] .hud-dock-dot { background: var(--ok); }
+.hud-dock-status-item[data-tone='warn'] .hud-dock-dot { background: var(--warn); }
+.hud-dock-status-item[data-tone='muted'] .hud-dock-dot { background: var(--muted); }
+
+.hud-dock-buttons { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 0.25rem 0.4rem; }
+
+.hud-dock-hints {
+  justify-self: end;
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  text-align: end;
+  white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .hud-dock { grid-template-columns: minmax(0, 1fr); }
+  .hud-dock-status, .hud-dock-hints { justify-self: center; text-align: center; }
+}
+
+@media (max-width: 620px) {
+  #root > .mark-workspace {
+    grid-template: minmax(4rem, .35fr) minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "assistant activity" "chat chat" "dock dock";
+  }
+
+  /* On a narrow screen the core stands beside its text rather than above it,
+     so the state is never pushed out of the panel. */
+  .mark-workspace .prime-assistant > .core-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    justify-items: start;
+    text-align: start;
+  }
+
+  .mark-workspace .arc-core { width: 3.6rem; }
+  .mark-workspace .arc-core-voice { max-width: 3.6rem; }
+  .mark-workspace .arc-core-voice-text { font-size: .5rem; letter-spacing: .08em; }
+  .hud-dock-label { font-size: .46rem; }
+}

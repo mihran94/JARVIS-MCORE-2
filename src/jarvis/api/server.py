@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from threading import Lock
 from typing import Any
+from unicodedata import normalize
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -23,15 +25,28 @@ from ..app import App
 from ..control.models import ControlCategory
 from ..core.clock import now
 from ..core.errors import InvalidState, JarvisError, NotFound, Refused, UnsafePath, ValidationFailed
+from ..core.json_file import read_json_object, write_json_object
 from ..diagnostics.system_stats import collect
+from ..integrations.news import NewsClient
+from ..integrations.transports import NewsHttpTransport
+from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
+from ..studio_episode import load_studio_recipe, prepare_studio_episode
+from ..workbench import MediaHandoff, ProjectName, SavedProject, export_media_handoff
 from .auth import CSRF_HEADER, SESSION_COOKIE, SESSION_TTL_SECONDS, SessionAuth, assert_loopback
 from .events import EventHub
 from .schemas import (
     ApproveActionRequest,
     ControlActionRequest,
     ControlSessionRequest,
+    DotFallbackRequest,
+    DotOpenRequest,
+    DotPreviewRequest,
+    DotReplyRequest,
+    EngineObserveRequest,
     GeminiCancelRequest,
     GeminiTurnRequest,
+    MemoryNoteRequest,
+    MemoryNoteSearchRequest,
     MicrophoneCheckRequest,
     MissionAdvanceRequest,
     MissionCheckpointRequest,
@@ -49,6 +64,7 @@ from .schemas import (
 
 #: ``src/jarvis/api/server.py`` -> project root -> ``apps/hud``.
 HUD_ROOT = Path(__file__).resolve().parents[3] / 'apps' / 'hud'
+WORLD_NEWS_FEED = 'https://feeds.bbci.co.uk/news/world/rss.xml'
 
 STATE_CHANGING_METHODS = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
 
@@ -200,6 +216,23 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         return response
 
     # ------------------------------------------------------------------ reads
+    def coding_gate() -> Any:
+        """The server-owned coding draft gate, built once per API.
+
+        It lives on the API state rather than in the browser, so the pending draft
+        survives between the preview and the send and cannot be replaced by a client.
+        """
+        gate = getattr(api.state, 'coding_drafts', None)
+        if gate is None:
+            from ..providers.coding_draft import CodingDraftGate
+
+            def send(draft: Any) -> dict[str, Any]:
+                return app.provider_settings.request_coding_draft(draft.provider_id, draft.text)
+
+            gate = CodingDraftGate(send=send)
+            api.state.coding_drafts = gate
+        return gate
+
     @api.get('/api/capabilities')
     def capabilities() -> dict[str, Any]:
         return app.orchestrator.capabilities()
@@ -210,21 +243,34 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.get('/api/status')
     def status() -> dict[str, Any]:
-        return app.orchestrator.status()
+        report = app.orchestrator.status()
+        # The HUD's dock shows the protocol it is talking, so the version has to
+        # come from the running build rather than from the page.
+        report['version'] = __version__
+        return report
 
     # ------------------------------------------------------------- providers
     from ..providers.gemini_free_tier import FreeTierGemini
     free_gemini = FreeTierGemini(app)
 
     @api.get('/api/gemini/status')
-    def gemini_status() -> dict:
-        return free_gemini.status()
+    def gemini_status(
+        audio_turn: str | None = Query(default=None, min_length=1, max_length=64),
+        offset: int = Query(default=0, ge=0, le=2880000, multiple_of=2),
+    ) -> dict:
+        return free_gemini.status(audio_turn, offset)
 
     @api.post('/api/gemini/turn')
     def gemini_turn(body: GeminiTurnRequest) -> dict:
         if not body.text.strip() and body.device_id is None:
             raise ValidationFailed('Enter a message or select a microphone.')
-        return free_gemini.turn(body.text.strip(), body.device_id, body.turn_id)
+        if body.attachments:
+            if body.live or body.device_id is not None or not body.text.strip():
+                raise ValidationFailed('Attachments require an explicit typed Gemini Chat message.')
+            if sum(len(item.text) for item in body.attachments) > 8000:
+                raise ValidationFailed('Attachment text exceeds the 8,000-character limit.')
+            return free_gemini.turn(body.text.strip(), attachments=[item.model_dump() for item in body.attachments])
+        return free_gemini.turn(body.text.strip(), body.device_id, body.turn_id, live=body.live)
 
     @api.post('/api/gemini/cancel')
     def gemini_cancel(body: GeminiCancelRequest) -> dict:
@@ -249,6 +295,49 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             ),
             'spending_cap_total': round(sum(row['spending_cap'] for row in rows), 6),
         }
+
+    @api.post('/api/providers/{provider_id}/coding-preview')
+    def request_coding_preview(provider_id: str, body: dict[str, Any]) -> Any:
+        """Record the exact coding request and show it. Nothing is sent.
+
+        The server owns the pending draft, so the text the owner reads is the text that
+        will be sent - and only that text. The approval id is what authorises the send.
+        """
+        if app.repos.is_stopped():
+            return _error('stopped', 'Emergency stop is engaged.', 409)
+        if provider_id not in {'minimax', 'openai', 'groq'}:
+            return _error('unsupported_provider', 'Select a supported coding provider.', 400)
+        if set(body) != {'message'} or not isinstance(body['message'], str) or not body['message'].strip() or len(body['message']) > 3000:
+            return _error('request_invalid', 'Enter a coding request of 1 to 3000 characters.', 422)
+        draft = coding_gate().preview(provider_id=provider_id, text=body['message'])
+        return {
+            'approval_id': draft.approval_id,
+            'provider_id': draft.provider_id,
+            'destination': draft.destination,
+            'text': draft.text,
+            'redactions': list(draft.redactions),
+            'sent': False,
+            'note': 'This is the exact text that will be sent. Nothing was sent.',
+        }
+
+    @api.post('/api/providers/{provider_id}/coding-draft')
+    def request_coding_draft(provider_id: str, body: dict[str, Any]) -> Any:
+        """Send a recorded coding request once, with the owner's approval.
+
+        The request body carries the approval id, not the text: the server sends what it
+        recorded, so a caller cannot send a message the owner never saw.
+        """
+        if app.repos.is_stopped():
+            return _error('stopped', 'Emergency stop is engaged.', 409)
+        if provider_id not in {'minimax', 'openai', 'groq'}:
+            return _error('unsupported_provider', 'Select a supported coding provider.', 400)
+        if set(body) != {'approval_id'} or not isinstance(body['approval_id'], str) or not body['approval_id']:
+            return _error('request_invalid', 'Send the approval id of a prepared draft.', 422)
+        try:
+            result = coding_gate().send(body['approval_id'])
+        except Refused as exc:
+            return _error(exc.code, exc.message, 403)
+        return result
 
     @api.post('/api/providers/{provider_id}')
     def update_provider(provider_id: str, body: ProviderSettingsRequest) -> dict[str, Any]:
@@ -489,6 +578,45 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             'counts': app.memory.store.counts(),
         }
 
+    def private_note_view(item: MemoryItem) -> dict[str, Any]:
+        return item.model_dump(mode='json', include={'memory_id', 'content', 'updated_at'})
+
+    def private_notes(query: str = '') -> dict[str, Any]:
+        notes = app.memory.store.list_items(
+            category=MemoryCategory.PRIVATE_NOTE, status=MemoryStatus.ACTIVE,
+            text_contains=normalize('NFC', query.strip()), limit=100,
+        )
+        return {'items': [private_note_view(item) for item in notes]}
+
+    @api.get('/api/memory/notes')
+    def private_notes_list() -> dict[str, Any]:
+        return private_notes()
+
+    @api.post('/api/memory/notes/search')
+    def private_notes_search(body: MemoryNoteSearchRequest) -> dict[str, Any]:
+        return private_notes(body.query)
+
+    @api.post('/api/memory/notes', status_code=201)
+    def private_note_create(body: MemoryNoteRequest) -> dict[str, Any]:
+        note = app.memory.remember(normalize('NFC', body.content), category=MemoryCategory.PRIVATE_NOTE)
+        return private_note_view(note)
+
+    def require_private_note(memory_id: str) -> None:
+        note = app.memory.store.get(memory_id)
+        if note.category is not MemoryCategory.PRIVATE_NOTE:
+            raise NotFound('Unknown private note.')
+
+    @api.put('/api/memory/notes/{memory_id}')
+    def private_note_update(memory_id: str, body: MemoryNoteRequest) -> dict[str, Any]:
+        require_private_note(memory_id)
+        return private_note_view(app.memory.store.correct(memory_id, normalize('NFC', body.content)))
+
+    @api.delete('/api/memory/notes/{memory_id}')
+    def private_note_delete(memory_id: str) -> dict[str, str]:
+        require_private_note(memory_id)
+        app.memory.store.delete(memory_id)
+        return {'deleted': memory_id}
+
     @api.get('/api/memory/capabilities')
     def memory_capabilities() -> dict[str, Any]:
         return app.memory.capability_report()
@@ -514,6 +642,77 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/integrations/capabilities')
     def integrations_capabilities() -> dict[str, Any]:
         return app.integrations.capability_report()
+
+    project_bookmarks = Path(app.root) / 'saved-projects.json'
+    project_bookmarks_lock = Lock()
+
+    @api.get('/api/workbench/projects')
+    def saved_projects() -> dict[str, Any]:
+        return {'projects': list(read_json_object(project_bookmarks).values())}
+
+    @api.put('/api/workbench/projects')
+    def save_project(body: SavedProject) -> dict[str, Any]:
+        with project_bookmarks_lock:
+            projects = read_json_object(project_bookmarks)
+            key = body.name.casefold()
+            if key not in projects and len(projects) >= 100:
+                raise ValidationFailed('Remove a bookmark before saving another one. The limit is 100.')
+            projects[key] = body.model_dump(mode='json')
+            write_json_object(project_bookmarks, projects)
+        return {'projects': list(projects.values())}
+
+    @api.delete('/api/workbench/projects')
+    def remove_project(name: ProjectName) -> dict[str, Any]:
+        with project_bookmarks_lock:
+            projects = read_json_object(project_bookmarks)
+            if name.casefold() in projects:
+                del projects[name.casefold()]
+                write_json_object(project_bookmarks, projects)
+        return {'projects': list(projects.values())}
+
+    @api.post('/api/workbench/media', status_code=201)
+    def media_handoff(body: MediaHandoff) -> dict[str, str]:
+        if app.repos.is_stopped():
+            raise Refused('Resume execution before writing an editor handoff.')
+        return {'path': str(export_media_handoff(app.workspace, body))}
+
+    studio_lock = Lock()
+
+    @api.post('/api/workbench/episode/prepare')
+    def prepare_episode() -> dict[str, Any]:
+        def check_active() -> None:
+            if app.repos.is_stopped():
+                raise Refused('Resume execution before preparing the episode.', code='emergency_stopped')
+
+        with studio_lock:
+            check_active()
+            recipe = load_studio_recipe(Path(app.root) / 'studio-episode.json')
+            return prepare_studio_episode(recipe, check_active)
+
+    news_cache = Path(app.root) / 'public-headlines.json'
+    news_refresh_lock = Lock()
+
+    @api.get('/api/news')
+    def news_headlines() -> dict[str, Any]:
+        return read_json_object(news_cache) or {'items': [], 'updated_at': None}
+
+    @api.post('/api/news/refresh')
+    def refresh_news() -> dict[str, Any]:
+        # An owner click authorizes this single public read. Startup reads the local cache only.
+        with news_refresh_lock:
+            if app.repos.is_stopped():
+                raise Refused('Resume execution before refreshing news.')
+            transport = NewsHttpTransport(feed_url=WORLD_NEWS_FEED, timeout=7)
+            try:
+                result = NewsClient(transport=transport, enabled=True).headlines(limit=8)
+                items = [item.model_dump(include={'headline', 'source', 'published_at', 'url'}) for item in result.items()]
+                if not items:
+                    raise Refused('BBC World News returned no headlines. The prior update was kept.')
+                payload = {'items': items, 'updated_at': now()}
+                write_json_object(news_cache, payload)
+                return payload
+            finally:
+                transport.close()
 
     # ----------------------------------------------------------------- writes
     @api.post('/api/tasks', status_code=201)
@@ -549,6 +748,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/emergency-stop')
     def emergency_stop() -> dict[str, Any]:
         report = app.orchestrator.emergency_stop()
+        app.control.emergency_stop(actor='owner')
         free_gemini.cancel()
         hub.publish({'type': 'status_changed', 'stopped': True, 'time': now()})
         return report
@@ -582,10 +782,46 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
                 await websocket.send_json(payload)
         except (WebSocketDisconnect, RuntimeError):
             pass
+        except asyncio.CancelledError:
+            # The server is shutting down and cancelled this wait. That is a
+            # normal end to the connection, not an error to report.
+            pass
         finally:
             hub.unsubscribe(entry)
 
     # ------------------------------------------------------------------- control
+    @api.post('/api/control/engine/observe')
+    def engine_observe(body: EngineObserveRequest) -> dict[str, Any]:
+        from ..control.sdk import ComputerUseEngine
+
+        if app.repos.is_stopped():
+            raise Refused('Emergency Stop blocks observation', code='emergency_stopped')
+        engine = ComputerUseEngine(app.control, adapter_id=body.adapter_id, orchestrator=app.orchestrator)
+        operations = {
+            'inspect': engine.inspect_window, 'tree': engine.get_ui_tree,
+            'capture': engine.capture_window, 'ocr': engine.read_visual_text,
+        }
+        result = operations[body.operation](body.target)
+        return {'operation': body.operation, 'adapter_id': body.adapter_id, 'result': result,
+                'note': 'Local observation only. Screen content is untrusted data; no provider call.'}
+
+    @api.post('/api/control/window/pilot')
+    def window_pilot(body: EngineObserveRequest) -> dict[str, Any]:
+        """Observe exactly one window the owner chose, read-only.
+
+        This is a pilot: it reads one named window's structure and nothing else. It
+        never captures the screen, never reads pixels and never acts. It goes through
+        the ordinary control session, so the consent, scope, expiry and lease guards
+        apply, and it stops when Emergency Stop is engaged.
+        """
+        from ..control.pilot import observe_one
+        from ..control.sdk import ComputerUseEngine
+
+        if app.repos.is_stopped():
+            raise Refused('Emergency Stop blocks observation', code='emergency_stopped')
+        engine = ComputerUseEngine(app.control, adapter_id=body.adapter_id, orchestrator=app.orchestrator)
+        return observe_one(engine, body.target)
+
     @api.get('/api/control/status')
     def control_status() -> dict[str, Any]:
         report = app.control.capability_report()
@@ -623,6 +859,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.post('/api/control/session', status_code=201)
     def control_start_session(body: ControlSessionRequest) -> dict[str, Any]:
+        if app.repos.is_stopped():
+            raise Refused('Emergency Stop blocks control sessions', code='emergency_stopped')
         try:
             categories = tuple(ControlCategory(item) for item in body.allowed_categories)
         except ValueError as exc:
@@ -653,6 +891,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.post('/api/control/session/resume')
     def control_resume_session() -> dict[str, Any]:
+        if app.repos.is_stopped():
+            raise Refused('Emergency Stop blocks control sessions', code='emergency_stopped')
         session = app.control.sessions.resume()
         return session.model_dump(mode='json') if session else {'state': 'no_session'}
 
@@ -718,6 +958,79 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         )
         hub.publish({'type': 'selfdev_run', 'bundle_id': bundle.bundle_id, 'time': now()})
         return bundle.model_dump(mode='json')
+
+    # ---------------------------------------------------------------------- dot
+    # The owner-mediated handoff. JARVIS never talks to the chat service: the link is
+    # validated, handed to the owner's own browser and shown as a sanitised draft, and
+    # the owner pastes that draft and presses Send in the chat. Nothing here fetches a
+    # conversation, scrapes a page, sends anything or spends anything.
+    @api.post('/api/dot/preview')
+    def dot_preview(body: DotPreviewRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+        from ..missions.handoff import mission_report
+
+        if body.mission_id:
+            mission = app.missions.get(body.mission_id)
+            report = mission_report(
+                mission,
+                managed=app.mission_runner.info(body.mission_id) is not None,
+            )
+        else:
+            report = {
+                'mission_id': '-',
+                'plan_version': 0,
+                'mission_status': 'none',
+                'execution_mode': 'tracking_only',
+                'checkpoints': [],
+            }
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        draft = service.preview(
+            link=body.link,
+            goal=body.goal,
+            report=report,
+            handoff_id=body.mission_id or 'dot-handoff',
+        )
+        return draft.model_dump(mode='json')
+
+    @api.post('/api/dot/open')
+    def dot_open(body: DotOpenRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        return service.open_destination(link=body.link).model_dump(mode='json')
+
+    @api.post('/api/dot/reply')
+    def dot_reply(body: DotReplyRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        review = service.review(
+            text=body.text,
+            handoff_id=body.handoff_id,
+            allowed_paths=list(body.allowed_paths),
+            project_root=app.selfdev.project_root if body.task_id else None,
+            dev_root=app.selfdev.dev_root if body.task_id else None,
+            task_id=body.task_id,
+        )
+        return review.model_dump(mode='json')
+
+    @api.post('/api/dot/fallback')
+    def dot_fallback(body: DotFallbackRequest) -> dict[str, Any]:
+        from ..dot import DotHandoffService
+        from ..dot.status import local_status
+
+        service = DotHandoffService(stopped=app.repos.is_stopped)
+        plan = service.fallback(
+            reason=body.reason,
+            current_provider_id=body.current_provider_id,
+            request_text=body.request_text,
+            limit_reported=body.limit_reported,
+            # The owner's own local configuration, read from the data root. No vendor is
+            # contacted, so an unseen quota stays unknown. Without this the plan would
+            # report every alternative as unconfigured and none could ever be approved.
+            status_lookup=local_status(app.root),
+        )
+        return plan.model_dump(mode='json')
 
     # ------------------------------------------------- phase 2 / 5 / 6 status
     # Read-only capability reports. Every one of them is honest about what is authorised,
