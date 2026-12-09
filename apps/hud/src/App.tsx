@@ -456,16 +456,16 @@ export default function App() {
       }
 
       const codeCommand = text.match(/^\/code(?:\s+([\s\S]+))?$/i);
-      const namedProvider = text.match(/\b(minimax|openai|groq)\b/i)?.[1]?.toLowerCase();
+      const namedProvider = text.match(/\b(minimax|openai|groq|nvidia)\b/i)?.[1]?.toLowerCase();
       const namedCoding = namedProvider && /\b(?:code|coding|prompt|patch)\b|கோட்|கோடு|குறியீடு/iu.test(text);
       if (codeCommand || namedCoding) {
         codingReview.current = null;
         let selection = '';
         try { selection = localStorage.getItem('jarvis.coding.provider') ?? ''; } catch { /* No stored choice. */ }
-        const providers: Record<string, string> = { minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq' };
+        const providers: Record<string, string> = { minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq', nvidia: 'NVIDIA NIM' };
         const target = namedProvider ?? selection;
         if (!Object.hasOwn(providers, target)) {
-          reply('Choose a coding provider in Settings → AI providers, or name MiniMax, OpenAI, or Groq.');
+          reply('Choose a coding provider in Settings → AI providers, or name MiniMax, OpenAI, Groq, or NVIDIA.');
           return;
         }
         const goal = (codeCommand ? codeCommand[1] : text)?.trim();
@@ -491,7 +491,10 @@ export default function App() {
             reply('Draft for ' + label + ' (not sent). Only the text below will be shared; no files or chat history.\n\n'
               + preview.text
               + (preview.redactions.length ? '\n\nRemoved before sending: ' + preview.redactions.join(', ') + '.' : '')
-              + '\n\nTo send once, type /send-code ' + id + ' within two minutes.');
+              + (target === 'nvidia'
+                ? '\n\nIntended model: Nemotron 3.5 Super VL. Destination: ' + preview.destination
+                  + '. Preview only; live sending is blocked.'
+                : '\n\nTo send once, type /send-code ' + id + ' within two minutes.'));
           } catch (error) {
             reply(error instanceof Error ? error.message + ' Not retried.' : 'No draft prepared. Not retried.');
           }

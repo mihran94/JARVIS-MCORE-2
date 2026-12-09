@@ -572,3 +572,23 @@ it('opens built-in Computer Use from Plugins without creating or approving a con
   expect(within(dialog).getByRole('region', { name: 'Computer control' })).toBeVisible();
   expect(calls.mock.calls.some(([, init]) => ['POST', 'PUT'].includes(init?.method ?? ''))).toBe(false);
 });
+
+it('offers a local NVIDIA coding preview without live send or provider fallback', async () => {
+  const calls = stubFetch({
+    '/api/providers/nvidia/coding-preview': {
+      approval_id: 'fixture-nvidia', provider_id: 'nvidia',
+      destination: 'https://integrate.api.nvidia.com/v1/chat/completions',
+      text: 'Rename a synthetic label.', redactions: [], sent: false,
+    },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: '/code nvidia Rename a synthetic label.' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText(/Intended model: Nemotron 3.5 Super VL/)).toBeVisible();
+  expect(screen.queryByText(/To send once/)).not.toBeInTheDocument();
+  expect(calls.mock.calls.some(([url, init]) => init?.method === 'POST'
+    && ['/api/tasks','/api/gemini/turn','/api/providers/nvidia/coding-draft'].includes(String(url)))).toBe(false);
+});

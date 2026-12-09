@@ -30,6 +30,7 @@ from ..diagnostics.system_stats import collect
 from ..integrations.news import NewsClient
 from ..integrations.transports import NewsHttpTransport
 from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
+from ..providers.coding_draft import CODING_PROVIDERS
 from ..studio_episode import load_studio_recipe, prepare_studio_episode
 from ..voice.language import detect_language
 from ..voice_console import voice_doctor
@@ -326,7 +327,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         """
         if app.repos.is_stopped():
             return _error('stopped', 'Emergency stop is engaged.', 409)
-        if provider_id not in {'minimax', 'openai', 'groq'}:
+        if provider_id not in CODING_PROVIDERS:
             return _error('unsupported_provider', 'Select a supported coding provider.', 400)
         if set(body) != {'message'} or not isinstance(body['message'], str) or not body['message'].strip() or len(body['message']) > 3000:
             return _error('request_invalid', 'Enter a coding request of 1 to 3000 characters.', 422)
@@ -350,7 +351,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         """
         if app.repos.is_stopped():
             return _error('stopped', 'Emergency stop is engaged.', 409)
-        if provider_id not in {'minimax', 'openai', 'groq'}:
+        if provider_id not in CODING_PROVIDERS:
             return _error('unsupported_provider', 'Select a supported coding provider.', 400)
         if set(body) != {'approval_id'} or not isinstance(body['approval_id'], str) or not body['approval_id']:
             return _error('request_invalid', 'Send the approval id of a prepared draft.', 422)

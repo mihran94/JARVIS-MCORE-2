@@ -21,6 +21,7 @@ SENSITIVE_KEY = re.compile(
 )
 SENSITIVE_VALUE = re.compile(
     r'(?i)(\bbearer\s+[A-Za-z0-9._\-]{12,}'
+    r'|\bnvapi-[A-Za-z0-9._\-]{12,}'
     r'|\bsk-[A-Za-z0-9._\-]{12,}'
     r'|\bAIza[0-9A-Za-z_\-]{20,}'
     r'|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}'

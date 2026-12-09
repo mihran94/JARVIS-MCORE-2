@@ -304,3 +304,30 @@ def test_the_pilot_reports_a_read_failure_as_unreadable_not_empty(app, api_facto
     assert body['readable'] is False
     assert body['empty'] is None
     assert body['error_code'] == 'window_unreadable'
+
+
+def test_nvidia_coding_preview_is_optional_and_cannot_dispatch(api_client, monkeypatch):
+    from jarvis.providers import reply_probe
+
+    client, csrf = api_client
+    base = '/api/providers/nvidia'
+    fixture_key = 'nvapi-' + 'synthetic-only-123456'
+    monkeypatch.setattr(reply_probe, 'probe_provider_reply', lambda *args, **kwargs: pytest.fail('must not send NVIDIA'))
+    providers = client.get('/api/providers').json()['providers']
+    nvidia = next(row for row in providers if row['provider_id'] == 'nvidia')
+    assert nvidia['is_primary'] is False
+    assert nvidia['spending_cap'] == 0
+    assert nvidia['transport_available'] is False
+    assert next(row for row in providers if row['is_primary'])['provider_id'] == 'gemini_live'
+    assert _post(client, csrf, base, {'credential': fixture_key}).status_code == 200
+    assert _post(client, csrf, base, {'spending_cap': 1}).status_code == 400
+    assert _post(client, csrf, base, {'owner_enabled': True}).status_code == 200
+    preview = _post(client, csrf, base + '/coding-preview', {'message': 'Rename the demo label. ' + fixture_key})
+    assert preview.status_code == 200
+    draft = preview.json()
+    assert draft['destination'] == 'https://integrate.api.nvidia.com/v1/chat/completions'
+    assert draft['sent'] is False
+    assert fixture_key not in draft['text']
+    response = _post(client, csrf, base + '/coding-draft', {'approval_id': draft['approval_id']})
+    assert response.status_code == 403
+    assert response.json()['error_code'] == 'nvidia_free_access_unverified'

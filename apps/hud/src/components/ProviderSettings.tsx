@@ -8,9 +8,9 @@ interface ProviderSettingsProps {
 }
 
 const CODING_KEY = 'jarvis.coding.provider';
-const CODING_LABELS: Record<string, string> = {minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq'};
+const CODING_LABELS: Record<string, string> = {minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq', nvidia: 'NVIDIA NIM'};
 
-const PROVIDER_ORDER = ['gemini_live', 'minimax', 'openai', 'groq', 'local'];
+const PROVIDER_ORDER = ['gemini_live', 'minimax', 'openai', 'groq', 'nvidia', 'local'];
 
 function order(rows: ProviderSettings[]): ProviderSettings[] {
   return [...rows].sort((left, right) => {
@@ -107,7 +107,7 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
               {row.provider_id === 'gemini_live' ? 'Gemini Live · Primary' : CODING_LABELS[row.provider_id]}
             </span>
             <span className="badge" data-s={row.owner_enabled ? 'RUNNING' : 'BLOCKED'}>
-              {row.owner_enabled ? 'enabled' : 'disabled'}
+              {row.provider_id === 'nvidia' ? 'preview only' : row.owner_enabled ? 'enabled' : 'disabled'}
             </span>
           </div>
           {row.provider_id === 'gemini_live' ? (
@@ -116,7 +116,9 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
                 ? 'Free Tier record matches this key.' : row.gemini_readiness_message ?? 'Free Tier setup is not confirmed.'}</p>
               <p>Settings makes no Google request. Confirm billing and quota in AI Studio; test mic and speaker separately.</p>
             </div>
-          ) : <p className="muted">Use the main chat for coding requests. Nothing is sent from Settings.</p>}
+          ) : <p className="muted">{row.provider_id === 'nvidia'
+            ? 'Nemotron 3.5 Super VL is available as a coding draft destination. Live requests and billing are blocked.'
+            : 'Use the main chat for coding requests. Nothing is sent from Settings.'}</p>}
           <div className="provider-actions">
             <label className="visually-hidden" htmlFor={'key-' + row.provider_id}>
               API key for {row.provider_id === 'gemini_live' ? 'Gemini' : CODING_LABELS[row.provider_id]}
@@ -150,7 +152,7 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
               Save
             </button>
           </div>
-          <details className="provider-advanced">
+          {row.provider_id !== 'nvidia' ? <details className="provider-advanced">
             <summary>Advanced</summary>
             <p className="muted">Credential: {row.credential} · spending cap: {row.spending_cap} · {row.spending_cap === 0 ? 'Paid requests blocked' : 'Paid requests can use this cap'}</p>
             <div className="provider-actions">
@@ -211,7 +213,10 @@ export function ProviderSettings({ onNotice }: ProviderSettingsProps) {
               Check
             </button>
             </div>
-          </details>
+          </details> : row.credential === 'present' ? (
+            <button type="button" className="btn small" disabled={busy}
+              onClick={() => void change(row.provider_id, { clear_credential: true })}>Remove the credential</button>
+          ) : null}
         </section>
   );
 

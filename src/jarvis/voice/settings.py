@@ -35,6 +35,7 @@ CAN_INCUR_CHARGES: dict[str, bool] = {
     'openai': True,
     'minimax': True,
     'groq': True,
+    'nvidia': True,
     'local': False,
 }
 
@@ -158,9 +159,13 @@ class ProviderSettingsService:
             can_incur=can_incur,
             cap=float(entry.get('cap', policy.max_cost)),
         )
+        if provider_id == 'nvidia':
+            blocked = 'Preview only. Free NVIDIA endpoint access has not been verified for this key.'
         return ProviderSettings(
             provider_id=provider_id,
-            title=str(getattr(capabilities, 'title', provider_id)) if capabilities else provider_id,
+            title=str(getattr(capabilities, 'title', provider_id)) if capabilities else (
+                'NVIDIA NIM coding preview' if provider_id == 'nvidia' else provider_id
+            ),
             credential_present=credential_present,
             owner_enabled=bool(entry.get('authorised', False)),
             transport_available=transport_available,
@@ -174,7 +179,7 @@ class ProviderSettingsService:
 
     def all(self) -> list[ProviderSettings]:
         """The masked view of every registered provider, primary first."""
-        rows = [self.settings_for(provider_id) for provider_id in sorted(self._providers)]
+        rows = [self.settings_for(provider_id) for provider_id in sorted(set(self._providers) | {'nvidia'})]
         rows.sort(key=lambda row: (row.provider_id != PRIMARY_PROVIDER_ID, row.provider_id))
         return rows
 
@@ -208,6 +213,11 @@ class ProviderSettingsService:
         from ..core.errors import Refused
         from ..providers.reply_probe import probe_provider_reply
 
+        if provider_id == 'nvidia':
+            raise Refused(
+                'NVIDIA preview only. Free endpoint access is not verified; nothing was sent.',
+                code='nvidia_free_access_unverified',
+            )
         row = self.settings_for(provider_id)
         if not row.credential_present:
             raise Refused(f'{provider_id} has no saved credential', code='coding_credential_missing')
@@ -236,6 +246,8 @@ class ProviderSettingsService:
     def set_cap(self, provider_id: str, cap: float) -> ProviderSettings:
         """The spending cap for one provider. Zero means nothing may be sent."""
         self._require_known(provider_id)
+        if provider_id == 'nvidia' and cap != 0:
+            raise ValidationFailed('Paid NVIDIA requests are not supported')
         if cap < 0:
             raise ValidationFailed('A spending cap cannot be negative')
         entries = self._read()
@@ -268,6 +280,6 @@ class ProviderSettingsService:
         return self.settings_for(provider_id)
 
     def _require_known(self, provider_id: str) -> None:
-        if provider_id not in self._providers:
+        if provider_id != 'nvidia' and provider_id not in self._providers:
             known = ', '.join(sorted(self._providers)) or 'none'
             raise ValidationFailed(f'Unknown voice provider {provider_id!r}; registered: {known}')

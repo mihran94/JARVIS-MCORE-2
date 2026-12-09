@@ -38,7 +38,7 @@ DRAFT_TTL_SECONDS = 120.0
 MAX_DRAFT_CHARS = 20_000
 
 #: The coding providers the main chat may name. The chat provider is not one of them.
-CODING_PROVIDERS: tuple[str, ...] = ('minimax', 'openai', 'groq')
+CODING_PROVIDERS: tuple[str, ...] = ('minimax', 'openai', 'groq', 'nvidia')
 
 
 def coding_destinations() -> dict[str, str]:
@@ -49,7 +49,10 @@ def coding_destinations() -> dict[str, str]:
     """
     from .reply_probe import specs
 
-    return {provider_id: url for _name, provider_id, _model, url in specs}
+    return {
+        **{provider_id: url for _name, provider_id, _model, url in specs},
+        'nvidia': 'https://integrate.api.nvidia.com/v1/chat/completions',
+    }
 
 
 @dataclass(frozen=True)
