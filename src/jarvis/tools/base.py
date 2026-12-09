@@ -8,6 +8,7 @@ unpinned tool can never reach execution (OWASP ASI04).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from ..core.clock import monotonic
-from ..core.errors import DeadlineExceeded
+from ..core.errors import DeadlineExceeded, Refused
 from ..core.paths import MAX_FILE_BYTES
 from ..tasks.models import EvidenceRecord, RiskLevel
 
@@ -49,8 +50,12 @@ class ToolContext:
     #: It is the same key a receipt is looked up by, so an effect that lands and
     #: then loses its response can still be reconciled afterwards.
     idempotency_key: str = ''
+    verified_observation: dict[str, Any] | None = None
+    revoked: Callable[[], bool] | None = None
 
     def check_deadline(self) -> None:
+        if self.revoked is not None and self.revoked():
+            raise Refused('Emergency Stop revoked this action', code='emergency_stop')
         if monotonic() > self.deadline_monotonic:
             raise DeadlineExceeded('Tool deadline exceeded')
 

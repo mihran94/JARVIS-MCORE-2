@@ -8,6 +8,7 @@ machine; it never performs an effect itself.
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from ..providers.router import ProviderRouter
 from ..storage.mapping import dumps, row_to_approval, row_to_evidence, row_to_proposal, row_to_result, row_to_task
 from ..storage.repositories import Repositories
 from ..tasks.models import ActionProposal, ActionStatus, Limits, TaskStatus
+from ..tasks.specialists import SNAPSHOT_PROVIDER, SNAPSHOT_READS, SNAPSHOT_TOOL, snapshot_plan, specialist_for
 from ..tasks.state import (
     IN_FLIGHT,
     SAFE_TO_RESUME,
@@ -128,18 +130,14 @@ class Orchestrator:
         if recalled:
             planner_context['owner_memory'] = recalled
 
-        plan = self.router.plan(
-            PlanRequest(
-                goal=goal,
-                locale=locale,
-                workspace=self.workspace,
-                now=ts,
-                limits=limits,
-                allocate_action_id=lambda: new_id('act'),
-                preferences=preferences,
-                context=planner_context,
-            )
+        request = PlanRequest(
+            goal=goal, locale=locale, workspace=self.workspace, now=ts, limits=limits,
+            allocate_action_id=lambda: new_id('act'), preferences=preferences, context=planner_context,
         )
+        local_workflow = snapshot_plan(request, self.policy.registry)
+        plan = local_workflow if local_workflow is not None else self.router.plan(request)
+        if local_workflow is None and any(action.tool_id == SNAPSHOT_TOOL for action in plan.actions):
+            return self._block(task_id, 'workflow_only_tool', 'This tool requires a pinned system snapshot workflow.')
 
         if not plan.understood:
             return self._block(task_id, plan.intent, plan.reason)
@@ -153,7 +151,9 @@ class Orchestrator:
         denial: str | None = None
         with self.repos.db.tx():
             for proposal in proposals:
-                decision = self.policy.evaluate(proposal, stopped=False, ts=ts)
+                if self.repos.get_task(task_id)['status'] == TaskStatus.CANCELLED.value:
+                    return self.get_task(task_id)
+                decision = self.policy.evaluate(proposal, stopped=self.repos.is_stopped(), ts=ts)
                 if decision.denied:
                     status = ActionStatus.CANCELLED
                     denial = decision.reason
@@ -206,6 +206,8 @@ class Orchestrator:
 
         target = TaskStatus.WAITING_APPROVAL if needs_approval else TaskStatus.QUEUED
         with self.repos.db.tx():
+            if self.repos.get_task(task_id)['status'] == TaskStatus.CANCELLED.value:
+                return self.get_task(task_id)
             assert_transition(TaskStatus.PLANNED, target)
             self.repos.update_task(task_id, ts=now(), status=target.value)
             self.audit.append(
@@ -327,6 +329,8 @@ class Orchestrator:
         if self.repos.is_stopped():
             raise Refused('Emergency stop is active')
         spec, _ = self.policy.registry.get(tool_id)
+        if spec.tool_id == SNAPSHOT_TOOL:
+            raise Refused('This tool requires a pinned system snapshot workflow', code='workflow_only_tool')
         if self._tool_guard is not None:
             self._tool_guard(spec.tool_id)
         try:
@@ -425,6 +429,8 @@ class Orchestrator:
         ts = now()
         with self.repos.db.tx():
             current = TaskStatus(self.repos.get_task(task_id)['status'])
+            if current is TaskStatus.CANCELLED:
+                return self.get_task(task_id)
             if current is TaskStatus.RECEIVED:
                 assert_transition(current, TaskStatus.PLANNED)
                 self.repos.update_task(task_id, ts=ts, status=TaskStatus.PLANNED.value)
@@ -523,42 +529,83 @@ class Orchestrator:
         deadline = monotonic() + seconds
 
         with self.repos.db.tx():
+            if self.repos.is_stopped() or self.repos.get_task(task_id)['status'] != TaskStatus.QUEUED.value:
+                raise Refused('The task is no longer authorized to start')
+            stop_marker = self.repos.emergency_stop_marker()
             assert_transition(status, TaskStatus.RUNNING)
             self.repos.update_task(task_id, ts=ts, status=TaskStatus.RUNNING.value)
             self.audit.append(event='task_started', actor=self.owner_id, task_id=task_id, decision='allow')
 
+        def revoked() -> bool:
+            return self.repos.is_stopped() or self.repos.emergency_stop_marker() != stop_marker
+
         tool_calls = 0
         abort: tuple[TaskStatus, str, str] | None = None
 
-        for index, row in enumerate(actions):
+        def dispatch(row: Any) -> dict[str, Any]:
+            return self.broker.dispatch(
+                action_id=row['action_id'], deadline_seconds=max(1.0, deadline - monotonic()),
+                _mission_token=_mission_token, _revoked=revoked,
+            )
+
+        # Only the two proven independent, read-only steps in the pinned workflow may
+        # run concurrently. All desktop, browser, provider and file writes stay serial
+        # within a task and remain subject to their own broker and resource scopes.
+        pinned_reads = (
+            task_row['provider_id'] == SNAPSHOT_PROVIDER and len(actions) == 3
+            and tuple(row['tool_id'] for row in actions) == (*SNAPSHOT_READS, SNAPSHOT_TOOL)
+            and all(row['risk'] == 'R0' for row in actions[:2])
+        )
+        batches = [actions[:2], actions[2:]] if pinned_reads else [[row] for row in actions]
+        for batch in batches:
             if monotonic() > deadline:
                 abort = (TaskStatus.FAILED, 'deadline_exceeded', 'Task runtime budget exhausted')
                 break
-            if self.repos.is_stopped():
+            if revoked():
                 abort = (
-                    TaskStatus.CANCELLED,
-                    'emergency_stop',
+                    TaskStatus.CANCELLED, 'emergency_stop',
                     'Emergency stop engaged before this action; no further dispatch.',
                 )
                 break
-            if index >= limits.max_tool_calls:
+            if tool_calls + len(batch) > limits.max_tool_calls:
                 abort = (TaskStatus.FAILED, 'tool_call_budget_exceeded', 'Tool call budget exhausted')
                 break
-            tool_calls = index + 1
-            result = self.broker.dispatch(
-                action_id=row['action_id'], deadline_seconds=max(1.0, deadline - monotonic()),
-                _mission_token=_mission_token
-            )
-            if result['status'] != 'succeeded':
+            tool_calls += len(batch)
+            try:
+                if len(batch) == 2:
+                    with ThreadPoolExecutor(max_workers=2, thread_name_prefix='jarvis-local-read') as pool:
+                        results = list(pool.map(dispatch, batch))
+                else:
+                    results = [dispatch(batch[0])]
+            except Refused:
+                if not revoked():
+                    raise
+                abort = (TaskStatus.CANCELLED, 'emergency_stop', 'Stop revoked this task before dispatch.')
+                break
+            if revoked() and all(result['status'] != 'uncertain' for result in results):
+                abort = (TaskStatus.CANCELLED, 'emergency_stop',
+                         'Stop revoked remaining work. Review recorded action results before starting again.')
+                break
+            if any(result['status'] != 'succeeded' for result in results):
                 break
 
         with self.repos.db.tx():
+            if self.repos.get_task(task_id)['status'] == TaskStatus.CANCELLED.value:
+                return self.get_task(task_id)
             assert_transition(TaskStatus.RUNNING, TaskStatus.VERIFYING)
             self.repos.update_task(task_id, ts=now(), status=TaskStatus.VERIFYING.value)
             self.audit.append(event='task_verifying', actor=self.owner_id, task_id=task_id)
 
         final, error_code, detail = self._verify(task_id, actions, abort)
         with self.repos.db.tx():
+            if self.repos.get_task(task_id)['status'] == TaskStatus.CANCELLED.value:
+                return self.get_task(task_id)
+            if final != TaskStatus.NEEDS_RECONCILIATION and revoked():
+                final, error_code, detail = (TaskStatus.CANCELLED, 'emergency_stop',
+                                              'Stop revoked this task. Review recorded action results.')
+                for row in self.repos.actions_for_task(task_id):
+                    if row['status'] == ActionStatus.APPROVED.value:
+                        self.repos.update_action(row['action_id'], ts=now(), status=ActionStatus.CANCELLED.value)
             assert_transition(TaskStatus.VERIFYING, final)
             self.repos.update_task(
                 task_id, ts=now(), status=final.value, error_code=error_code, error_detail=detail
@@ -581,10 +628,12 @@ class Orchestrator:
 
         statuses: list[str] = []
         evidence_ok = True
+        missing_action = None
         for row in actions:
             result = self.repos.get_result(row['action_id'])
             if result is None:
-                return TaskStatus.FAILED, 'missing_result', f"No result recorded for {row['action_id']}"
+                missing_action = missing_action or row['action_id']
+                continue
             statuses.append(result['status'])
             evidence = self.repos.evidence_for_action(row['action_id'])
             if not evidence or any(item['result'] != 'pass' for item in evidence):
@@ -601,6 +650,8 @@ class Orchestrator:
             return TaskStatus.BLOCKED, 'action_blocked', 'An action was blocked at execution time'
         if 'failed' in statuses:
             return TaskStatus.FAILED, 'action_failed', 'An action failed'
+        if missing_action:
+            return TaskStatus.FAILED, 'missing_result', f'No result recorded for {missing_action}'
         if not evidence_ok:
             return TaskStatus.FAILED, 'verification_failed', 'Evidence did not verify'
         return TaskStatus.SUCCEEDED, None, None
@@ -728,12 +779,14 @@ class Orchestrator:
         for row in self.repos.actions_for_task(task_id):
             proposal = row_to_proposal(row)
             result_row = self.repos.get_result(row['action_id'])
+            specialist = specialist_for(proposal.tool_id)
             actions.append(
                 {
                     'action_id': proposal.action_id,
                     'seq': proposal.seq,
                     'tool_id': proposal.tool_id,
                     'tool_version': proposal.tool_version,
+                    'specialist': specialist.name if specialist else None,
                     'typed_args': proposal.typed_args,
                     'risk': proposal.risk.value,
                     'target': proposal.target,

@@ -45,6 +45,10 @@ class Repositories:
         row = self.db.one('SELECT stopped, stopped_at, stopped_by FROM control WHERE id = 1')
         return {'stopped': bool(row['stopped']), 'stopped_at': row['stopped_at'], 'stopped_by': row['stopped_by']}
 
+    def emergency_stop_marker(self) -> int:
+        # Resume clears the switch but cannot erase that an in-flight run lost authority.
+        return int(self.db.scalar("SELECT COALESCE(MAX(seq), 0) FROM audit_events WHERE event = 'emergency_stop'"))
+
     def set_stopped(self, *, stopped: bool, actor: str, ts: float) -> None:
         with self.db.tx() as cur:
             cur.execute(

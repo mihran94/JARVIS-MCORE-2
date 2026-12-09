@@ -1,8 +1,7 @@
 """Playwright end-to-end tests against the real server, the real API and the built HUD.
 
-Nothing here is mocked: a real ``jarvis serve`` process is started on a free loopback
-port, a real Chromium opens the one-time bootstrap URL, and every assertion reads the
-rendered page.
+A real ``jarvis serve`` process and Chromium exercise the built HUD on loopback.
+Some cases stub provider readiness or media inputs explicitly; no external provider is called.
 
 The suite is opt-in because it needs a browser and a built HUD::
 
@@ -260,6 +259,24 @@ def test_a_task_round_trip_through_the_ui(page) -> None:
     assert 'SUCCEEDED' in page.inner_text('section.detail')
 
 
+def test_multi_agent_snapshot_routes_locally_even_with_gemini_configured(page) -> None:
+    outbound = []
+    page.route('**/api/gemini/status', lambda route: route.fulfill(json={'ready': True}))
+    page.route('**/api/gemini/turn', lambda route: (outbound.append(route.request.url), route.abort()))
+    page.reload()
+    page.get_by_text('Gemini: local setup ready', exact=True).wait_for()
+    page.fill('#command-input', 'Hi Jarvis, check my PC and save a verified system snapshot')
+    page.press('#command-input', 'Enter')
+
+    detail = page.get_by_role('region', name='Selected task')
+    detail.get_by_text('Agent workflow: 0 of 3 steps verified').wait_for()
+    assert detail.get_by_text('Workspace inspection', exact=True).is_visible()
+    detail.get_by_role('button', name='Approve system.snapshot_report', exact=True).click()
+    detail.get_by_role('button', name='Run this task', exact=True).click()
+    detail.get_by_text('Agent workflow: 3 of 3 steps verified').wait_for()
+    assert outbound == []
+
+
 def test_chat_and_local_voice_controls_across_window_sizes(page) -> None:
     checks = []
 
@@ -371,7 +388,7 @@ def test_private_notes_and_cached_news_commands_stay_local(page) -> None:
         'published_at': None, 'url': 'https://www.bbc.com/news/fixture',
     }]}))
     page.reload()
-    page.get_by_text('Gemini: configured (Free tier)', exact=True).wait_for()
+    page.get_by_text('Gemini: local setup ready', exact=True).wait_for()
     command = page.get_by_role('textbox', name='Command or goal')
     command.fill('/remember தமிழ் நீல வானம்')
     command.press('Enter')
@@ -399,7 +416,7 @@ def test_files_are_previewed_locally_and_shared_only_once(page) -> None:
         route.fulfill(json={'text': 'Fixture response'}),
     ))
     page.reload()
-    page.get_by_text('Gemini: configured (Free tier)', exact=True).wait_for()
+    page.get_by_text('Gemini: local setup ready', exact=True).wait_for()
     page.get_by_role('button', name='Attach', exact=True).click()
     dialog = page.get_by_role('dialog', name='Settings', exact=True)
     dialog.get_by_label('Choose text files').set_input_files([

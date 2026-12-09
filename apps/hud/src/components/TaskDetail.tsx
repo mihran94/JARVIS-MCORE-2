@@ -42,6 +42,7 @@ function ActionCard({
         {action.seq}. {action.tool_id} v{action.tool_version}
       </h3>
       <div className="kv">
+        {action.specialist ? <KeyValue label="Specialist" value={action.specialist} /> : null}
         <KeyValue label="Risk" value={action.risk} />
         <KeyValue label="Status" value={action.status} />
         <KeyValue label="Effects" value={action.effects.join(', ')} />
@@ -216,6 +217,13 @@ export function TaskDetail({ task, busy, onApprove, onDeny, onRun, onCancel }: T
         ) : null}
       </div>
 
+      {new Set(task.actions.map((action) => action.specialist).filter(Boolean)).size > 1 ? (
+        <p aria-live="polite">
+          Agent workflow: {task.actions.filter((action) =>
+            action.status === 'succeeded' && action.evidence.length > 0 &&
+            action.evidence.every((item) => item.result === 'pass')).length} of {task.actions.length} steps verified
+        </p>
+      ) : null}
       {task.actions.map((action) => (
         <ActionCard
           key={action.action_id}
