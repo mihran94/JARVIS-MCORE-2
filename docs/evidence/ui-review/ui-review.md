@@ -1,7 +1,7 @@
 # HUD UI review sheet
 
-**Build commit:** `19730f1f494d97b120fc78c4a5c8ca9ded7c02a2`
-**Rendered against:** http://127.0.0.1:57561/
+**Build commit:** `2bed495a06708507e7d84462deb536ccd9d4df3e`
+**Rendered against:** http://127.0.0.1:62959/
 **Source of the data:** the real JARVIS backend, started by this script
 
 **Checks:** 95 passed, 0 failed, 95 total.
@@ -10,24 +10,8 @@
 
 The tree was not clean when this review was captured:
 
-- ` M apps/hud/src/App.tsx`
-- ` M apps/hud/src/__tests__/HudDock.test.tsx`
-- ` M apps/hud/src/__tests__/look.test.ts`
-- ` M apps/hud/src/components/HudDock.tsx`
-- ` M apps/hud/src/components/LookSettings.tsx`
 - ` M apps/hud/src/components/SelfDevPanel.tsx`
-- ` M apps/hud/src/components/TopBar.tsx`
-- ` M apps/hud/src/components/VoiceDialog.tsx`
-- ` M apps/hud/src/design/look.ts`
-- ` M apps/hud/src/styles.css`
-- ` M apps/hud/src/types.ts`
-- ` M scripts/hud_ui_review.py`
-- ` M src/jarvis/api/server.py`
-- `?? apps/hud/src/__tests__/ReactorCore.test.tsx`
 - `?? apps/hud/src/__tests__/SelfDevPanel.test.tsx`
-- `?? apps/hud/src/components/HudConnectors.tsx`
-- `?? apps/hud/src/components/ReactorCore.tsx`
-- `?? tests/security/test_hud_mark58_surface.py`
 
 ## Measured results
 
