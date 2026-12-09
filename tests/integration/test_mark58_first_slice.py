@@ -331,3 +331,47 @@ def test_nvidia_coding_preview_is_optional_and_cannot_dispatch(api_client, monke
     response = _post(client, csrf, base + '/coding-draft', {'approval_id': draft['approval_id']})
     assert response.status_code == 403
     assert response.json()['error_code'] == 'nvidia_free_access_unverified'
+
+
+def test_coding_preview_matches_the_reviewing_session_and_provider(api_factory, monkeypatch):
+    from jarvis.voice.settings import ProviderSettingsService
+
+    called = []
+    def fixture(_self, provider, message):
+        called.append((provider, message))
+        return {'status': 'Draft received', 'reply': 'Fixture only', 'model': 'fixture'}
+    monkeypatch.setattr(ProviderSettingsService, 'request_coding_draft', fixture)
+    first, first_csrf = api_factory()
+    second, second_csrf = api_factory()
+    base = '/api/providers/minimax'
+    data = {'message': 'Rename the synthetic demo label.'}
+    preview = _post(first, first_csrf, base + '/coding-preview', data).json()
+    approval = {'approval_id': preview['approval_id']}
+
+    assert _post(second, second_csrf, base + '/coding-draft', approval).status_code == 403
+    assert _post(first, first_csrf, '/api/providers/groq/coding-draft', approval).status_code == 403
+    assert not called
+    assert _post(first, first_csrf, base + '/coding-draft', approval).status_code == 200
+    assert called == [('minimax', data['message'])]
+
+
+@pytest.mark.parametrize('invalidate', ['stop', 'settings', 'logout'])
+def test_coding_preview_is_invalidated_by_lifecycle_changes(api_factory, monkeypatch, invalidate):
+    from jarvis.voice.settings import ProviderSettingsService
+
+    monkeypatch.setattr(ProviderSettingsService, 'request_coding_draft',
+                        lambda *args: pytest.fail('A stale draft must not reach a provider'))
+    client, csrf = api_factory()
+    base = '/api/providers/minimax'
+    preview = _post(client, csrf, base + '/coding-preview', {'message': 'Rename the demo label.'}).json()
+    if invalidate == 'stop':
+        assert _post(client, csrf, '/api/emergency-stop', {}).status_code == 200
+        assert _post(client, csrf, '/api/emergency-resume', {}).status_code == 200
+    elif invalidate == 'settings':
+        assert _post(client, csrf, base, {'owner_enabled': False}).status_code == 200
+    else:
+        assert _post(client, csrf, '/api/auth/logout', {}).status_code == 200
+        client, csrf = api_factory()
+    result = _post(client, csrf, base + '/coding-draft', {'approval_id': preview['approval_id']})
+    assert result.status_code == 403
+    assert result.json()['error_code'] == 'coding_approval_required'

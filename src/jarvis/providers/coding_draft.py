@@ -65,15 +65,16 @@ class CodingDraft:
     text: str
     redactions: tuple[str, ...]
     expires_at: float
+    owner_session: str | None = None
 
 
-class CodingDraftGate:
+class CodingDraftGate[Reply]:
     """Keep one pending coding draft; consume the approval before any transport."""
 
     def __init__(
         self,
         *,
-        send: Callable[[CodingDraft], str],
+        send: Callable[[CodingDraft], Reply],
         ttl: float = DRAFT_TTL_SECONDS,
     ):
         self._send = send
@@ -81,7 +82,7 @@ class CodingDraftGate:
         self._lock = Lock()
         self._pending: CodingDraft | None = None
 
-    def preview(self, *, provider_id: str, text: str) -> CodingDraft:
+    def preview(self, *, provider_id: str, text: str, owner_session: str | None = None) -> CodingDraft:
         """Record the exact request. Nothing is sent, and no provider is called."""
         if provider_id not in CODING_PROVIDERS:
             raise Refused('Select a supported coding provider', code='coding_provider_unsupported')
@@ -103,17 +104,22 @@ class CodingDraftGate:
             text=clean,
             redactions=tuple(redactions),
             expires_at=monotonic() + self._ttl,
+            owner_session=owner_session,
         )
         with self._lock:
             self._pending = draft
         return draft
 
-    def cancel(self) -> None:
-        """Forget the pending draft, so it can no longer be sent."""
+    def cancel(self, *, owner_session: str | None = None, provider_id: str | None = None) -> None:
+        """Forget a draft matching the optional session and provider."""
         with self._lock:
-            self._pending = None
+            draft = self._pending
+            if (draft is not None
+                    and (owner_session is None or draft.owner_session == owner_session)
+                    and (provider_id is None or draft.provider_id == provider_id)):
+                self._pending = None
 
-    def send(self, approval_id: str) -> str:
+    def send(self, approval_id: str, *, owner_session: str | None = None, provider_id: str | None = None) -> Reply:
         """Send the recorded request once, and only with a matching fresh approval.
 
         The approval is consumed before the transport is attempted, so a request that
@@ -121,9 +127,10 @@ class CodingDraftGate:
         """
         with self._lock:
             draft = self._pending
-            if draft is None or monotonic() >= draft.expires_at or not compare_digest(
-                approval_id.encode(), draft.approval_id.encode()
-            ):
+            if (draft is None or monotonic() >= draft.expires_at
+                    or draft.owner_session != owner_session
+                    or (provider_id is not None and draft.provider_id != provider_id)
+                    or not compare_digest(approval_id.encode(), draft.approval_id.encode())):
                 raise Refused(
                     'A matching fresh coding approval is required', code='coding_approval_required'
                 )

@@ -30,7 +30,7 @@ from ..diagnostics.system_stats import collect
 from ..integrations.news import NewsClient
 from ..integrations.transports import NewsHttpTransport
 from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
-from ..providers.coding_draft import CODING_PROVIDERS
+from ..providers.coding_draft import CODING_PROVIDERS, CodingDraft, CodingDraftGate
 from ..studio_episode import load_studio_recipe, prepare_studio_episode
 from ..voice.language import detect_language
 from ..voice_console import voice_doctor
@@ -219,29 +219,21 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.post('/api/auth/logout')
     def logout(request: Request) -> Any:
-        auth.revoke(request.state.session['session_id'])
+        session_id = request.state.session['session_id']
+        auth.revoke(session_id)
+        coding_drafts.cancel(owner_session=session_id)
         response = JSONResponse({'ok': True})
         response.delete_cookie(SESSION_COOKIE, path='/')
         return response
 
+    def send_coding_draft(draft: CodingDraft) -> dict[str, Any]:
+        if closing.is_set() or app.repos.is_stopped():
+            raise Refused('Execution has stopped. Prepare a new draft after resuming.', code='stopped')
+        return app.provider_settings.request_coding_draft(draft.provider_id, draft.text)
+
+    coding_drafts = CodingDraftGate(send=send_coding_draft)
+
     # ------------------------------------------------------------------ reads
-    def coding_gate() -> Any:
-        """The server-owned coding draft gate, built once per API.
-
-        It lives on the API state rather than in the browser, so the pending draft
-        survives between the preview and the send and cannot be replaced by a client.
-        """
-        gate = getattr(api.state, 'coding_drafts', None)
-        if gate is None:
-            from ..providers.coding_draft import CodingDraftGate
-
-            def send(draft: Any) -> dict[str, Any]:
-                return app.provider_settings.request_coding_draft(draft.provider_id, draft.text)
-
-            gate = CodingDraftGate(send=send)
-            api.state.coding_drafts = gate
-        return gate
-
     @api.get('/api/capabilities')
     def capabilities() -> dict[str, Any]:
         return app.orchestrator.capabilities()
@@ -265,6 +257,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def begin_shutdown() -> None:
         # Seal intake before closing the live microphone, websocket and audio queue.
         closing.set()
+        coding_drafts.cancel()
         free_gemini.close()
 
     api.state.begin_shutdown = begin_shutdown
@@ -319,7 +312,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         }
 
     @api.post('/api/providers/{provider_id}/coding-preview')
-    def request_coding_preview(provider_id: str, body: dict[str, Any]) -> Any:
+    def request_coding_preview(provider_id: str, body: dict[str, Any], request: Request) -> Any:
         """Record the exact coding request and show it. Nothing is sent.
 
         The server owns the pending draft, so the text the owner reads is the text that
@@ -331,7 +324,9 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             return _error('unsupported_provider', 'Select a supported coding provider.', 400)
         if set(body) != {'message'} or not isinstance(body['message'], str) or not body['message'].strip() or len(body['message']) > 3000:
             return _error('request_invalid', 'Enter a coding request of 1 to 3000 characters.', 422)
-        draft = coding_gate().preview(provider_id=provider_id, text=body['message'])
+        draft = coding_drafts.preview(
+            provider_id=provider_id, text=body['message'], owner_session=request.state.session['session_id']
+        )
         return {
             'approval_id': draft.approval_id,
             'provider_id': draft.provider_id,
@@ -343,7 +338,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         }
 
     @api.post('/api/providers/{provider_id}/coding-draft')
-    def request_coding_draft(provider_id: str, body: dict[str, Any]) -> Any:
+    def request_coding_draft(provider_id: str, body: dict[str, Any], request: Request) -> Any:
         """Send a recorded coding request once, with the owner's approval.
 
         The request body carries the approval id, not the text: the server sends what it
@@ -356,7 +351,9 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         if set(body) != {'approval_id'} or not isinstance(body['approval_id'], str) or not body['approval_id']:
             return _error('request_invalid', 'Send the approval id of a prepared draft.', 422)
         try:
-            result = coding_gate().send(body['approval_id'])
+            result = coding_drafts.send(
+                body['approval_id'], owner_session=request.state.session['session_id'], provider_id=provider_id
+            )
         except Refused as exc:
             return _error(exc.code, exc.message, 403)
         return result
@@ -381,6 +378,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
                 return _error('nothing_to_change', 'No change was requested.', 400)
         except JarvisError as exc:
             return _error(exc.code, exc.message, 400)
+        coding_drafts.cancel(provider_id=provider_id)
         return {'provider': provider_view(row)}
 
     @api.get('/api/adapters')
@@ -773,6 +771,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/emergency-stop')
     def emergency_stop() -> dict[str, Any]:
         report = app.orchestrator.emergency_stop()
+        coding_drafts.cancel()
         app.control.emergency_stop(actor='owner')
         free_gemini.cancel()
         hub.publish({'type': 'status_changed', 'stopped': True, 'time': now()})
