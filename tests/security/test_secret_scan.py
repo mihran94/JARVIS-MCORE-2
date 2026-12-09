@@ -152,3 +152,17 @@ def test_a_broken_repository_is_reported_not_crashed(tmp_path: Path) -> None:
     empty.mkdir()
     with pytest.raises(RuntimeError):
         secret_scan.scan_worktree(empty)
+
+
+def test_nvidia_catalog_authorization_header_is_detected_and_fully_masked() -> None:
+    synthetic = 'nvapi-' + 'Ab_7-Z0' * 8
+    code = f'headers = {{"Authorization": "Bearer {synthetic}"}}'
+    findings = secret_scan.scan_text(code, source='worktree', path='example.py')
+    assert [finding.pattern for finding in findings] == ['nvidia_api_key']
+    assert findings[0].preview == '***'
+    assert synthetic not in repr(findings)
+
+
+def test_nvidia_example_with_environment_variable_is_not_reported() -> None:
+    code = 'headers = {"Authorization": "Bearer " + os.environ["NVIDIA_API_KEY"]}'
+    assert secret_scan.scan_text(code, source='worktree', path='example.py') == []

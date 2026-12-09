@@ -26,6 +26,7 @@ from typing import Any
 #: High-signal shapes only. A scanner that cries wolf gets switched off.
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ('openai_api_key', re.compile(r'sk-[A-Za-z0-9]{32,}')),
+    ('nvidia_api_key', re.compile(r'\bnvapi-[A-Za-z0-9_-]{40,}')),
     ('google_api_key', re.compile(r'AIza[0-9A-Za-z_-]{35}')),
     ('github_token', re.compile(r'gh[pousr]_[A-Za-z0-9]{36}')),
     ('github_pat', re.compile(r'github_pat_[A-Za-z0-9_]{22,}')),
@@ -113,7 +114,7 @@ def _scan_line(line: str, *, source: str, path: str, number: int, commit: str | 
                 pattern=name,
                 path=path,
                 line=number,
-                preview=_mask(match.group(0)),
+                preview='***' if name == 'nvidia_api_key' else _mask(match.group(0)),
                 commit=commit,
             )
         )
