@@ -611,3 +611,36 @@ it('checks a saved CapCut draft from chat without preparing files or submitting 
   expect(calls.mock.calls.filter(([url]) => url === '/api/workbench/episode/check')).toHaveLength(1);
   expect(calls.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
+
+
+it('opens Dot Handoff from Plugins and clears the local draft when closed', async () => {
+  const link = 'https://chatgpt.com/c/fixture-conversation';
+  const calls = stubFetch({
+    '/api/plugins': {
+      plugins: [{ id: 'dot-handoff', name: 'Dot Handoff', enabled: true, description: 'Manual handoff.' }],
+    },
+    '/api/dot/preview': {
+      handoff_id: 'fixture', destination: { url: link }, text: 'Fixture draft.',
+      sent: false, dispatched: false, redactions: [],
+    },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  const settings = await screen.findByRole('dialog', { name: 'Settings' });
+  fireEvent.click(within(settings).getByRole('button', { name: 'Plugins' }));
+  const open = await within(settings).findByRole('button', { name: 'Open Dot Handoff' });
+  fireEvent.click(open);
+  expect(calls.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+
+  const panel = within(settings).getByRole('region', { name: 'Dot handoff' });
+  fireEvent.change(within(panel).getByLabelText('Private ChatGPT conversation link'), { target: { value: link } });
+  fireEvent.change(within(panel).getByLabelText('What should Dot review?'), { target: { value: 'Demo' } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Preview draft' }));
+  expect(await within(panel).findByLabelText('Prepared draft')).toHaveValue('Fixture draft.');
+  fireEvent.click(within(settings).getByRole('button', { name: 'Close Dot Handoff' }));
+  expect(within(settings).queryByLabelText('Prepared draft')).not.toBeInTheDocument();
+  fireEvent.click(within(settings).getByRole('button', { name: 'Open Dot Handoff' }));
+  expect(within(settings).getByLabelText('Private ChatGPT conversation link')).toHaveValue('');
+  expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/dot/preview']);
+});

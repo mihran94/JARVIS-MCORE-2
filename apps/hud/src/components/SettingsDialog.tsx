@@ -4,7 +4,6 @@ import { formatBytes } from '../derive';
 import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
 import type { Look } from '../design/look';
 import type { Capabilities, StatusResponse } from '../types';
-import { DotHandoffPanel } from './DotHandoffPanel';
 import { LookSettings } from './LookSettings';
 import { PluginsPanel } from './PluginsPanel';
 import { ProviderSettings } from './ProviderSettings';
@@ -24,7 +23,6 @@ const SECTIONS = [
   { id: 'business', label: 'Business drafts' },
   { id: 'workspace', label: 'Workspace' },
   { id: 'plugins', label: 'Plugins' },
-  { id: 'dot', label: 'Dot handoff' },
 ] as const;
 
 type Section = (typeof SECTIONS)[number]['id'];
@@ -137,7 +135,6 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
                 setSection('workspace');
                 if (content.current) content.current.scrollTop = 0;
               }} />}
-            {section === 'dot' && <DotHandoffPanel stopped={status?.stopped !== false || stopPending} />}
             {section === 'look' && (
               <LookSettings look={look} prefersReducedMotion={prefersReducedMotion}
                 onChange={(next) => onLookChange?.(next)} />

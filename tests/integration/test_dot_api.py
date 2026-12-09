@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from jarvis.plugins import BuiltInPlugins
+
 LINK = 'https://chatgpt.com/c/9f1c2d3e-4b5a-6789-abcd-ef0123456789'
 
 CREDENTIAL = 'sk-abcdefghijklmnopqrstuvwx'
@@ -201,3 +203,46 @@ def test_the_dot_routes_refuse_an_unknown_field(api_client, path, payload) -> No
     client, csrf = api_client
 
     assert post(client, csrf, path, payload).status_code == 422
+
+
+def test_dot_plugin_toggle_is_private_persistent_and_independent(api_client, app) -> None:
+    client, csrf = api_client
+    base = '/api/plugins'
+    path = f'{base}/dot-handoff'
+
+    def plugin_states(response):
+        assert response.status_code == 200
+        return {entry['id']: entry['enabled'] for entry in response.json()['plugins']}
+
+    assert plugin_states(client.get(base)) == {'computer-use': True, 'dot-handoff': True}
+    assert client.put(path, json={'enabled': False}).status_code == 403
+    headers = {'X-Jarvis-CSRF': csrf}
+    assert plugin_states(client.put(path, headers=headers, json={'enabled': False})) == {
+        'computer-use': True, 'dot-handoff': False,
+    }
+    for endpoint, body in (
+        ('preview', {'link': LINK, 'goal': 'Inspect fixture'}),
+        ('open', {'link': LINK}),
+        ('reply', {'handoff_id': 'fixture', 'text': 'Synthetic advice'}),
+        ('fallback', {'current_provider_id': 'gemini_live'}),
+    ):
+        result = post(client, csrf, f'/api/dot/{endpoint}', body)
+        assert result.status_code == 403
+        assert result.json()['error_code'] == 'plugin_disabled'
+
+    state_path = Path(app.root) / 'plugins.json'
+    reloaded = BuiltInPlugins(state_path, app.control, app.orchestrator)
+    assert {plugin['id']: plugin['enabled'] for plugin in reloaded.catalog()['plugins']} == {
+        'computer-use': True, 'dot-handoff': False,
+    }
+    assert plugin_states(client.put(path, headers=headers, json={'enabled': True}))['dot-handoff'] is True
+    assert post(client, csrf, '/api/dot/preview', {'link': LINK}).json()['sent'] is False
+
+
+def test_upgrading_old_plugin_settings_preserves_computer_use_choice(app) -> None:
+    state_path = Path(app.root) / 'plugins.json'
+    state_path.write_text('{"computer_use": false}', encoding='utf-8')
+    reloaded = BuiltInPlugins(state_path, app.control, app.orchestrator)
+    assert {plugin['id']: plugin['enabled'] for plugin in reloaded.catalog()['plugins']} == {
+        'computer-use': False, 'dot-handoff': True,
+    }

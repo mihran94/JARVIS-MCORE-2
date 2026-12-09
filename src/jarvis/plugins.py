@@ -18,42 +18,61 @@ class BuiltInPlugins:
         self.control = control
         self.orchestrator = orchestrator
         self._lock = RLock()
-        # Preserve upgraded installations; a broken saved file fails closed.
+        # A missing file keeps defaults. An older valid file contains computer_use only.
         try:
             path.stat()
         except FileNotFoundError:
-            enabled = True
+            settings: dict[str, Any] = {'computer_use': True}
         except OSError:
-            enabled = False
+            settings = {}
         else:
             try:
-                enabled = read_json_object(path).get('computer_use') is True
+                settings = read_json_object(path)
             except UnicodeError:
-                enabled = False
+                settings = {}
+        enabled = settings.get('computer_use') is True
+        self._dot_enabled = settings.get('dot_handoff', isinstance(settings.get('computer_use'), bool)) is True
         if not enabled:
             self.control.set_enabled(False)
             self.orchestrator.revoke_pending_tools('control.')
 
     def catalog(self) -> dict[str, Any]:
-        return {'plugins': [{
-            'id': 'computer-use',
-            'name': 'Computer Use',
-            'enabled': self.control.sessions.enabled,
-            'description': 'Inspect and use an approved window through a scoped control session.',
-        }]}
+        with self._lock:
+            return {'plugins': [{
+                'id': 'computer-use',
+                'name': 'Computer Use',
+                'enabled': self.control.sessions.enabled,
+                'description': 'Inspect and use an approved window through a scoped control session.',
+            }, {
+                'id': 'dot-handoff',
+                'name': 'Dot Handoff',
+                'enabled': self._dot_enabled,
+                'description': 'Preview a draft for your Dot chat and review a reply you paste back.',
+            }]}
+
+    def require_dot_handoff(self) -> None:
+        with self._lock:
+            if not self._dot_enabled:
+                raise Refused('Enable Dot Handoff in Settings → Plugins first.', code='plugin_disabled')
 
     def change(self, plugin_id: str, enabled: bool) -> dict[str, Any]:
-        if plugin_id != 'computer-use':
+        if plugin_id not in {'computer-use', 'dot-handoff'}:
             raise NotFound('This plugin is not built into JARVIS')
         with self._lock:
             if enabled and self.orchestrator.repos.is_stopped():
                 raise Refused('Emergency Stop is active. Resume first.', code='emergency_stopped')
+            if plugin_id == 'dot-handoff':
+                if not enabled:
+                    self._dot_enabled = False
+                write_json_object(self.path, {'computer_use': self.control.sessions.enabled, 'dot_handoff': enabled})
+                self._dot_enabled = enabled
+                return self.catalog()
             if not enabled:
                 self.control.set_enabled(False)
             if not self.control.sessions.enabled:
                 # A toggle never restores permission for work queued before it.
                 self.orchestrator.revoke_pending_tools('control.')
-            write_json_object(self.path, {'computer_use': enabled})
+            write_json_object(self.path, {'computer_use': enabled, 'dot_handoff': self._dot_enabled})
             if enabled:
                 self.control.set_enabled(True)
             return self.catalog()

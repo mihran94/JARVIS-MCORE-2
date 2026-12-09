@@ -1058,10 +1058,16 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     # validated, handed to the owner's own browser and shown as a sanitised draft, and
     # the owner pastes that draft and presses Send in the chat. Nothing here fetches a
     # conversation, scrapes a page, sends anything or spends anything.
+    def require_dot_handoff() -> None:
+        assert app.plugins is not None
+        app.plugins.require_dot_handoff()
+
     @api.post('/api/dot/preview')
     def dot_preview(body: DotPreviewRequest) -> dict[str, Any]:
         from ..dot import DotHandoffService
         from ..missions.handoff import mission_report
+
+        require_dot_handoff()
 
         if body.mission_id:
             mission = app.missions.get(body.mission_id)
@@ -1090,12 +1096,16 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def dot_open(body: DotOpenRequest) -> dict[str, Any]:
         from ..dot import DotHandoffService
 
+        require_dot_handoff()
+
         service = DotHandoffService(stopped=app.repos.is_stopped)
         return service.open_destination(link=body.link).model_dump(mode='json')
 
     @api.post('/api/dot/reply')
     def dot_reply(body: DotReplyRequest) -> dict[str, Any]:
         from ..dot import DotHandoffService
+
+        require_dot_handoff()
 
         service = DotHandoffService(stopped=app.repos.is_stopped)
         review = service.review(
@@ -1112,6 +1122,8 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def dot_fallback(body: DotFallbackRequest) -> dict[str, Any]:
         from ..dot import DotHandoffService
         from ..dot.status import local_status
+
+        require_dot_handoff()
 
         service = DotHandoffService(stopped=app.repos.is_stopped)
         plan = service.fallback(

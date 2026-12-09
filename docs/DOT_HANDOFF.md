@@ -55,14 +55,16 @@ explicit owner approval.
 
 ## Native desktop review panel
 
-Open **Settings → Dot handoff**. Paste the one private conversation link you
+Open **Settings → Plugins → Dot Handoff → Open Dot Handoff**. Paste the one private conversation link you
 intend to use and enter the topic. **Preview draft** shows the sanitized text
 and the exact destination separately. The copied draft omits private ChatGPT conversation links.
 You can copy that text and send it manually in that
 conversation. Paste the response into **Review reply** for a local, untrusted
 preview. The panel does not open or read ChatGPT, dispatch a task, stage a
 worktree, approve a draft, or run a command. It does not retain the link or
-reply after the panel is closed.
+reply after the panel is closed. **Disable Dot Handoff** closes the panel,
+clears its draft and blocks the local desktop handoff routes until re-enabled.
+Enabling it does not connect a ChatGPT account or send a request to ChatGPT.
 
 ## The shape of the flow
 
