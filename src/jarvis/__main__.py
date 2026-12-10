@@ -8,6 +8,7 @@ through the same policy engine, approval service and tool broker as the API.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 import sys
 from pathlib import Path
@@ -51,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser('setup', help='Guided setup: what is ready, what is missing, what to run next')
     p = sub.add_parser('desktop', help='Open the M-CORE HUD in a native Windows desktop window')
     p.add_argument('--port', type=int, default=0, help='Owned loopback port (0 selects a free port)')
+    p.add_argument('--native-preview', action='store_true', help='Use native controls without loading WebView')
 
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
@@ -692,7 +694,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == 'desktop' and provider == 'mock':
             raise Refused('Mock is for tests, not the desktop app. Run start_jarvis.cmd without --provider mock.',
                           code='desktop_mock_provider')
-        with App.open(args.root, provider=provider, local_model=args.local_model, profile=args.profile) as app:
+        guard = nullcontext()
+        if args.command == 'desktop':
+            from .desktop import single_window
+            guard = single_window(args.root)
+        with guard, App.open(args.root, provider=provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
 
             if args.command == 'handoff-report':
@@ -944,6 +950,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == 'desktop':
                 from .desktop import run
 
+                if args.native_preview:
+                    return run(app, port=args.port, native=True)
                 return run(app, port=args.port)
             if args.command == 'serve':
                 from .api.server import serve  # imported lazily: the API extra is optional

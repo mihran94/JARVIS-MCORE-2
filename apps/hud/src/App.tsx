@@ -974,7 +974,7 @@ export default function App() {
           <Notice notice={notice} />
         </section>
 
-        <div className="panel prime-chat" data-hud-index="06" data-hud-side="right">
+        <div className="panel prime-chat" data-hud-index="04" data-hud-side="right">
           <ChatTranscript turns={turns} searchOpenAllowed={connected && status?.stopped === false && !stopPending}
             localReadbackAllowed={devicesAvailable && !voiceMuted && !voiceRepliesMuted &&
               !voiceSessionActive && !settingsOpen && voicePhase !== 'speaking'}
@@ -1124,7 +1124,7 @@ export default function App() {
             <NetworkPanel sample={connected ? system?.network_totals ?? null : null} />
           )}
           {moduleOn(look.modules, 'tasks') && (
-          <section className="panel mission-panel" data-hud-index="05" data-hud-side="left" aria-label="Mission Control">
+          <section className="panel mission-panel" data-hud-index="03" data-hud-side="left" aria-label="Mission Control">
           <h2>Tasks</h2>
           <MainAgentStatus tasks={status?.tasks ?? []} current={selectedTask}
             connected={connected} stopped={!!status?.stopped || stopPending} onInspect={setSelectedTaskId} />
@@ -1173,7 +1173,10 @@ export default function App() {
       </main>
 
         <nav className="hud-dock hud-settings-bar personal-dock" aria-label="Bottom bar">
-          <span className="hud-dock-status">JARVIS M-CORE</span>
+          <span className="hud-dock-status">
+          {status?.provider ?? 'Engine unavailable'} · {status?.version ? `Protocol ${status.version}` : 'Protocol unavailable'}
+          {' · '}{voiceMuted ? 'Mic muted' : voiceSessionActive ? 'Voice active' : 'Mic off'}
+        </span>
           <div className="hud-dock-buttons personal-shortcuts">
             <SettingsButton onClick={() => openSettings('providers', 'overview')} />
             <button type="button" className="btn" aria-haspopup="dialog" onClick={() => openSettings('workspace', 'overview')}>Controls</button>
@@ -1183,7 +1186,7 @@ export default function App() {
             <button type="button" className="btn" onClick={toggleFullscreen}>Screen</button>
             {moduleOn(look.modules, 'news') && !newsOpen && <button type="button" className="btn" onClick={() => setNewsOpen(true)}>News</button>}
           </div>
-          <span className="hud-dock-hints">F4 Mute · F11 Fullscreen · Esc Interrupt</span>
+          <span className="hud-dock-hints">F4 MUTE · F11 FULLSCREEN · ESC INTERRUPT</span>
         </nav>
 
       {settingsOpen && (

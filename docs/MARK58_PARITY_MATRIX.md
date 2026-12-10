@@ -6,8 +6,11 @@
 172 entries, extracted read-only to a temporary directory outside this repository.
 **Licence of the reference:** **CC BY-NC 4.0** (FatihMakes, 2026) — non-commercial only.
 **This matrix:** Mark-owned implementation, assets and Academy plugins are not
-imported. M-CORE features use M-CORE's own contracts. This release does not
-bundle optional OpenCV Zoo weights; no runtime in this release loads them.
+imported. M-CORE features use M-CORE's own contracts. The optional development
+assets in `vendor/opencv-zoo/` are separately licensed OpenCV Zoo models: YuNet
+(MIT), SFace and two MediaPipe hand models (Apache 2.0). Their original license
+files and matching upstream checksums are retained. No runtime integration was
+added for them.
 
 ## How to read this table
 

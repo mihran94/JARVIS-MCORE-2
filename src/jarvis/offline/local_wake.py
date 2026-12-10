@@ -26,7 +26,7 @@ def _active(stopped: Callable[[], bool]) -> None:
 
 
 def _capture(devices: AudioDeviceManager, device_id: str, stopped: Callable[[], bool],
-             listening: Callable[[], None]) -> bytes:
+             listening: Callable[[], None], meter: Callable[[float], None] | None = None) -> bytes:
     device = devices.select(device_id)
     if (device.kind is not AudioDeviceKind.INPUT or device.sample_rate != SAMPLE_RATE
             or device.channels != 1):
@@ -52,7 +52,10 @@ def _capture(devices: AudioDeviceManager, device_id: str, stopped: Callable[[], 
                     or len(frame.samples) > SAMPLE_RATE):
                 raise Refused('The microphone changed format during capture.', code='offline_wake_format')
             chunk = frame.samples[:remaining]
-            peak = max(peak, max(map(abs, chunk)))
+            frame_peak = max(map(abs, chunk))
+            peak = max(peak, frame_peak)
+            if meter is not None:
+                meter(min(1.0, frame_peak / 32768))
             audio.extend(struct.pack(f'<{len(chunk)}h', *chunk))
             remaining -= len(chunk)
         _active(stopped)
@@ -93,5 +96,35 @@ def wake_once(devices: AudioDeviceManager, device_id: str, *, model_dir: Path,
         return {'status': 'ready' if phrase else 'not_detected', 'phrase': phrase,
                 'microphone_closed': True, 'method': 'one-shot local transcription',
                 'task_started': False, 'provider_called': False, 'audio_saved': False}
+    finally:
+        _PROCESS_GATE.release()
+
+
+def dictate_once(devices: AudioDeviceManager, device_id: str, *, model_dir: Path,
+                 stopped: Callable[[], bool], listening: Callable[[], None],
+                 capture_closed: Callable[[], None], language: str,
+              meter: Callable[[float], None] | None = None) -> dict[str, object]:
+    from .local_speech import LANGUAGES
+    if language not in LANGUAGES:
+        raise Refused('Choose a supported local transcription language.')
+    _active(stopped)
+    _check_engine()
+    directory = _model_directory(model_dir)
+    if not _PROCESS_GATE.acquire(blocking=False):
+        raise Refused('Another local speech operation is running.', code='offline_stt_busy')
+    try:
+        pcm = (_capture(devices, device_id, stopped, listening, meter) if meter is not None
+               else _capture(devices, device_id, stopped, listening))
+        capture_closed()
+        result = {'text': '', 'language': language}
+        if pcm:
+            try:
+                result = _run_worker(pcm, language, directory, stopped)
+            except Refused as exc:
+                if exc.code != 'offline_stt_empty':
+                    raise
+        _active(stopped)
+        return {**result, 'microphone_closed': True, 'provider_called': False,
+                'task_started': False, 'audio_saved': False}
     finally:
         _PROCESS_GATE.release()

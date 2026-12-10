@@ -277,12 +277,14 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     from ..providers.gemini_free_tier import FreeTierGemini
     free_gemini = FreeTierGemini(app)
     local_wake = WakeSession()
+    local_dictation = WakeSession()
 
     def begin_shutdown() -> None:
         # Seal intake before closing the live microphone, websocket and audio queue.
         closing.set()
         coding_drafts.cancel()
         local_wake.cancel()
+        local_dictation.cancel()
         free_gemini.close()
 
     api.state.begin_shutdown = begin_shutdown
@@ -914,6 +916,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def emergency_stop() -> dict[str, Any]:
         report = app.orchestrator.emergency_stop()
         local_wake.cancel()
+        local_dictation.cancel()
         coding_drafts.cancel()
         app.control.emergency_stop(actor='owner')
         free_gemini.cancel()
@@ -1355,14 +1358,22 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
                 write_json_object(local_audio_path, settings)
             return local_audio_preference_view(body.enabled)
 
+    def offline_voice_model() -> Path:
+        # Owner-local package installed beside this app. Never use a remote model ID.
+        profile = app.root / 'offline-models' / 'whisper'
+        native = Path(__file__).resolve().parents[4] / 'offline-models' / 'whisper'
+        if not serve_hud and not profile.is_dir() and native.is_dir():
+            return native
+        return profile
+
     @api.get('/api/voice/offline-stt')
     def offline_stt_status() -> dict[str, Any]:
-        return local_speech_status(app.root / 'offline-models' / 'whisper')
+        return local_speech_status(offline_voice_model())
 
     @api.post('/api/voice/offline-stt')
     def offline_stt_transcribe(body: LocalSpeechRequest) -> dict[str, str]:
         return transcribe_local_wav(
-            body.audio, body.language, model_dir=app.root / 'offline-models' / 'whisper',
+            body.audio, body.language, model_dir=offline_voice_model(),
             stopped=app.repos.is_stopped,
         )
 
@@ -1371,7 +1382,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         marker = app.repos.emergency_stop_marker()
         if app.repos.is_stopped() or not local_audio_active:
             raise Refused('Local wake is off or Emergency Stop is active.')
-        model = local_speech_status(app.root / 'offline-models' / 'whisper')
+        model = local_speech_status(offline_voice_model())
         if not model['configured']:
             raise Refused(model['reason'], code=model['code'])
         return {'token': local_wake.arm(request.state.session['session_id'], body.device_id, marker)}
@@ -1384,7 +1395,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def listen_local_wake(token: str, request: Request) -> dict[str, Any]:
         return local_wake.run(
             request.state.session['session_id'], token, app.voice.devices,
-            model_dir=app.root / 'offline-models' / 'whisper',
+            model_dir=offline_voice_model(),
             revoked=lambda marker: closing.is_set() or app.repos.is_stopped()
             or marker != app.repos.emergency_stop_marker(),
         )
@@ -1392,6 +1403,46 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.delete('/api/voice/local-wake/{token}')
     def cancel_local_wake(token: str, request: Request) -> dict[str, bool]:
         local_wake.cancel(request.state.session['session_id'], token)
+        return {'cancelled': True}
+
+    @api.post('/api/voice/local-dictation/arm')
+    def arm_local_dictation(body: MicrophoneCheckRequest, request: Request) -> dict[str, str]:
+        marker = app.repos.emergency_stop_marker()
+        if serve_hud or app.repos.is_stopped() or not local_audio_active:
+            raise Refused('Native local microphone is off or Emergency Stop is active.')
+        model = local_speech_status(offline_voice_model())
+        if not model['configured']:
+            raise Refused(model['reason'], code=model['code'])
+        return {'token': local_dictation.arm(request.state.session['session_id'], body.device_id, marker)}
+
+    @api.post('/api/voice/local-dictation/{token}/listen')
+    def listen_local_dictation(token: str, request: Request, language: str = 'ta') -> dict[str, Any]:
+        from functools import partial
+        from ..offline.local_speech import LANGUAGES
+        from ..offline.local_wake import dictate_once
+        if serve_hud or not local_audio_active or language not in LANGUAGES:
+            raise Refused('Native local microphone is off or the language is unsupported.')
+        return local_dictation.run(
+            request.state.session['session_id'], token, app.voice.devices,
+            model_dir=offline_voice_model(),
+            revoked=lambda marker: closing.is_set() or app.repos.is_stopped()
+            or marker != app.repos.emergency_stop_marker(),
+            recognize=partial(dictate_once, language=language), with_meter=True,
+        )
+
+    @api.get('/api/voice/local-dictation/{token}/meter')
+    def local_dictation_meter(token: str, request: Request) -> dict[str, object]:
+        if serve_hud or not local_audio_active:
+            raise Refused('Native local microphone is off.')
+        return local_dictation.meter(
+            request.state.session['session_id'], token,
+            lambda marker: closing.is_set() or app.repos.is_stopped()
+            or marker != app.repos.emergency_stop_marker(),
+        )
+
+    @api.delete('/api/voice/local-dictation/{token}')
+    def cancel_local_dictation(token: str, request: Request) -> dict[str, bool]:
+        local_dictation.cancel(request.state.session['session_id'], token)
         return {'cancelled': True}
 
     @api.get('/api/voice/devices')
