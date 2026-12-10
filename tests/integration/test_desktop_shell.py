@@ -25,6 +25,19 @@ def isolated_hud_assets(tmp_path, monkeypatch):
     monkeypatch.setattr('jarvis.api.server.HUD_ROOT', hud)
 
 
+class ShownEvent:
+    def __init__(self):
+        self.callback = None
+
+    def __iadd__(self, callback):
+        self.callback = callback
+        return self
+
+    def fire(self):
+        assert self.callback is not None
+        self.callback()
+
+
 class WindowBoundary:
     def __init__(self):
         self.settings = {}
@@ -33,13 +46,14 @@ class WindowBoundary:
         self.failure = False
         self.interrupt = False
         self.destroyed = False
+        self.shown = ShownEvent()
 
     def create_window(self, title, url, **kwargs):
         self.url = url
         self.kwargs = kwargs
         assert title == 'JARVIS M-CORE 2.0'
         assert kwargs['js_api'] is None
-        return SimpleNamespace(destroy=self.destroy)
+        return SimpleNamespace(destroy=self.destroy, events=SimpleNamespace(shown=self.shown))
 
     def destroy(self):
         self.destroyed = True
@@ -62,6 +76,7 @@ class WindowBoundary:
             assert session.status_code == 200
             assert client.post(origin + '/api/control/session/stop').status_code == 403
         self.origin = origin
+        self.shown.fire()
 
 
 def test_native_boundary_uses_real_auth_and_stops_owned_server(app, monkeypatch, capsys):
@@ -76,7 +91,9 @@ def test_native_boundary_uses_real_auth_and_stops_owned_server(app, monkeypatch,
     assert ui.kwargs.get('maximized', False) is False
     assert ui.settings['ALLOW_FILE_URLS'] is False
     assert ui.settings['ALLOW_DOWNLOADS'] is False
-    assert 'token=' not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert 'token=' not in output
+    assert 0 <= output.index('backend ready') < output.index('desktop window shown')
     with httpx.Client(trust_env=False, timeout=1) as client, pytest.raises(httpx.TransportError):
         client.get(ui.origin)
 
@@ -89,7 +106,10 @@ def test_failed_window_redacts_token_and_stops_backend(app, monkeypatch, capsys)
         desktop.run(app, port=0)
     assert exc.value.code == 'desktop_window_failed'
     assert 'token=' not in str(exc.value)
-    assert 'token=' not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert 'token=' not in output
+    assert 'backend ready' in output
+    assert 'desktop window shown' not in output
     with httpx.Client(trust_env=False, timeout=1) as client, pytest.raises(httpx.TransportError):
         client.get(f'http://127.0.0.1:{urlsplit(ui.url).port}')
 
@@ -223,3 +243,30 @@ def test_desktop_close_seals_http_intake_before_destroy(app, monkeypatch):
     assert states == [(503, 'desktop_closing')]
     assert ui.destroyed
     assert not app.repos.is_stopped()
+
+
+def test_normal_desktop_uses_real_local_routes_and_refuses_unconfigured_model(data_root, monkeypatch):
+    from jarvis.__main__ import main
+
+    def inspect(app, *, port):
+        assert port == 0
+        assert app.orchestrator.router.selected_id == 'local-workflows'
+        assert 'mock' not in app.orchestrator.router.adapters()
+        assert app.orchestrator.submit('unexpected unsupported request')['task']['error_code'] == 'planner_not_configured'
+        snapshot = app.orchestrator.submit('/snapshot')
+        assert snapshot['task']['status'] == 'WAITING_APPROVAL'
+        assert snapshot['task']['provider_id'] == 'local-workflow'
+        assert len(snapshot['actions']) == 3
+        return 0
+
+    monkeypatch.setattr(desktop, 'run', inspect)
+    assert main(['--root', str(data_root), 'desktop']) == 0
+
+
+def test_desktop_refuses_explicit_mock_before_opening_state(tmp_path, capsys):
+    from jarvis.__main__ import main
+
+    root = tmp_path / 'unused'
+    assert main(['--root', str(root), '--provider', 'mock', 'desktop']) == 1
+    assert 'desktop_mock_provider' in capsys.readouterr().err
+    assert not root.exists()

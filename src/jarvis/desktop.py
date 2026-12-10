@@ -81,7 +81,11 @@ def run(app: Any, *, port: int | None = None) -> int:
             window = webview.create_window('JARVIS M-CORE 2.0', url, js_api=None,
                                            width=1280, height=800, min_size=(390, 600), resizable=True,
                                            background_color='#080D14', text_select=True)
-            print('JARVIS desktop started. Close its window or press Ctrl+C to stop.', flush=True)
+            def on_window_shown() -> None:
+                print('JARVIS desktop window shown. Close it or press Ctrl+C to stop.', flush=True)
+
+            window.events.shown += on_window_shown
+            print('JARVIS backend ready. Opening the desktop window.', flush=True)
             with tempfile.TemporaryDirectory(prefix='jarvis-webview-', ignore_cleanup_errors=True) as storage:
                 webview.start(gui='edgechromium', debug=False, private_mode=True,
                               storage_path=storage, http_server=False)

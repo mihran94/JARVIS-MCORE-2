@@ -16,9 +16,10 @@ from typing import Any
 from . import __version__
 from .app import App
 from .config import Config
-from .core.errors import JarvisError
+from .core.errors import JarvisError, Refused
 from .core.paths import default_root
 from .diagnostics import doctor as doctor_module
+from .providers.local_workflows import LOCAL_WORKFLOWS
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -32,11 +33,11 @@ def _emit(payload: Any) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='jarvis',
-        description='JARVIS M-CORE 2.0 - Safe core. Mock by default; owner-selected loopback Ollama planning is optional.',
+        description='JARVIS M-CORE 2.0 - Native desktop with local workflows and explicit model selection.',
     )
     parser.add_argument('--version', action='version', version=f'jarvis-mcore-2 {__version__}')
     parser.add_argument('--root', type=Path, default=default_root(), help='Private owner-controlled data directory')
-    parser.add_argument('--provider', default='mock', help='Provider adapter: mock (default) or ollama-local')
+    parser.add_argument('--provider', default=None, help='Desktop defaults to local-workflows; explicitly choose ollama-local for an installed model.')
     parser.add_argument('--local-model', default=None, help='Exact already installed Ollama model; no download')
     parser.add_argument(
         '--profile',
@@ -49,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
     sub.add_parser('setup', help='Guided setup: what is ready, what is missing, what to run next')
     p = sub.add_parser('desktop', help='Open the M-CORE HUD in a native Windows desktop window')
-    p.add_argument('--port', type=int, default=None, help='Owned loopback backend port')
+    p.add_argument('--port', type=int, default=0, help='Owned loopback port (0 selects a free port)')
 
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
@@ -436,7 +437,7 @@ def _mcp_command(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     arguments = _parse_tool_arguments(args.tool_args)
-    with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
+    with App.open(args.root, provider=args.provider or 'mock', local_model=args.local_model, profile=args.profile) as app:
         report = McpCallService(app=app, store=store).call(
             args.server_id,
             args.tool_name,
@@ -650,7 +651,14 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_REFUSED
 
     try:
-        with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
+        # Keep legacy CLI/testing behavior separate from the owner desktop entry point.
+        provider = args.provider if args.provider is not None else (
+            LOCAL_WORKFLOWS if args.command == 'desktop' else 'mock'
+        )
+        if args.command == 'desktop' and provider == 'mock':
+            raise Refused('Mock is for tests, not the desktop app. Run start_jarvis.cmd without --provider mock.',
+                          code='desktop_mock_provider')
+        with App.open(args.root, provider=provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
 
             if args.command == 'handoff-report':
