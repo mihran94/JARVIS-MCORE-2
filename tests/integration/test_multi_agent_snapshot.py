@@ -150,7 +150,7 @@ def test_verified_snapshot_and_approval_survive_restart_without_replay(data_root
             app.orchestrator.run(task_id)
 
 
-@pytest.mark.parametrize('goal', ['/system-status', 'Check my PC status?', 'PC status sollu!', 'கணினி நிலையைச் சொல்'])
+@pytest.mark.parametrize('goal', ['/system-status', 'Show my PC status?', 'PC status sollu!', 'கணினி நிலையைச் சொல்'])
 def test_local_status_runs_one_verified_observation_without_model_or_file(api_client, app, monkeypatch, goal):
     def forbidden(*args, **kwargs):
         pytest.fail('A local status check must not call a model')

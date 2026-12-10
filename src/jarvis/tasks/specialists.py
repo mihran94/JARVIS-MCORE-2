@@ -16,7 +16,6 @@ STATUS_TOOL = 'system.stats'
 STATUS_INTENT = 'local_system_status'
 _STATUS_GOALS = frozenset({
     '/system-status',
-    'check my pc status',
     'show my pc status',
     'pc status sollu',
     'கணினி நிலையைச் சொல்',

@@ -219,7 +219,6 @@ export function localWorkflowGoal(text: string): string | null {
     .trim().replace(/\s+/gu, ' ').replace(/[.!?]+$/u, '').toLowerCase();
   return [
     '/system-status',
-    'check my pc status',
     'show my pc status',
     'pc status sollu',
     'கணினி நிலையைச் சொல்',
