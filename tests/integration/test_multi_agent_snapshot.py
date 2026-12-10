@@ -179,3 +179,22 @@ def test_local_status_respects_stop_and_does_not_partial_run_compound_requests(a
     result = request(client, csrf, '/api/tasks', {'goal': 'Check my PC status and email it'}).json()
     assert result['task']['status'] == 'BLOCKED'
     assert not result['actions']
+
+
+@pytest.mark.parametrize('goal', [
+    '/agent-check', 'PC and workspace check pannu!', 'கணினியையும் வேலை கோப்பகத்தையும் சரிபார்',
+])
+def test_agent_check_runs_only_two_verified_local_reads(api_client, goal):
+    client, csrf = api_client
+    response = request(client, csrf, '/api/tasks', {'goal': goal})
+    assert response.status_code == 201
+    value = response.json()
+    assert value['task']['provider_id'] == 'local-workflow'
+    assert value['task']['status'] == 'SUCCEEDED'
+    assert [(a['tool_id'], a['specialist'], a['risk'], a['target']) for a in value['actions']] == [
+        ('system.stats', 'Local diagnostics', 'R0', None),
+        ('workspace.health', 'Workspace inspection', 'R0', None),
+    ]
+    assert all(a['result']['status'] == 'succeeded' and a['evidence'][0]['result'] == 'pass'
+               for a in value['actions'])
+    assert value['actions'][1]['result']['output']['workspace_health']['directory_observed'] is True

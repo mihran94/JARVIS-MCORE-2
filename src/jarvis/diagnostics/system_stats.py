@@ -12,6 +12,7 @@ import importlib.util
 import os
 import platform
 import shutil
+import time
 import warnings
 from pathlib import Path
 from typing import Any
@@ -74,7 +75,7 @@ def _nearest_existing(path: Path) -> Path:
 
 
 def select_profile(
-    *, physical_cores: int | None, ram_bytes: int | None, free_disk_bytes: int, vram_bytes: int | None
+    *, physical_cores: int | None, ram_bytes: int | None, free_disk_bytes: int | None, vram_bytes: int | None
 ) -> tuple[str, str]:
     """Conservative automatic profile selection (blueprint section 4).
 
@@ -85,7 +86,7 @@ def select_profile(
     ram = ram_bytes or 0
     vram = vram_bytes or 0
 
-    if cores >= 16 and ram >= 64 * GIB and free_disk_bytes >= 250 * GIB and vram >= 24 * GIB:
+    if cores >= 16 and ram >= 64 * GIB and free_disk_bytes is not None and free_disk_bytes >= 250 * GIB and vram >= 24 * GIB:
         return 'ultra', f'{cores} physical cores, {ram / GIB:.1f} GiB RAM, {vram / GIB:.1f} GiB VRAM meet Ultra'
 
     missing_hybrid: list[str] = []
@@ -93,12 +94,31 @@ def select_profile(
         missing_hybrid.append(f'physical cores {cores} < 8')
     if ram < 32 * GIB:
         missing_hybrid.append(f'RAM {ram / GIB:.1f} GiB < 32 GiB')
-    if free_disk_bytes < 100 * GIB:
+    if free_disk_bytes is None:
+        missing_hybrid.append('free disk unavailable')
+    elif free_disk_bytes < 100 * GIB:
         missing_hybrid.append(f'free disk {free_disk_bytes / GIB:.1f} GiB < 100 GiB')
     if not missing_hybrid:
         return 'hybrid', f'{cores} physical cores, {ram / GIB:.1f} GiB RAM, {free_disk_bytes / GIB:.1f} GiB free meet Hybrid'
 
     return 'lite', 'below Hybrid: ' + '; '.join(missing_hybrid)
+
+
+def network_totals() -> dict[str, int | float] | None:
+    """Aggregate OS counters only; never inspect traffic, addresses or send a probe."""
+    try:
+        import psutil  # type: ignore[import-not-found]
+
+        counters = psutil.net_io_counters(nowrap=False)
+        if counters is None:
+            return None
+        return {
+            'received_bytes': int(counters.bytes_recv),
+            'sent_bytes': int(counters.bytes_sent),
+            'sampled_at': time.monotonic(),
+        }
+    except (ImportError, OSError, NotImplementedError, AttributeError):
+        return None
 
 
 def collect(*, root: Path) -> dict[str, Any]:
@@ -121,7 +141,10 @@ def collect(*, root: Path) -> dict[str, Any]:
         cpu_percent = float(psutil.cpu_percent(interval=0.1))
         physical_cores = psutil.cpu_count(logical=False)
 
-    usage = shutil.disk_usage(anchor)
+    try:
+        usage = shutil.disk_usage(anchor)
+    except OSError:
+        usage = None
     gpu = _probe_gpu()
     vram_bytes = None
     if isinstance(gpu, list) and gpu:
@@ -130,7 +153,7 @@ def collect(*, root: Path) -> dict[str, Any]:
     profile, profile_reason = select_profile(
         physical_cores=physical_cores,
         ram_bytes=ram_total,
-        free_disk_bytes=int(usage.free),
+        free_disk_bytes=int(usage.free) if usage is not None else None,
         vram_bytes=vram_bytes,
     )
 
@@ -148,8 +171,8 @@ def collect(*, root: Path) -> dict[str, Any]:
         'ram_available_bytes': ram_available,
         'ram_percent': ram_percent,
         'disk_anchor': str(anchor),
-        'disk_total_bytes': int(usage.total),
-        'disk_free_bytes': int(usage.free),
+        'disk_total_bytes': int(usage.total) if usage is not None else None,
+        'disk_free_bytes': int(usage.free) if usage is not None else None,
         'gpu': gpu,
         'vram_bytes': vram_bytes,
         'profile': profile,

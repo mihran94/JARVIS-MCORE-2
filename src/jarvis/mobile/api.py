@@ -1071,6 +1071,20 @@ def mount(
             status_code=route.status,
             summary=route.summary,
         )
+    from fastapi.responses import HTMLResponse
+
+    from .dashboard import CSP, HTML
+
+    @app.get(root + '/dashboard', include_in_schema=False)
+    def companion_dashboard() -> Any:
+        return HTMLResponse(HTML, headers={
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': CSP,
+            'Referrer-Policy': 'no-referrer',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY',
+        })
+
     return router
 
 

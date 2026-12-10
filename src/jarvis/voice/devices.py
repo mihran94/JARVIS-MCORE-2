@@ -220,6 +220,19 @@ class CaptureGate:
                 self._delivered += 1
             return frame
 
+    def read_available_frame(self) -> AudioFrame | None:
+        """Read only a buffered frame, with no power to wait on an idle device."""
+        with self._lock:
+            if self._closed or self._muted:
+                return None
+            reader = getattr(self._capture, 'read_available_frame', None)
+            if not callable(reader):
+                raise Refused('This microphone does not support bounded local capture.')
+            frame = reader()
+            if frame is not None:
+                self._delivered += 1
+            return frame
+
     def close(self) -> None:
         """Close permanently. Unmute cannot reopen a closed gate."""
         with self._lock:

@@ -1,0 +1,47 @@
+.windows-tiles {
+  min-width: 0;
+  margin-top: .65rem;
+  padding-top: .58rem;
+  border-top: 1px solid var(--line);
+}
+
+.windows-tiles h3,
+.windows-tiles p {
+  margin: 0 0 .4rem;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.windows-tiles p,
+.windows-tiles li small {
+  color: var(--muted);
+}
+
+.windows-tiles-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin-bottom: .4rem;
+}
+
+.windows-tiles ul {
+  display: grid;
+  gap: .3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.windows-tiles li {
+  display: grid;
+  min-width: 0;
+  padding: .35rem .45rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.windows-tiles li[data-foreground] {
+  border-inline-start: 2px solid var(--accent);
+}

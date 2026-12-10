@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { api, HudError } from '../api';
+import { CodingBundleReport } from './CodingBundleReport';
 import type { SelfDevBundle, SelfDevGap, SelfDevProviderInfo } from '../types';
 
 interface SelfDevPanelProps {
@@ -23,6 +24,8 @@ export function SelfDevPanel({ onNotice, providerOnly }: SelfDevPanelProps) {
   const selectedInfo = providers.find(p => p.provider_id === selectedProvider);
   const [bundle, setBundle] = useState<SelfDevBundle | null>(null);
   const [busy, setBusy] = useState(false);
+  const [requestTitle, setRequestTitle] = useState<string | null>(null);
+  const [failure, setFailure] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -42,6 +45,9 @@ export function SelfDevPanel({ onNotice, providerOnly }: SelfDevPanelProps) {
 
   const run = async (gapId?: string) => {
     if (providerOnly && !selectedInfo?.available) return;
+    setFailure(false);
+    setBundle(null);
+    setRequestTitle(gaps.find(gap => gap.gap_id === gapId)?.title ?? 'Prepare an isolated change bundle');
     setBusy(true);
     try {
       const result = await api.runSelfDev({ gap_id: gapId ?? null, provider_id: selectedProvider, max_retries: providerOnly ? 0 : 1 });
@@ -75,7 +81,7 @@ export function SelfDevPanel({ onNotice, providerOnly }: SelfDevPanelProps) {
 
       <div className="row-head">
         <span>Provider</span>
-        <span className="badge" data-s="RUNNING">
+        <span className="badge" data-s={busy ? 'RUNNING' : 'PENDING'}>
           {selectedProvider}
         </span>
       </div>
@@ -145,54 +151,8 @@ export function SelfDevPanel({ onNotice, providerOnly }: SelfDevPanelProps) {
       </ul>
 
       </details>
-      {bundle ? (
-        <>
-          <h3>Latest change bundle</h3>
-          <div className="kv">
-            <div>
-              <dt>Status</dt>
-              <dd>{bundle.status}</dd>
-            </div>
-            <div>
-              <dt>Provider</dt>
-              <dd>{bundle.provider_id}</dd>
-            </div>
-            <div>
-              <dt>Branch</dt>
-              <dd>{bundle.branch || 'none'}</dd>
-            </div>
-            <div>
-              <dt>Changed files</dt>
-              <dd>{bundle.changed_files.join(', ') || 'none'}</dd>
-            </div>
-            <div>
-              <dt>Secret scan</dt>
-              <dd>{bundle.secret_scan?.clean ? 'clean' : 'FINDINGS'}</dd>
-            </div>
-            <div>
-              <dt>Owner review</dt>
-              <dd>{bundle.requires_owner_review ? 'required' : 'not required'}</dd>
-            </div>
-            <div>
-              <dt>Activated</dt>
-              <dd>{bundle.activated ? 'yes' : 'no'}</dd>
-            </div>
-            <div>
-              <dt>Merged</dt>
-              <dd>{bundle.merged ? 'yes' : 'no'}</dd>
-            </div>
-          </div>
-          {bundle.errors.length > 0 ? (
-            <ul className="evidence">
-              {bundle.errors.map((error) => (
-                <li key={error} data-r="fail">
-                  {error}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </>
-      ) : null}
+      {failure ? <p role="status">No change bundle was returned. Review the error before trying again.</p> :
+        <CodingBundleReport running={busy} request={requestTitle} bundle={bundle} />}
     </section>
   );
 }

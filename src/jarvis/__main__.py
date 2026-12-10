@@ -104,6 +104,15 @@ def build_parser() -> argparse.ArgumentParser:
         help='The exact action hash of the pending call, as shown by the refused call',
     )
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
+    from .owner_control import CODING_PROVIDERS
+
+    control = sub.add_parser('control', help='Owner-local status and coding preview; never opens a listener')
+    control_sub = control.add_subparsers(dest='control_command', required=True)
+    control_sub.add_parser('status', help='Print only task IDs, states and the recorded Emergency Stop state')
+    preview = control_sub.add_parser('coding-preview', help='Read a UTF-8 coding request from stdin without sending')
+    preview.add_argument('--coding-provider', choices=CODING_PROVIDERS, required=True)
+    control_sub.add_parser('bot', help='Read one fixed help/status JSON request from stdin')
+
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
     p = sub.add_parser(
         'control-exercise',
@@ -138,6 +147,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     voice_sub = p.add_subparsers(dest='voice_command', required=True)
     voice_sub.add_parser('doctor', help='What the voice stack can and cannot do right now')
+    wake_once = voice_sub.add_parser('wake-once', help='Explicitly listen once using the installed local speech model')
+    wake_once.add_argument('--device', required=True, help='Exact opted-in 16 kHz mono microphone ID')
+    wake_once.add_argument('--listen-locally', action='store_true', required=True,
+                           help='Consent to one short local microphone capture; never opens a provider session')
     turn = voice_sub.add_parser('turn', help='Run one typed turn and print the spoken answer')
     turn.add_argument('--text', required=True, help='What JARVIS should act on')
     turn.add_argument(
@@ -563,6 +576,27 @@ def _dot_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    if args.command == 'control':
+        # No App.open(), provider call, server, or startup recovery on these routes.
+        from .owner_control import bot_reply, coding_preview, local_status
+
+        try:
+            if args.control_command == 'coding-preview':
+                result = coding_preview(args.root, args.coding_provider, sys.stdin.buffer)
+            elif args.control_command == 'bot':
+                result = bot_reply(args.root, sys.stdin.buffer)
+            else:
+                result = local_status(args.root)
+            # ASCII-safe transport on Windows and over pipes; JSON readers recover UTF-8 text.
+            print(json.dumps(result, indent=2, ensure_ascii=True))
+            return EXIT_OK
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except OSError:
+            print('Could not read local JARVIS control input or state.', file=sys.stderr)
+            return EXIT_REFUSED
+
     if args.command == 'handoff-preview':
         from .missions.handoff import preview
 
@@ -712,6 +746,26 @@ def main(argv: list[str] | None = None) -> int:
 
                 if args.voice_command == 'doctor':
                     _emit(voice_doctor(app))
+                    return EXIT_OK
+                if args.voice_command == 'wake-once':
+                    from .offline.local_wake import wake_once
+
+                    marker = app.repos.emergency_stop_marker()
+                    def wake_stopped() -> bool:
+                        return app.repos.is_stopped() or marker != app.repos.emergency_stop_marker()
+
+                    print('One-shot local wake: say Hey Jarvis or Hi Jarvis after the listening cue.',
+                          file=sys.stderr, flush=True)
+                    try:
+                        result = wake_once(app.voice.devices, args.device,
+                                           model_dir=app.root / 'offline-models' / 'whisper',
+                                           stopped=wake_stopped,
+                                           listening=lambda: print('Listening locally (3 seconds)…',
+                                                                   file=sys.stderr, flush=True))
+                    except KeyboardInterrupt:
+                        print('Local wake cancelled.', file=sys.stderr)
+                        return 130
+                    _emit(result)
                     return EXIT_OK
                 # The typed turn carries the real wake gate, the real language
                 # detection, the real task and the real answer. The transcript

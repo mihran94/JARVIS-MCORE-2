@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { LocalSpeechPanel } from './LocalSpeechPanel';
+import { LocalWakePanel } from './LocalWakePanel';
 
 // Keep the local Gemini check and the actual voice turn on the same input selection rule.
 const DEVICE_KEY = 'jarvis.voice.input-device';
@@ -19,7 +21,10 @@ type GeminiInput =
   | { kind: 'loading' | 'unavailable' | 'missing' }
   | { kind: 'ready'; device: NonNullable<ReturnType<typeof preferredMicrophone>> };
 type AudioTest = { close: () => void };
-export function VoiceSettings({ enabled }: { enabled: boolean }) {
+export function VoiceSettings({ enabled, onStageLocalTranscript }: {
+  enabled: boolean;
+  onStageLocalTranscript?: (text: string) => string | null;
+}) {
   const [names, setNames] = useState({mic: '', speaker: ''});
   const [active, setActive] = useState<TestKind | null>(null);
   const [status, setStatus] = useState('');
@@ -29,6 +34,7 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
   const [chosenInput, setChosenInput] = useState(savedMicrophoneId);
   const [localAudio, setLocalAudio] = useState<Awaited<ReturnType<typeof api.localAudioPreference>> | null>(null);
   const [savingAudio, setSavingAudio] = useState(false);
+  const [wakeBusy, setWakeBusy] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -197,19 +203,19 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
         {localAudio.restart_required && localAudio.active_this_launch &&
           <div className="muted">To stop audio in this launch, use F4 or close JARVIS.</div>}
       </div>
-      <button className="btn small" type="button" disabled={!enabled || savingAudio || active !== null}
+      <button className="btn small" type="button" disabled={!enabled || wakeBusy || savingAudio || active !== null}
         onClick={() => void saveAudioPreference(!localAudio.enabled)}>
         {localAudio.enabled ? 'Disable on next launch' : 'Enable on next launch'}
       </button>
     </div>}
     <div className="provider-row audio-test-row">
       <div><strong>Windows default microphone</strong><div className="muted">{names.mic || 'Windows default input'}</div></div>
-      <button className="btn small" type="button" aria-label="Test Windows default microphone" disabled={!enabled || active !== null} onClick={() => void start('mic')}>Test</button>
+      <button className="btn small" type="button" aria-label="Test Windows default microphone" disabled={!enabled || wakeBusy || active !== null} onClick={() => void start('mic')}>Test</button>
     </div>
     {active === 'mic' && <><meter aria-label="Microphone level" min={0} max={100} value={level} /><button className="btn small" type="button" onClick={() => { stop(); setActive(null); setLevel(0); setStatus('Microphone test stopped.'); }}>Stop test</button></>}
     <div className="provider-row audio-test-row">
       <div><strong>Speaker (Output)</strong><div className="muted">{names.speaker || 'Windows default output'}</div></div>
-      <button className="btn small" type="button" aria-label="Test speaker" disabled={!enabled || active !== null} onClick={() => void start('speaker')}>Test</button>
+      <button className="btn small" type="button" aria-label="Test speaker" disabled={!enabled || wakeBusy || active !== null} onClick={() => void start('speaker')}>Test</button>
     </div>
     <div className="provider-row audio-test-row">
       <div>
@@ -223,7 +229,7 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
       {enabled && deviceReport && (deviceReport.devices.length > 0 || chosenInput) && (
         <label>Gemini microphone
           <select aria-label="Gemini microphone" value={chosenInput}
-            disabled={active !== null || gemini.kind === 'loading'}
+            disabled={wakeBusy || active !== null || gemini.kind === 'loading'}
             onChange={(event) => selectInput(event.target.value)}>
             <option value="">Automatic input</option>
             {chosenInput && !deviceReport.devices.some(item => item.device_id === chosenInput) &&
@@ -233,9 +239,14 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
         </label>
       )}
       <button className="btn small" type="button" aria-label="Test Gemini input locally"
-        disabled={!enabled || gemini.kind !== 'ready' || active !== null}
+        disabled={!enabled || wakeBusy || gemini.kind !== 'ready' || active !== null}
         onClick={() => void checkGeminiInput()}>Test</button>
     </div>
     <p role="status">{status || 'Tests run on this PC. No audio is recorded or sent.'}</p>
+    <LocalWakePanel enabled={enabled && localAudio?.active_this_launch === true && active === null}
+      deviceId={gemini.kind === 'ready' ? gemini.device.device_id : null}
+      deviceName={gemini.kind === 'ready' ? gemini.device.name : null}
+      onBusyChange={setWakeBusy} />
+    <LocalSpeechPanel enabled={enabled && active === null && !wakeBusy} onStage={onStageLocalTranscript} />
   </section>;
 }

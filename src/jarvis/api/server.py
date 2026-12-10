@@ -12,6 +12,7 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import Any
 from unicodedata import normalize
+from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -26,13 +27,23 @@ from ..control.models import ControlCategory
 from ..core.clock import now
 from ..core.errors import InvalidState, JarvisError, NotFound, Refused, UnsafePath, ValidationFailed
 from ..core.json_file import read_json_object, write_json_object
-from ..diagnostics.system_stats import collect
+from ..diagnostics.system_stats import collect, network_totals
 from ..integrations.news import NewsClient
 from ..integrations.transports import NewsHttpTransport
 from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
+from ..offline.local_speech import local_speech_status, transcribe_local_wav
+from ..offline.wake_session import WakeSession
 from ..providers.coding_draft import CODING_PROVIDERS, CodingDraft, CodingDraftGate
+from ..scheduler.models import Recurrence, ScheduleItem, ScheduleKind, ScheduleStatus
+from ..scheduler.timezones import resolve_timezone
 from ..studio_episode import check_studio_episode, load_studio_recipe, prepare_studio_episode
-from ..tasks.specialists import SNAPSHOT_PROVIDER, STATUS_TOOL, is_system_status_goal
+from ..tasks.specialists import (
+    AGENT_CHECK_STEPS,
+    SNAPSHOT_PROVIDER,
+    STATUS_TOOL,
+    is_agent_check_goal,
+    is_system_status_goal,
+)
 from ..voice.language import detect_language
 from ..voice_console import voice_doctor
 from ..voice_console import voice_turn as run_voice_turn
@@ -51,6 +62,10 @@ from .schemas import (
     GeminiCancelRequest,
     GeminiTurnRequest,
     LocalAudioPreferenceRequest,
+    LocalQuietHoursRequest,
+    LocalReminderRequest,
+    LocalReminderSeenRequest,
+    LocalSpeechRequest,
     MemoryNoteRequest,
     MemoryNoteSearchRequest,
     MicrophoneCheckRequest,
@@ -60,6 +75,7 @@ from .schemas import (
     MissionRequest,
     MobileBindAuthorisationRequest,
     MobileBindRevokeRequest,
+    MobilePairReviewRequest,
     PluginStateRequest,
     ProviderSettingsRequest,
     SelfDevRunRequest,
@@ -247,7 +263,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
 
     @api.get('/api/system')
     def system() -> dict[str, Any]:
-        return collect(root=app.workspace)
+        return {**collect(root=app.workspace), 'network_totals': network_totals()}
 
     @api.get('/api/status')
     def status() -> dict[str, Any]:
@@ -260,11 +276,13 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     # ------------------------------------------------------------- providers
     from ..providers.gemini_free_tier import FreeTierGemini
     free_gemini = FreeTierGemini(app)
+    local_wake = WakeSession()
 
     def begin_shutdown() -> None:
         # Seal intake before closing the live microphone, websocket and audio queue.
         closing.set()
         coding_drafts.cancel()
+        local_wake.cancel()
         free_gemini.close()
 
     api.state.begin_shutdown = begin_shutdown
@@ -280,13 +298,23 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def gemini_turn(body: GeminiTurnRequest) -> dict:
         if not body.text.strip() and body.device_id is None:
             raise ValidationFailed('Enter a message or select a microphone.')
+        if body.hold:
+            if not body.device_id or not body.turn_id or body.live or body.text.strip() or body.attachments:
+                raise ValidationFailed('Hold to talk needs one microphone turn ID without text or attachments.')
+            return free_gemini.turn('', body.device_id, body.turn_id, hold=True)
         if body.attachments:
-            if body.live or body.device_id is not None or not body.text.strip():
+            if body.live or body.hold or body.device_id is not None or not body.text.strip():
                 raise ValidationFailed('Attachments require an explicit typed Gemini Chat message.')
             if sum(len(item.text) for item in body.attachments) > 8000:
                 raise ValidationFailed('Attachment text exceeds the 8,000-character limit.')
             return free_gemini.turn(body.text.strip(), attachments=[item.model_dump() for item in body.attachments])
+        if body.hold:
+            return free_gemini.turn(body.text.strip(), body.device_id, body.turn_id, live=body.live, hold=True)
         return free_gemini.turn(body.text.strip(), body.device_id, body.turn_id, live=body.live)
+
+    @api.post('/api/gemini/finish-hold')
+    def gemini_finish_hold(body: GeminiCancelRequest) -> dict[str, bool]:
+        return {'accepted': free_gemini.finish_hold(body.turn_id)}
 
     @api.post('/api/gemini/cancel')
     def gemini_cancel(body: GeminiCancelRequest) -> dict:
@@ -666,6 +694,91 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     def scheduler_capabilities() -> dict[str, Any]:
         return app.scheduler.capability_report()
 
+    local_routine_lock = Lock()
+    quiet_hours = app.scheduler.quiet_hours
+
+    def local_routine_summary(item: ScheduleItem) -> dict[str, Any]:
+        return {'schedule_id': item.schedule_id, 'kind': item.kind.value, 'title': item.title,
+                'due_at': item.due_at, 'recurrence': item.recurrence.value,
+                'timezone': item.timezone,
+                'can_mark_seen': item.metadata.get('hud_only') is True and item.source == 'owner'
+                                 and item.kind is ScheduleKind.REMINDER,
+                'can_cancel': item.kind is ScheduleKind.REMINDER and item.source == 'owner'
+                              and item.status is ScheduleStatus.SCHEDULED}
+
+    @api.get('/api/scheduler/local-routines')
+    def scheduler_local_routines() -> dict[str, Any]:
+        # A local read of the owner's saved schedule, not a notification pump.
+        items = app.scheduler.items(status=ScheduleStatus.SCHEDULED, limit=30)
+        return {'items': [local_routine_summary(item) for item in items]}
+
+    @api.get('/api/scheduler/local-quiet-hours')
+    def local_quiet_hours() -> dict[str, Any]:
+        return quiet_hours.view(now())
+
+    @api.put('/api/scheduler/local-quiet-hours')
+    def save_local_quiet_hours(body: LocalQuietHoursRequest) -> dict[str, Any]:
+        if app.repos.is_stopped():
+            raise Refused('Emergency Stop is active; quiet hours were not changed.')
+        quiet_hours.save(body.enabled, body.start, body.end)
+        return quiet_hours.view(now())
+
+    @api.get('/api/scheduler/due-local-reminders')
+    def due_local_reminders() -> dict[str, Any]:
+        # A visible-HUD inbox, not OS delivery. A repeated read never consumes
+        # a reminder, fires an alarm, or calls the scheduler's notifier.
+        if app.repos.is_stopped():
+            return {'items': []}
+        stamp = now()
+        rows = app.scheduler.items(kind=ScheduleKind.REMINDER, status=ScheduleStatus.SCHEDULED, limit=30)
+        owner_due = [local_routine_summary(item) for item in rows
+                     if item.source == 'owner' and item.due_at <= stamp]
+        return {'items': owner_due[:5]}
+
+    @api.post('/api/scheduler/local-routines', status_code=201)
+    def create_local_reminder(body: LocalReminderRequest) -> dict[str, Any]:
+        with local_routine_lock, app.db.tx():
+            if app.repos.is_stopped():
+                raise Refused('Emergency stop is active; a reminder was not scheduled.')
+            stamp = now()
+            if not stamp < body.due_at <= stamp + 366 * 86400:
+                raise ValidationFailed('Choose a future reminder time within one year.')
+            repeat = Recurrence(body.recurrence)
+            timezone = body.timezone or 'UTC'
+            if repeat is not Recurrence.NONE:
+                if body.timezone is None:
+                    raise ValidationFailed('Choose the timezone for this repeating reminder.')
+                resolve_timezone(timezone)
+            else:
+                timezone = 'UTC'
+            item = app.scheduler.schedule(
+                kind=ScheduleKind.REMINDER, title=body.title, due_at=body.due_at,
+                timezone=timezone, recurrence=repeat,
+                metadata={'hud_only': True, 'anchor_at': body.due_at} if repeat is not Recurrence.NONE else None,
+            )
+            return local_routine_summary(item)
+
+    @api.post('/api/scheduler/local-routines/{schedule_id}/seen')
+    def mark_local_reminder_seen(schedule_id: str, body: LocalReminderSeenRequest) -> dict[str, Any]:
+        with local_routine_lock, app.db.tx():
+            if app.repos.is_stopped():
+                raise Refused('Emergency stop is active; the reminder was not changed.')
+            item = app.scheduler.store.find(schedule_id)
+            if item is None or item.kind is not ScheduleKind.REMINDER or item.source != 'owner':
+                raise NotFound('Owner reminder not found.')
+            moved = app.scheduler.mark_local_occurrence_seen(item, expected_due=body.due_at, ts=now())
+            return local_routine_summary(moved)
+
+    @api.post('/api/scheduler/local-routines/{schedule_id}/cancel')
+    def cancel_local_reminder(schedule_id: str) -> dict[str, Any]:
+        with local_routine_lock:
+            item = app.scheduler.store.find(schedule_id)
+            if item is None or item.kind is not ScheduleKind.REMINDER or item.source != 'owner':
+                raise NotFound('Owner reminder not found.')
+            if item.status is not ScheduleStatus.SCHEDULED:
+                raise InvalidState('This reminder is not scheduled.')
+            return local_routine_summary(app.scheduler.cancel(schedule_id))
+
     @api.get('/api/integrations/capabilities')
     def integrations_capabilities() -> dict[str, Any]:
         return app.integrations.capability_report()
@@ -758,12 +871,17 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         result = app.orchestrator.submit(body.goal, locale=locale, source=body.source)
         task = result['task']
         actions = result['actions']
-        # Auto-run only the exact, server-pinned R0 observation. File reports,
+        # Only exact server-pinned R0 observations can auto-run. File reports,
         # provider plans and mixed requests retain the existing review flow.
         if (is_system_status_goal(body.goal) and task['provider_id'] == SNAPSHOT_PROVIDER
                 and task['status'] == 'QUEUED' and len(actions) == 1
                 and actions[0]['tool_id'] == STATUS_TOOL and actions[0]['risk'] == 'R0'
-                and actions[0]['effects'] == ['read_local_system_stats']):
+                and actions[0]['effects'] == ['read_local_system_stats']) or (is_agent_check_goal(body.goal) and task['provider_id'] == SNAPSHOT_PROVIDER
+                and task['status'] == 'QUEUED' and len(actions) == len(AGENT_CHECK_STEPS)
+                and all(action['tool_id'] == tool and action['tool_version'] == '1'
+                        and action['effects'] == [effect] and action['risk'] == 'R0'
+                        and action['typed_args'] == {}
+                        for action, (tool, effect) in zip(actions, AGENT_CHECK_STEPS, strict=True))):
             result = app.orchestrator.run(task['task_id'])
         hub.publish({'type': 'task_updated', 'task_id': result['task']['task_id'], 'time': now()})
         return result
@@ -795,6 +913,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/emergency-stop')
     def emergency_stop() -> dict[str, Any]:
         report = app.orchestrator.emergency_stop()
+        local_wake.cancel()
         coding_drafts.cancel()
         app.control.emergency_stop(actor='owner')
         free_gemini.cancel()
@@ -973,6 +1092,52 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
             return _error(getattr(exc, 'code', 'control_refused'), str(exc), 403)
         hub.publish({'type': 'control_action', 'task_id': task['task']['task_id'], 'time': now()})
         return task
+
+    @api.post('/api/control/public-search/{task_id}/read-task', status_code=201)
+    def prepare_public_search_read(task_id: str) -> dict[str, Any]:
+        # A separate, read-only proposal after exact navigation evidence.
+        # Neither this route nor a search result can submit forms or run tasks.
+        app.control.sessions.require_enabled()
+        source = app.orchestrator.get_task(task_id)
+        if source['task']['status'] != 'SUCCEEDED' or len(source['actions']) != 1:
+            raise Refused('A successful, single-action public search task is required.')
+        action = source['actions'][0]
+        if action['tool_id'] != 'control.browser_navigate' or not any(
+            row.get('result') == 'pass' and row.get('kind') == 'control_observation'
+            for row in action['evidence']
+        ):
+            raise Refused('Public search navigation evidence is unavailable.')
+        typed = action['typed_args']
+        adapter = typed.get('adapter_id')
+        apps = {'browser.chrome': 'chrome', 'browser.chromium': 'chromium',
+                'browser.msedge': 'edge', 'browser.firefox': 'firefox'}
+        if not isinstance(adapter, str) or adapter not in apps:
+            raise Refused('The isolated browser adapter is not recognised.')
+        url = typed.get('url')
+        outcome = (action.get('result') or {}).get('output') or {}
+        evidence = outcome.get('evidence') or {}
+        if not isinstance(url, str) or evidence.get('url') != url or outcome.get('ok') is not True:
+            raise Refused('The page address was not confirmed. No read is prepared.')
+        try:
+            parts = urlsplit(url)
+            query = parse_qsl(parts.query, keep_blank_values=True, max_num_fields=4)
+        except ValueError:
+            raise Refused('The approved public search address is invalid.') from None
+        if (parts.scheme != 'https' or parts.netloc != 'duckduckgo.com' or parts.path != '/'
+                or parts.fragment or len(query) != 1 or query[0][0] != 'q' or not query[0][1].strip()
+                or len(query[0][1]) > 300):
+            raise Refused('The approved public search address is not recognised.')
+        target = {
+            'target_id': f'public-results-{action["action_id"]}',
+            'app_id': apps[adapter], 'kind': 'tab', 'url': url,
+        }
+        review = app.orchestrator.submit_typed_action(
+            tool_id='control.browser_read',
+            typed_args={'adapter_id': adapter, 'target': target, 'selector': 'body'},
+            goal='Read visible text from the verified isolated search page',
+        )
+        hub.publish({'type': 'control_action', 'task_id': review['task']['task_id'], 'time': now()})
+        return review
 
     @api.post('/api/control/capture', status_code=201)
     def control_capture(body: ControlActionRequest) -> dict[str, Any]:
@@ -1190,6 +1355,45 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
                 write_json_object(local_audio_path, settings)
             return local_audio_preference_view(body.enabled)
 
+    @api.get('/api/voice/offline-stt')
+    def offline_stt_status() -> dict[str, Any]:
+        return local_speech_status(app.root / 'offline-models' / 'whisper')
+
+    @api.post('/api/voice/offline-stt')
+    def offline_stt_transcribe(body: LocalSpeechRequest) -> dict[str, str]:
+        return transcribe_local_wav(
+            body.audio, body.language, model_dir=app.root / 'offline-models' / 'whisper',
+            stopped=app.repos.is_stopped,
+        )
+
+    @api.post('/api/voice/local-wake/arm')
+    def arm_local_wake(body: MicrophoneCheckRequest, request: Request) -> dict[str, str]:
+        marker = app.repos.emergency_stop_marker()
+        if app.repos.is_stopped() or not local_audio_active:
+            raise Refused('Local wake is off or Emergency Stop is active.')
+        model = local_speech_status(app.root / 'offline-models' / 'whisper')
+        if not model['configured']:
+            raise Refused(model['reason'], code=model['code'])
+        return {'token': local_wake.arm(request.state.session['session_id'], body.device_id, marker)}
+
+    @api.get('/api/voice/local-wake/{token}')
+    def local_wake_phase(token: str, request: Request) -> dict[str, str]:
+        return {'phase': local_wake.phase(request.state.session['session_id'], token)}
+
+    @api.post('/api/voice/local-wake/{token}/listen')
+    def listen_local_wake(token: str, request: Request) -> dict[str, Any]:
+        return local_wake.run(
+            request.state.session['session_id'], token, app.voice.devices,
+            model_dir=app.root / 'offline-models' / 'whisper',
+            revoked=lambda marker: closing.is_set() or app.repos.is_stopped()
+            or marker != app.repos.emergency_stop_marker(),
+        )
+
+    @api.delete('/api/voice/local-wake/{token}')
+    def cancel_local_wake(token: str, request: Request) -> dict[str, bool]:
+        local_wake.cancel(request.state.session['session_id'], token)
+        return {'cancelled': True}
+
     @api.get('/api/voice/devices')
     def voice_devices() -> dict[str, Any]:
         from ..voice.models import AudioDeviceKind
@@ -1230,6 +1434,48 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/phase6/mobile')
     def phase6_mobile() -> dict[str, Any]:
         return app.mobile.capability_report()
+
+    @api.get('/api/mobile/pairing-review')
+    def owner_mobile_pairing_review() -> dict[str, Any]:
+        from ..mobile.models import DeviceStatus, MobileScope
+
+        stamp = now()
+        requests = app.mobile.store.list_requests(DeviceStatus.REQUESTED)
+        devices = app.mobile.store.list_devices()
+        return {
+            'requests': [
+                {'request_id': item.request_id, 'label': item.label, 'expires_at': item.expires_at}
+                for item in reversed(requests)
+                if item.expires_at > stamp and MobileScope.READ_TASKS in item.scopes
+            ][:20],
+            'devices': [
+                {'device_id': item.device_id, 'label': item.label,
+                 'active': item.status is DeviceStatus.PAIRED and item.expires_at > stamp,
+                 'scopes': [scope.value for scope in item.scopes]}
+                for item in reversed(devices)
+            ][:20],
+            'can_pair': not app.repos.is_stopped(),
+        }
+
+    @api.post('/api/mobile/pairing-review/{request_id}/approve')
+    def approve_owner_mobile_review(request_id: str, body: MobilePairReviewRequest) -> dict[str, object]:
+        from ..mobile.models import MobileScope
+
+        if body.confirmed_request_id != request_id:
+            raise ValidationFailed('Enter the exact request ID displayed on your phone.')
+        with app.repos.db.tx():
+            if closing.is_set() or app.repos.is_stopped():
+                raise Refused('Emergency Stop blocks phone pairing.', code='emergency_stopped')
+            pending = app.mobile.store.get_request(request_id)
+            if pending is None or MobileScope.READ_TASKS not in pending.scopes:
+                raise NotFound('No matching phone request for read-only access.')
+            result = app.mobile.pairing.approve_pairing(request_id, scopes=(MobileScope.READ_TASKS,))
+            app.audit.append(
+                event='mobile_pair_approved', actor=app.orchestrator.owner_id, decision='allow',
+                reason='desktop_read_only_pairing_review',
+                metadata={'request_id': request_id, 'scopes': [MobileScope.READ_TASKS.value]},
+            )
+            return result
 
     @api.get('/api/mobile/bind')
     def mobile_bind_status() -> dict[str, Any]:

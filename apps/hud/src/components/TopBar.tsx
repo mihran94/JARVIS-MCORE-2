@@ -1,7 +1,6 @@
 import type { CoreState } from '../types';
 import { ALL_STATES, UNAVAILABLE_STATES, formatTime } from '../derive';
 import type { Centre } from '../design/look';
-import { SettingsButton } from './SettingsDialog';
 import { ArcCore } from './ArcCore';
 import { ReactorCore } from './ReactorCore';
 
@@ -12,10 +11,9 @@ interface TopBarProps {
   provider: string | null;
   stopped: boolean;
   now: Date;
-  onOpenSettings: () => void;
 }
 
-export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopped, now, onOpenSettings }: TopBarProps) {
+export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopped, now }: TopBarProps) {
   const connState = connected ? 'ok' : 'danger';
   const connText = connected
     ? wsOpen
@@ -24,7 +22,7 @@ export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopp
     : 'Backend: offline';
 
   return (
-    <header className="topbar">
+    <header className="topbar" aria-label="JARVIS header">
       <div className="brand">
         <span className="brand-mark" aria-hidden="true" />
         <h1>JARVIS M-CORE 2.0</h1>
@@ -45,7 +43,6 @@ export function TopBar({ geminiReady = false, connected, wsOpen, provider, stopp
         <time className="clock" dateTime={now.toISOString()} title={now.toLocaleString()}>
           {now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
         </time>
-        <SettingsButton onClick={onOpenSettings} />
       </div>
     </header>
   );

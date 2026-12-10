@@ -5,9 +5,9 @@
 **Archive audited:** `Mark-LVIII-main.zip`, SHA-256 `c3df6f929d01b56354198a14863ce593f8eb698ffca267f046270ceb9851691e`,
 172 entries, extracted read-only to a temporary directory outside this repository.
 **Licence of the reference:** **CC BY-NC 4.0** (FatihMakes, 2026) — non-commercial only.
-**This matrix:** behaviour only. No Mark LVIII source, asset, model, credential or
-Academy plugin file has been copied into M-CORE. Where an item is implemented, it was
-recreated against M-CORE's own contracts; the reference is cited, never imported.
+**This matrix:** Mark-owned implementation, assets and Academy plugins are not
+imported. M-CORE features use M-CORE's own contracts. This release does not
+bundle optional OpenCV Zoo weights; no runtime in this release loads them.
 
 ## How to read this table
 
@@ -41,8 +41,8 @@ Emergency Stop keeps working.
 | Background Tasks (checkpointed, resumed, stopped, steered) | inherited | `readme.md:192` | `src/jarvis/tasks/`, `src/jarvis/selfdev/` | Bounded tasks with checkpoints, resume, cancel and finish; a task never survives as a claimed-but-unfinished effect. | `tests/integration/test_crash_recovery.py` — PASS |
 | Deep Research (quotes checked against the saved page in code) | inherited | `readme.md:193` | `src/jarvis/integrations/research/` | A research path with corpus and source records. The **quote-checking stage is not implemented**: M-CORE records what it read, it does not yet verify a quote against the saved page. | corpus tests PASS; quote check NOT RUN |
 | Agents as Files (an agent is a Markdown file) | inherited | `readme.md:194` | `src/jarvis/agents/` | Agent definitions are typed records, not Markdown files. Reproducing the file format is a **behavioural** parity item, deferred. | `tests/security/test_agents_broker.py` — PASS (current form) |
-| Routines (once/weekly/every N/at start-up/after quiet; say, do, or start a task) | inherited | `readme.md:195` | `src/jarvis/scheduler/` | A scheduler with recurring items exists; a single routine engine that can also *speak* or *start a task* is not the same surface. | `tests/unit/test_scheduler_service.py` — PASS (schedule), routine-engine parity NOT RUN |
-| Quiet Hours (a window in which nothing unprompted speaks) | inherited | `readme.md:196` | `src/jarvis/policy/contract.py`, `policy.py` | Policy has quiet-window rules for unprompted work; there is no dedicated owner-facing quiet-hours setting. | policy tests — PASS (contract) |
+| Routines (once/weekly/every N/at start-up/after quiet; say, do, or start a task) | inherited | `readme.md:195` | `src/jarvis/scheduler/` | M-CORE supports reviewed one-time, daily and weekly local reminders in the HUD. Acknowledging a repeating entry keeps its series, and missed dates do not replay. OS delivery, speech, task execution and the other triggers remain outside this local surface. | `tests/integration/test_local_routine_recurrence.py`, HUD routine tests |
+| Quiet Hours (a window in which nothing unprompted speaks) | inherited | `readme.md:196` | `src/jarvis/policy/contract.py`, `policy.py` | Policy has quiet-window rules for unprompted work. The local Routines draft saves a same-day or overnight quiet window using the PC clock. The scheduler skips only notifications with both proactive source and an explicit quiet-hours flag; exact-time owner reminder cards are unchanged. No proactive producer, OS alert, or speech delivery is added by this change. | policy tests — PASS (contract); Routines draft NOT RUN |
 | Command-Center HUD (glass panels, ring gauges, sparkline, log, TASKS/ROUTINES panel) | inherited | `readme.md:197` | `apps/hud/src/components/RightPanel.tsx`, `TaskDetail.tsx`, `RingGauge.tsx`, `design/gauge.ts` | The task queue, the log and the panels exist, and the **ring gauges are now built** — a 270° dial of 27 segments with the figure in the middle and the label in the open mouth, amber from 85 %, fed by the backend's own readings. The **sparkline is still not built**: the reference's 60-sample trend strip has no M-CORE counterpart in the SYSTEMS panel. | HUD vitest + `tests/security/test_hud_arc_core.py` — **PASS** (the gauges); the sparkline — **not built** |
 | 3-D Reactor Core (software-rendered sphere) | inherited | `readme.md:198` | `apps/hud/src/components/ReactorCore.tsx` | **Done.** A software-rendered sphere on a lit platform: a perspective projection at the reference's own camera distance (4.2) and pitch (17°), 5 latitudes and 6 longitudes on the sphere, 4 platform rings, and 22 motes drifting around it. It is drawn from the geometry, not from a picture, so it turns with the real state. | `tests/security/test_hud_mark58_surface.py` + HUD vitest — **PASS** |
 | Holographic Avatar (software-drawn head) | inherited | `readme.md:199` | — | **Unavailable, and not faked.** The reference draws the head from `core/face_model.obj` and a viseme system; the face *detector and recogniser* ONNX models live in `models/face/` in the archive, but the plugins that consume them (`plugins/face_lock.py`) are **not in the archive**, and `gui/phrases.py` is likewise absent. A face centre would need those assets and a camera permission this build does not hold. The LOOK offers the two centres that can be drawn for real. | — |
@@ -53,7 +53,7 @@ Emergency Stop keeps working.
 | Push-to-Talk (Ctrl+Space, truly global on Windows) | inherited | `readme.md:204` | `src/jarvis/voice/` (transports, `local_check.py`) | M-CORE has a mic level check and a mute, and a HUD voice dialog. A **global hotkey** that opens the mic is not implemented. | mic check PASS; hotkey NOT RUN |
 | Self-Echo Guard (drops the assistant's own tail) | inherited | `readme.md:205` | — | Not implemented. | — |
 | Runtime Self-Knowledge (name, OS, abilities **and limits**, generated live) | inherited | `readme.md:206` | `src/jarvis/diagnostics/system_stats.py`, `capability_report()` on every subsystem | Capability reports are generated from the live system and name what is *not* configured. | `tests/unit/test_capability*` — PASS |
-| Wake Word (local "Hey Jarvis", sleeps, never streams while asleep) | inherited | `readme.md:207` | `src/jarvis/voice/wake.py` | A local wake-word detector exists with a duplex loop; it is not wired into a transport that stays silent while asleep. | `tests/unit/test_wake*` — PASS (detector) |
+| Wake Word (local "Hey Jarvis", sleeps, never streams while asleep) | inherited | `readme.md:207` | `src/jarvis/voice/wake.py` | The code-only draft adds a manually armed CLI one-shot cue for standalone Hey Jarvis or Hi Jarvis using the installed local Whisper model. It closes the microphone before inference and reports ready only; there is no continuous/background detector, HUD arming, provider call, or execution authority. | `tests/unit/test_wake*` — PASS (original detector); CLI path NOT RUN |
 | Instant Acknowledgment (short spoken reply in your language) | inherited | `readme.md:208` | `src/jarvis/voice/`, `src/jarvis/voice/language.py` | The language policy answers in the owner's language; a fast spoken acknowledgement before a long task is not implemented. | language policy PASS; acknowledgement NOT RUN |
 | Faster Live Engine (Gemini 3.1 Flash Live) | inherited | `readme.md:209` | `src/jarvis/voice/transports/gemini_live.py` | The Gemini Live transport exists and refuses without an authorised credential. | transport tests PASS; live NOT RUN |
 | Self-Describing Skills (each declares its own TOOL dict, auto-discovered) | inherited | `readme.md:210` | `src/jarvis/tools/builtin.py`, `src/jarvis/tools/broker.py` | Tools are registered and typed rather than self-describing files. Behavioural parity, deferred. | broker tests — PASS (current form) |
@@ -68,7 +68,7 @@ Emergency Stop keeps working.
 | Model Ladder (a quota/timeout/outage steps to the next rung) | inherited | `readme.md:219` | `src/jarvis/selfdev/providers.py`, `src/jarvis/providers/router.py` | M-CORE selects one configured provider and **does not** fall back automatically. An automatic ladder would violate the no-automatic-fallback rule, so any ladder must be an owner-visible, owner-approved choice. | `tests/unit/test_cloud_coding_provider_readiness.py` — PASS (no automatic fallback) |
 | Choose Your Engine (Gemini Live, or your own STT+LLM+TTS, picked in the UI) | inherited | `readme.md:220` | `src/jarvis/voice/settings.py`, `src/jarvis/providers/` | The provider panel is the UI surface; adapters for Gemini, OpenAI, MiniMax, Groq and a local provider share one contract. | `tests/unit/test_provider_settings*` — PASS |
 | Local & Third-Party Models (Ollama, LM Studio, llama.cpp, vLLM, OpenAI, Groq, DeepSeek, Mistral, xAI, OpenRouter) | inherited | `readme.md:221` | `src/jarvis/providers/ollama.py`, `src/jarvis/selfdev/providers.py` | Ollama (loopback) and the OpenAI-compatible HTTP providers are present; the full named list is not, and adding a provider must not become an automatic fallback. | `tests/unit/test_cloud_coding_provider_readiness.py` — PASS |
-| Local Speech (Whisper + Piper, ~50 languages, fully offline) | inherited | `readme.md:222` | `src/jarvis/voice/` (local provider, `local_check.py`) | A local voice provider exists. Whisper/Piper as separate packages are **not** installed here and are not to be installed. | local provider tests — PASS; whisper/piper NOT RUN |
+| Local Speech (Whisper + Piper, ~50 languages, fully offline) | inherited | `readme.md:222` | `src/jarvis/voice/` (local provider, `local_check.py`) | A local voice provider exists. The code-only draft adds short selected WAV transcription with an already installed local Whisper engine; the transcript can be inserted for review in the normal chat, without sending it or arming attachments. Continuous offline capture and Piper are not connected. | local provider tests — PASS; WAV and chat draft NOT RUN |
 | The Voice Follows You (answer in the language you spoke) | inherited | `readme.md:223` | `src/jarvis/voice/language.py`, `src/jarvis/voice/resilience.py` | Language detection with a reply-language policy across Tamil, Tanglish, English and French. | `tests/unit/test_language*`, reply-language policy — PASS |
 | Reasoning Stays Private (`<think>` is never read aloud) | inherited | `readme.md:224` | `src/jarvis/providers/reply_probe.py` (reasoning stripped) | Reasoning markup is stripped from provider text before it is shown or spoken. | `tests/unit/test_cloud_coding_provider_readiness.py` — PASS |
 | ElevenLabs Voice | inherited | `readme.md:225` | — | Not present; no ElevenLabs transport and none may be added without the owner's credential and permission. | — |
@@ -97,7 +97,7 @@ Emergency Stop keeps working.
 | Send Message (WhatsApp, Telegram, …) | inherited | `readme.md:248` | `src/jarvis/integrations/` (disabled by design) | Every external integration is disabled; none is contacted. | integration capability tests — PASS |
 | Desktop Control (taskbar, window management) | inherited | `readme.md:249` | `src/jarvis/control/` | Typed desktop actions, scoped and approved. | control tests — PASS |
 | Silent Language Memory (detect the language once, adapt) | inherited | `readme.md:250` | `src/jarvis/voice/language.py` | Detection and the reply-language policy are in place. | language tests — PASS |
-| Remote Dashboard (control from your phone, QR pairing) | inherited | `readme.md:251` | `src/jarvis/mobile/` | A mobile API exists but is **not** a paired phone dashboard, and it is not exposed to a network until separately configured and authenticated. | mobile API tests — PASS |
+| Remote Dashboard (control from your phone, QR pairing) | inherited | `readme.md:251` | `src/jarvis/mobile/` | A loopback-only browser dashboard pairs with desktop approval and shows task IDs and states. No network listener, QR pairing, remote phone access or PC control. | `tests/integration/test_mobile_dashboard.py` — PASS (local contract); physical phone — NOT RUN |
 | Auto-Start on Boot | inherited | `readme.md:252` | `scripts/setup_runtime.py` | A setup script exists; registering with the OS startup system is not done and would need the owner's action. | — |
 | Clipboard Intelligence (copy text → Translate/Summarise/Explain/Fix) | inherited | `readme.md:253` | — | Not implemented. | — |
 | It Says What It Checked (done / unverified / failed) | inherited | `readme.md:254` | `src/jarvis/policy/`, `src/jarvis/selfdev/models.py`, `src/jarvis/tasks/` | Outcome states are explicit; a request that could not be confirmed is never reported as done. | task outcome tests — PASS |
@@ -132,8 +132,8 @@ Emergency Stop keeps working.
 ### 3.1 The main source, module by module
 
 The archive's `Mark-LVIII-main` tree is 126 Python files. Every module that carries a
-user-visible surface is listed here, with the M-CORE path that covers it. **No Mark
-file, asset or model was copied**; the M-CORE path is M-CORE's own code, written
+user-visible surface is listed here, with the M-CORE path that covers it. **No Mark-authored
+implementation was copied**; the M-CORE path is M-CORE's own code, written
 against M-CORE's contracts. The reference's `gui/` is read for behaviour and appearance
 only — PyQt6 is not introduced and the Mark side is never rendered.
 
@@ -455,3 +455,83 @@ from its appearance in the README.
   app control, offline STT/TTS, remote companion, biometric lock, advanced
   research, routines, and the optional external plugins retain their separate
   readiness and permission gates. No extra model, runtime or plugin was imported.
+
+## Local continuation: Windows tiles, public search, and quote evidence
+
+The Windows inventory calls the existing permission-gated Windows adapter only
+after the owner clicks **List open apps**. It does not read window contents,
+focus apps, or substitute a simulator.
+
+The public web-search command previews a fixed destination and exact query.
+Only an owner click requests navigation. Search results are not collected into
+JARVIS by that command. See [the search preview contract](PUBLIC_WEB_SEARCH_PREVIEW.md).
+
+The separate `/quote-check` command matches literal text against text files
+already staged in the HUD and shows matching filenames and line numbers. It
+does not upload source data or establish whether a matched claim is true.
+This is one part of a research workflow, not broad research parity.
+
+The separate `/recall <phrase>` command reads only the existing private-note
+store and surfaces up to three local matches in the HUD. It does not import
+reference app memory, store new facts, or forward notes into a model prompt.
+
+`/source-search <topic>` ranks matching lines from staged source text by
+matching words and shows up to five actual excerpts with local filenames and
+line numbers. This produces no synthesized claims and makes no web request.
+
+Settings → Workspace → Routines exposes an explicit read of the existing
+durable local schedule. It does not fire overdue items or enable a notification
+channel. Scheduling controls and live reminder delivery remain separate.
+
+**Stage clipboard text** reads the clipboard only after an explicit click in
+Files &amp; folders, follows the existing attachment size limits, and switches
+off attachment sending. It is not a background clipboard monitor.
+
+The single main **Settings** entry replaces the redundant Setup drawer and
+moves to the bottom dock. Existing direct Controls, Look, Plugins, Memory,
+and Screen views remain. The header now shows identity, time, and status
+without a second settings trigger.
+
+Use the [source checklist](MARK58_SOURCE_CHECKLIST.md) to track the reference
+from its first tracked file to its last. The checklist is not feature acceptance.
+
+Routines can also explicitly save a one-time owner reminder and confirm
+cancellation of a still-scheduled owner reminder. It uses the existing durable
+scheduler rows and does not enable background delivery or repeat automatically.
+
+**Read reply locally** is a manual output-only path. It plays only an already
+installed system voice matching the language selected for that reply. A missing
+language or engine leaves the answer in chat; it does not switch to a different
+voice or send text. This does not capture speech, verify audible Windows
+playback, implement Piper, or prove Roman Tanglish pronunciation.
+
+Windows app tiles can prepare a **focus-only** task for a selected native
+window, using the existing typed Windows control tool with close set to false.
+The tile never executes the action. The existing permission gate, Task review,
+any required owner approval, explicit Run, and fresh native identity check
+remain the only execution route. No Windows acceptance is claimed.
+
+The running HUD now has an in-app **Due reminders** inbox for scheduled
+owner reminders. Reading it does not mark a reminder delivered; it remains
+until the owner confirms dismissal. The inbox suppresses readings while
+hidden or Emergency Stop is active. It does not send notifications when
+JARVIS is closed, dispatch OS notifications, or play speech.
+
+**Hold to talk in this window** is an off-by-default foreground control.
+The hold path uses a fresh turn ID, records locally with a six-second cap,
+and needs an explicit release before it can request one Gemini reply.
+A release processed before the device opens, timeout without release,
+window loss during capture, F4, or Stop aborts instead of forwarding it.
+The normal Mic conversation path is unchanged. This is not a global
+Windows hotkey or acoustic wake-word mode; real device timing and audio
+remain unverified in the coding-only branch.
+
+Voice &amp; devices now has a code-only **Local WAV transcription** draft
+for an explicitly chosen short 16 kHz, mono, 16-bit PCM WAV. It requires the
+optional faster-whisper package in JARVIS's Python environment and an already
+installed converted model, including its tokenizer, in the app data root's
+`offline-models/whisper` folder. There are no downloads or automatic
+provider fallbacks. The fixed local worker is bounded, can be cancelled by
+Emergency Stop, and returns a transcript without adding it to chat or memory.
+This is not live microphone recognition, acoustic wake, or verified Tamil /
+mixed Tanglish acceptance.

@@ -1,19 +1,31 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { PublicWebSearch } from '../publicWebSearch';
+import { LocalReadback } from './LocalReadback';
 
 export interface ChatTurn {
   id: number;
   prompt: string;
   reply: string | null;
-  source?: 'microphone';
+  source?: 'microphone' | 'reminder';
   replyDelayMs?: number;
+  specialist?: string;
+  searchPreview?: PublicWebSearch;
 }
 
-export function ChatTranscript({ turns, onDraftNote }: { turns: ChatTurn[]; onDraftNote?: (text: string) => void }) {
+export function ChatTranscript({ turns, onDraftNote, onOpenSearch, onPrepareSearch, searchOpenAllowed = false, localReadbackAllowed }: {
+  turns: ChatTurn[];
+  onDraftNote?: (text: string) => void;
+  onOpenSearch?: (preview: PublicWebSearch) => void;
+  onPrepareSearch?: (preview: PublicWebSearch) => void;
+  searchOpenAllowed?: boolean;
+  localReadbackAllowed?: boolean;
+}) {
   const log = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [unread, setUnread] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [readingId, setReadingId] = useState<number | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const previousScroll = useRef(0);
   const previousTurns = useRef<ChatTurn[] | null>(null);
@@ -70,19 +82,33 @@ export function ChatTranscript({ turns, onDraftNote }: { turns: ChatTurn[]; onDr
       }}>
         {turns.length === 0 && <p className="muted">Send a message or start speaking with Mic.</p>}
         {term && matches.length === 0 && <p className="muted">No matching messages.</p>}
-        {matches.map(({ id, prompt, reply, source, replyDelayMs }) => (
+        {matches.map(({ id, prompt, reply, source, replyDelayMs, searchPreview, specialist }) => (
           <div className="chat-turn" key={id}>
-            <div className="chat-message owner">
+            {source !== 'reminder' && <div className="chat-message owner">
               <strong>{source === 'microphone' ? 'Microphone' : 'You'}</strong><span dir="auto">{prompt}</span>
               {source === 'microphone' && prompt !== 'Voice message' && onDraftNote && (
                 <button type="button" className="btn small draft-transcript-note" onClick={() => onDraftNote(prompt)}>Save as note</button>
               )}
-            </div>
-            <p className="chat-message"><strong>JARVIS{replyDelayMs != null && (
+            </div>}
+            <p className="chat-message"><strong>JARVIS{specialist && <span className="muted"> · {specialist} Agent</span>}{replyDelayMs != null && (
               <span className="muted" title="Estimated from the last detected speech to speaker output">
                 {' · '}{(replyDelayMs / 1000).toFixed(1)} s to reply
               </span>
             )}</strong><span dir="auto">{reply ?? 'Submitting…'}</span></p>
+            {reply && localReadbackAllowed !== undefined && readingId !== id &&
+              <button type="button" className="btn small" disabled={!localReadbackAllowed}
+                onClick={() => setReadingId(id)}>Read reply locally</button>}
+            {reply && readingId === id && <LocalReadback text={reply} allowed={localReadbackAllowed === true}
+              onClose={() => setReadingId(null)} />}
+            {searchPreview && <div className="notice" role="group" aria-label="Public web search preview">
+              <strong>Destination: DuckDuckGo (duckduckgo.com)</strong>
+              <p>Query: <bdi>{searchPreview.query}</bdi></p>
+              <p>Opening this sends the query to DuckDuckGo. Keep confidential information out of public searches.</p>
+              <button type="button" className="btn small" disabled={!onOpenSearch || !searchOpenAllowed}
+                onClick={() => onOpenSearch?.(searchPreview)}>Open browser search</button>
+              {onPrepareSearch && <button type="button" className="btn small" disabled={!searchOpenAllowed}
+                onClick={() => onPrepareSearch(searchPreview)}>Review isolated browser task</button>}
+            </div>}
           </div>
         ))}
       </div>

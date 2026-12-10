@@ -240,10 +240,15 @@ class SoundDeviceCapture:
 
     def read_frame(self) -> AudioFrame | None:
         """Read one frame from the device."""
+        return self._read_frame(reject_overflow=False)
+
+    def _read_frame(self, *, reject_overflow: bool) -> AudioFrame | None:
         if self._closed:
             return None
         data = self._stream.read(self._frames)
         if isinstance(data, tuple):
+            if reject_overflow and len(data) > 1 and data[1]:
+                raise Refused('Microphone audio was interrupted; the local wake attempt was discarded.')
             data = data[0]
         if not data:
             return None
@@ -257,6 +262,14 @@ class SoundDeviceCapture:
         )
         self._index += 1
         return frame
+
+    def read_available_frame(self) -> AudioFrame | None:
+        """Read a full buffered block or return immediately."""
+        if self._closed or not self._stream.active:
+            raise Refused('The selected microphone stopped delivering audio.')
+        if self._stream.read_available < self._frames:
+            return None
+        return self._read_frame(reject_overflow=True)
 
     def close(self) -> None:
         """Close the capture. Safe to call twice."""

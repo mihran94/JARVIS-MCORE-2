@@ -132,6 +132,14 @@ The explicit mock mode remains available for development and tests outside the d
 `run_jarvis.cmd desktop --port 8766` selects another owned loopback port. A busy port
 is refused rather than attaching owner authentication to an existing service.
 
+### Owner control from CMD, existing SSH, or a bot adapter
+
+Use `run_jarvis.cmd control status` for the recorded task and Stop states
+or `run_jarvis.cmd control --help` for the coding preview and local bot
+interface. Pass the same `--root` as the desktop before `control` if you
+chose an isolated data folder. See [Owner control](docs/MCORE_OWNER_CONTROL.md)
+for usage and limits. Nothing enables remote access by itself.
+
 ### Browser HUD
 
 For a fresh checkout, install Python 3.12+ and Node.js 22, open CMD in

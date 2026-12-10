@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { DOCK_BUTTONS, nextDrawer, type DockDrawerId } from '../design/dock';
 import { OVERLAY_FRAME_CLASS, overlayFrameAttribute } from '../design/overlay';
+import { SettingsButton } from './SettingsDialog';
 
 interface HudDockProps {
   /** The drawer the dock is showing, or null when it is closed. */
@@ -14,6 +15,7 @@ interface HudDockProps {
   status?: DockStatusItem[];
   /** The shortcut hints shown on the right of the dock. */
   hints?: string;
+  onOpenSettings?: () => void;
 }
 
 export interface DockStatusItem {
@@ -33,7 +35,7 @@ export interface DockStatusItem {
  *
  * Every drawer wears the same frame as every other pop-up in the HUD.
  */
-export function HudDock({ open, onOpen, drawers = {}, status = [], hints }: HudDockProps) {
+export function HudDock({ open, onOpen, drawers = {}, status = [], hints, onOpenSettings }: HudDockProps) {
   const drawerRef = useRef<HTMLDivElement>(null);
 
   // The drawer opens upward over its button, but it never covers the command
@@ -99,6 +101,11 @@ export function HudDock({ open, onOpen, drawers = {}, status = [], hints }: HudD
       ) : null}
       <div className="hud-dock-buttons">
       {DOCK_BUTTONS.map((button) => {
+        if (button.id === 'setup' && onOpenSettings) {
+          return <div className="hud-dock-slot" key={button.id}>
+            <SettingsButton onClick={onOpenSettings} />
+          </div>;
+        }
         const expanded = open === button.id;
         const content = drawers[button.id];
         return (

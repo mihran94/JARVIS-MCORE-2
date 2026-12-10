@@ -14,6 +14,15 @@ SNAPSHOT_PROVIDER = 'local-workflow'
 SNAPSHOT_READS = ('system.stats', 'workspace.health')
 STATUS_TOOL = 'system.stats'
 STATUS_INTENT = 'local_system_status'
+AGENT_CHECK_INTENT = 'local_agent_check'
+AGENT_CHECK_STEPS = (
+    (STATUS_TOOL, 'read_local_system_stats'),
+    ('workspace.health', 'read_workspace_directory_metadata'),
+)
+_AGENT_CHECK_GOALS = frozenset({
+    '/agent-check', 'check my pc and workspace', 'pc and workspace check pannu',
+    'கணினியையும் வேலை கோப்பகத்தையும் சரிபார்',
+})
 _STATUS_GOALS = frozenset({
     '/system-status',
     'show my pc status',
@@ -106,7 +115,29 @@ def _status_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult:
                       'Read-only local observation; no model, file write, or network call.')
 
 
+def is_agent_check_goal(goal: str) -> bool:
+    return _goal_key(goal) in _AGENT_CHECK_GOALS
+
+
+def _agent_check_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult:
+    if min(request.limits.max_actions, request.limits.max_tool_calls) < len(AGENT_CHECK_STEPS):
+        return PlanResult(SNAPSHOT_PROVIDER, False, 'plan_too_large', reason='Agent check requires two actions.')
+    actions = []
+    for tool_id, effect in AGENT_CHECK_STEPS:
+        if not registry.known(tool_id):
+            return PlanResult(SNAPSHOT_PROVIDER, False, 'tool_unavailable', reason='A local specialist is unavailable.')
+        spec, _ = registry.get(tool_id)
+        if spec.version != '1' or spec.risk != 'R0' or spec.writes_file or spec.effects != (effect,):
+            return PlanResult(SNAPSHOT_PROVIDER, False, 'tool_scope_changed', reason='A local specialist is no longer read-only.')
+        actions.append(PlannedAction(request.allocate_action_id(), tool_id, spec.version, {},
+                                     spec.risk, None, spec.effects))
+    return PlanResult(SNAPSHOT_PROVIDER, True, AGENT_CHECK_INTENT, tuple(actions),
+                      'Two pinned local specialists; no model, report file, or desktop action.')
+
+
 def local_workflow_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult | None:
+    if is_agent_check_goal(request.goal):
+        return _agent_check_plan(request, registry)
     if is_system_status_goal(request.goal):
         return _status_plan(request, registry)
     return snapshot_plan(request, registry)

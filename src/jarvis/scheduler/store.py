@@ -202,7 +202,7 @@ class SchedulerStore:
             )
 
     def mark_suppressed(self, delivery_key: str, *, ts: float, detail: str) -> None:
-        """Record that a delivery was suppressed because it already happened."""
+        """Record that a delivery was suppressed, with the reason."""
         with self.db.tx() as cur:
             cur.execute(
                 'UPDATE scheduler_deliveries SET status = ?, detail = ? WHERE delivery_key = ?',

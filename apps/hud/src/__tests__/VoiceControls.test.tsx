@@ -281,9 +281,7 @@ it('releases default microphone tracks if the settings close during the permissi
 
 
 it('tests the same chosen Gemini mic locally only after a click', async () => {
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
-    key === 'jarvis.voice.input-device' ? 'chosen' : null,
-  );
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'jarvis.voice.input-device' ? 'chosen' : null });
   vi.spyOn(api, 'audioDevices').mockResolvedValue({
     devices: [{device_id:'preferred', name:'Backend default'}, {device_id:'chosen', name:'Chosen headset'}],
     preferred_input: 'preferred',
@@ -402,9 +400,7 @@ it('uses the owner-selected microphone in both local test and live capture', asy
 });
 
 it('does not silently substitute a different microphone when the chosen one is missing', async () => {
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
-    key === 'jarvis.voice.input-device' ? 'missing-headset' : null,
-  );
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'jarvis.voice.input-device' ? 'missing-headset' : null });
   vi.spyOn(api, 'audioDevices').mockResolvedValue({
     devices: [{ device_id: 'default', name: 'Default input' }], preferred_input: 'default',
   });
@@ -417,9 +413,7 @@ it('does not silently substitute a different microphone when the chosen one is m
 });
 
 it('stops an active turn on device removal and never restarts it with the default mic', async () => {
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
-    key === 'jarvis.voice.input-device' ? 'headset' : null,
-  );
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'jarvis.voice.input-device' ? 'headset' : null });
   const fallback = { device_id: 'default', name: 'Default input' };
   const report = vi.spyOn(api, 'audioDevices').mockResolvedValue({
     devices: [fallback, { device_id: 'headset', name: 'Headset' }], preferred_input: fallback.device_id,

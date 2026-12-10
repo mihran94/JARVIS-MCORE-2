@@ -26,7 +26,14 @@ from ..providers.router import ProviderRouter
 from ..storage.mapping import dumps, row_to_approval, row_to_evidence, row_to_proposal, row_to_result, row_to_task
 from ..storage.repositories import Repositories
 from ..tasks.models import ActionProposal, ActionStatus, Limits, TaskStatus
-from ..tasks.specialists import SNAPSHOT_PROVIDER, SNAPSHOT_READS, SNAPSHOT_TOOL, local_workflow_plan, specialist_for
+from ..tasks.specialists import (
+    SNAPSHOT_PROVIDER,
+    SNAPSHOT_READS,
+    SNAPSHOT_TOOL,
+    is_agent_check_goal,
+    local_workflow_plan,
+    specialist_for,
+)
 from ..tasks.state import (
     IN_FLIGHT,
     SAFE_TO_RESUME,
@@ -556,7 +563,17 @@ class Orchestrator:
             and tuple(row['tool_id'] for row in actions) == (*SNAPSHOT_READS, SNAPSHOT_TOOL)
             and all(row['risk'] == 'R0' for row in actions[:2])
         )
-        batches = [actions[:2], actions[2:]] if pinned_reads else [[row] for row in actions]
+        agent_check_reads = (
+            task_row['provider_id'] == SNAPSHOT_PROVIDER and is_agent_check_goal(task_row['goal'])
+            and tuple(row['tool_id'] for row in actions) == SNAPSHOT_READS
+            and all(row['risk'] == 'R0' for row in actions)
+        )
+        if agent_check_reads:
+            batches = [actions]
+        elif pinned_reads:
+            batches = [actions[:2], actions[2:]]
+        else:
+            batches = [[row] for row in actions]
         for batch in batches:
             if monotonic() > deadline:
                 abort = (TaskStatus.FAILED, 'deadline_exceeded', 'Task runtime budget exhausted')

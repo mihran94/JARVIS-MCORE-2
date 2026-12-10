@@ -29,6 +29,7 @@ LIVE_IDLE_SECONDS = 30
 LIVE_UTTERANCE_SECONDS = 30
 LIVE_SPEECH_PAUSE_SECONDS = 1.85
 REPLY_READ_BYTES = 48_000
+HOLD_CAPTURE_SECONDS = 6
 SENTENCE_BOUNDARY = re.compile(r'([.!?…])(?=[^\W\d_])')
 JARVIS_GUIDANCE = (
     'You are JARVIS, a warm and capable personal assistant. Sound like a friendly colleague. '
@@ -109,6 +110,9 @@ class FreeTierGemini:
         self.closed = threading.Event()
         self.cancelled_turns: deque[str] = deque(maxlen=100)
         self.turn_id: str | None = None
+        self.hold_turn_id: str | None = None
+        self.hold_released = threading.Event()
+        self.hold_deadline = 0.0
         self.socket: Any = None
         self.capture: Any = None
         self.reply_turn_id: str | None = None
@@ -172,6 +176,28 @@ class FreeTierGemini:
                 if self.socket is not None:
                     self.socket.close()
 
+    def finish_hold(self, turn_id: str) -> bool:
+        """End a held capture without discarding its one reply.
+
+        A release that beats capture acquisition is a cancellation, not consent
+        to open the microphone later. A regular Live turn is never affected.
+        """
+        with self.state_lock:
+            if self.turn_id == turn_id and self.hold_turn_id != turn_id:
+                return False
+            if (self.hold_turn_id == turn_id and self.capture is not None
+                    and not self.cancelled.is_set() and not self.closed.is_set()
+                    and time.monotonic() <= self.hold_deadline):
+                self.hold_released.set()
+                return True
+            if (self.hold_turn_id == turn_id and self.hold_released.is_set()
+                    and not self.cancelled.is_set() and not self.closed.is_set()):
+                # Idempotent release while the already captured turn is replying.
+                return True
+            if self.turn_id != turn_id or self.hold_turn_id == turn_id:
+                self.cancelled_turns.append(turn_id)
+            return False
+
     def close(self) -> None:
         """Stop the active turn and close this server's provider."""
         self.closed.set()
@@ -184,11 +210,13 @@ class FreeTierGemini:
             raise Refused('Gemini turn stopped. Microphone and output are closed.')
 
     def capture_samples(
-        self, sample_rate: int, channels: int, *, live: bool, on_samples: Callable[[list[int]], None] | None = None,
+        self, sample_rate: int, channels: int, *, live: bool, hold: bool = False,
+        on_samples: Callable[[list[int]], None] | None = None,
     ) -> list[int]:
         samples_per_second = sample_rate * channels
-        limit = samples_per_second * (LIVE_UTTERANCE_SECONDS if live else VOICE_CAPTURE_SECONDS)
-        deadline = time.monotonic() + (LIVE_IDLE_SECONDS if live else VOICE_CAPTURE_SECONDS)
+        duration = HOLD_CAPTURE_SECONDS if hold else VOICE_CAPTURE_SECONDS
+        limit = samples_per_second * (LIVE_UTTERANCE_SECONDS if live else duration)
+        deadline = time.monotonic() + (LIVE_IDLE_SECONDS if live else duration)
         captured: list[int] = []
         pre_roll: deque[int] = deque(maxlen=(sample_rate * 4 // 5) * channels)
         voiced = quiet = idle = 0
@@ -198,6 +226,8 @@ class FreeTierGemini:
         captured_count = 0
         while time.monotonic() < deadline and captured_count < limit:
             self.check()
+            if hold and self.hold_released.is_set():
+                break
             frame = self.capture.read_frame()
             if frame is None:
                 break
@@ -206,6 +236,8 @@ class FreeTierGemini:
             if len(frame.samples) % channels:
                 raise Refused('Microphone returned an incomplete channel frame.')
             self.check()
+            if hold and self.hold_released.is_set():
+                break
             if not live:
                 captured.extend(frame.samples[:limit - captured_count])
                 captured_count = len(captured)
@@ -245,6 +277,8 @@ class FreeTierGemini:
                 on_samples(samples)
             if not voiced and quiet >= samples_per_second * LIVE_SPEECH_PAUSE_SECONDS:
                 break
+        if hold and not self.hold_released.is_set():
+            raise Refused('Hold to talk ended without release. The recording was not sent.', code='hold_not_released')
         if live and not speaking:
             raise Refused('No speech detected. Start Live Voice when you’re ready to talk.')
         return captured
@@ -313,8 +347,10 @@ class FreeTierGemini:
 
     def turn(
         self, text: str, device_id: str | None = None, turn_id: str | None = None, *, live: bool = False,
-        attachments: list[dict[str, str]] | None = None,
+        attachments: list[dict[str, str]] | None = None, hold: bool = False,
     ) -> dict:
+        if hold and (not turn_id or not device_id or live or text or attachments):
+            raise Refused('Hold to talk needs one microphone turn ID, without text or attachments.')
         if live and (device_id is None or text):
             raise Refused('Live Voice requires a microphone and an empty text input.')
         if attachments and (live or device_id is not None or not text):
@@ -329,6 +365,8 @@ class FreeTierGemini:
                 self.lock.release()
                 raise Refused('The desktop is closing.', code='desktop_closing')
             self.turn_id = turn_id
+            self.hold_turn_id = turn_id if hold else None
+            self.hold_released.clear()
             self.cancelled.clear()
             self.reply_turn_id = turn_id if live else None
             self.reply_pcm = bytearray()
@@ -346,16 +384,24 @@ class FreeTierGemini:
                 with self.state_lock:
                     self.check()
                     self.capture = self.app.voice.devices.open_capture(device_id)
+                    if hold:
+                        self.hold_deadline = time.monotonic() + HOLD_CAPTURE_SECONDS
                     self.last_voice_turn = {'state': 'capturing', 'transcribed': False, 'audio_ready': False}
                 if live:
                     result = self.live_exchange(key, device)
                 else:
                     try:
-                        captured = self.capture_samples(device.sample_rate, device.channels, live=False)
+                        if hold:
+                            captured = self.capture_samples(device.sample_rate, device.channels, live=False, hold=True)
+                            if len(captured) < device.sample_rate * device.channels // 5:
+                                raise Refused('Hold to talk captured too little audio. Nothing was sent.')
+                        else:
+                            captured = self.capture_samples(device.sample_rate, device.channels, live=False)
                     finally:
                         self.close_capture()
                     self.check()
-                    audio = self.microphone_pcm(captured, device, max_seconds=VOICE_CAPTURE_SECONDS)
+                    max_seconds = HOLD_CAPTURE_SECONDS if hold else VOICE_CAPTURE_SECONDS
+                    audio = self.microphone_pcm(captured, device, max_seconds=max_seconds)
                     if not audio:
                         raise Refused('The microphone delivered no audio.')
                     self.last_voice_turn = {'state': 'waiting', 'transcribed': False, 'audio_ready': False}
@@ -386,8 +432,15 @@ class FreeTierGemini:
                         if self.socket is not None:
                             self.socket.close()
             finally:
-                self.socket = None
-                self.turn_id = None
+                with self.state_lock:
+                    self.socket = None
+                    if hold and turn_id:
+                        # Retire the hold ID after one accepted turn, success or failure.
+                        self.cancelled_turns.append(turn_id)
+                    self.turn_id = None
+                    self.hold_turn_id = None
+                    self.hold_released.clear()
+                    self.hold_deadline = 0.0
                 self.lock.release()
 
     def record_voice_failure(self) -> None:

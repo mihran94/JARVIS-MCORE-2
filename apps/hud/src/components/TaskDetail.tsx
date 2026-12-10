@@ -8,6 +8,7 @@ interface TaskDetailProps {
   onDeny: (actionId: string) => void;
   onRun: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onPreparePublicSearchRead?: (taskId: string) => void;
 }
 
 function KeyValue({ label, value }: { label: string; value: string }) {
@@ -140,7 +141,7 @@ function AuditTrail({ events }: { events: AuditEvent[] }) {
   );
 }
 
-export function TaskDetail({ task, busy, onApprove, onDeny, onRun, onCancel }: TaskDetailProps) {
+export function TaskDetail({ task, busy, onApprove, onDeny, onRun, onCancel, onPreparePublicSearchRead }: TaskDetailProps) {
   if (!task) {
     return (
       <section className="detail" aria-label="Selected task">
@@ -157,6 +158,11 @@ export function TaskDetail({ task, busy, onApprove, onDeny, onRun, onCancel }: T
   const canDecide = record.status === 'WAITING_APPROVAL' && pending.length > 0;
   const canRun = record.status === 'QUEUED';
   const canCancel = ['WAITING_APPROVAL', 'PLANNED', 'RECEIVED', 'QUEUED'].includes(record.status);
+  const navigation = task.actions.length === 1 ? task.actions[0] : null;
+  const navigationUrl = navigation?.typed_args.url;
+  const mayReadPublicSearch = record.status === 'SUCCEEDED' && navigation?.tool_id === 'control.browser_navigate'
+    && typeof navigationUrl === 'string' && navigationUrl.startsWith('https://duckduckgo.com/?q=')
+    && navigation.evidence.some(item => item.result === 'pass' && item.kind === 'control_observation');
 
   return (
     <section className="detail" aria-label="Selected task">
@@ -204,6 +210,12 @@ export function TaskDetail({ task, busy, onApprove, onDeny, onRun, onCancel }: T
           ) : null}
         </div>
       ) : null}
+
+      {mayReadPublicSearch && onPreparePublicSearchRead && <div className="btn-row">
+        <button type="button" className="btn small" disabled={busy}
+          onClick={() => onPreparePublicSearchRead(record.task_id)}>Prepare read of search page</button>
+        <span className="muted">This prepares a separate task, not a new navigation or a summary.</span>
+      </div>}
 
       <div className="kv">
         <KeyValue label="Task" value={record.task_id} />

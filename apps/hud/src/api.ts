@@ -194,6 +194,12 @@ export const api = {
   geminiTurn: (text: string, deviceId?: string, turnId?: string, live?: true, attachments?: ChatAttachment[]) => request<GeminiReply>('/api/gemini/turn', {
     method: 'POST', body: JSON.stringify({text, device_id: deviceId ?? null, turn_id: turnId ?? null, live, attachments}),
   }),
+  geminiHoldTurn: (deviceId: string, turnId: string) => request<GeminiReply>('/api/gemini/turn', {
+    method: 'POST', body: JSON.stringify({ device_id: deviceId, turn_id: turnId, hold: true }),
+  }),
+  finishGeminiHold: (turnId: string) => request<{ accepted: boolean }>('/api/gemini/finish-hold', {
+    method: 'POST', body: JSON.stringify({ turn_id: turnId }),
+  }),
   cancelGemini: (turnId: string) => request('/api/gemini/cancel', {method: 'POST', body: JSON.stringify({turn_id: turnId})}),
 
   previewDotHandoff: (link: string, goal: string) => request<DotHandoffPreview>('/api/dot/preview', {
@@ -209,6 +215,36 @@ export const api = {
   engineObserve: (adapterId: string, target: ControlTarget, operation: 'inspect' | 'tree' | 'capture' | 'ocr') =>
     request<{result: Record<string, unknown>}>('/api/control/engine/observe', {
       method: 'POST', body: JSON.stringify({adapter_id: adapterId, target, operation}),
+    }),
+  localQuietHours: () => request<LocalQuietHours>('/api/scheduler/local-quiet-hours'),
+  setLocalQuietHours: (enabled: boolean, start: string, end: string) =>
+    request<LocalQuietHours>('/api/scheduler/local-quiet-hours', {
+      method: 'PUT', body: JSON.stringify({ enabled, start, end }),
+    }),
+  localRoutines: () => request<{ items: LocalRoutineSummary[] }>('/api/scheduler/local-routines'),
+  dueLocalReminders: () => request<{ items: LocalRoutineSummary[] }>('/api/scheduler/due-local-reminders'),
+  scheduleLocalReminder: (title: string, dueAt: number, recurrence: 'none' | 'daily' | 'weekly' = 'none', timezone?: string) =>
+    request<LocalRoutineSummary>('/api/scheduler/local-routines', {
+      method: 'POST', body: JSON.stringify({ title, due_at: dueAt, recurrence, timezone }),
+    }),
+  markLocalReminderSeen: (scheduleId: string, dueAt: number) => request<LocalRoutineSummary>(
+    `/api/scheduler/local-routines/${encodeURIComponent(scheduleId)}/seen`,
+    { method: 'POST', body: JSON.stringify({ due_at: dueAt }) },
+  ),
+  cancelLocalReminder: (scheduleId: string) => request<LocalRoutineSummary>(
+    `/api/scheduler/local-routines/${encodeURIComponent(scheduleId)}/cancel`, { method: 'POST' },
+  ),
+  armLocalWake: (deviceId: string) => request<{ token: string }>('/api/voice/local-wake/arm', {
+    method: 'POST', body: JSON.stringify({ device_id: deviceId }),
+  }),
+  localWakePhase: (token: string) => request<{ phase: string }>(`/api/voice/local-wake/${encodeURIComponent(token)}`),
+  listenLocalWake: (token: string) => request<{ status: 'ready' | 'not_detected'; phrase: string | null;
+    microphone_closed: boolean }>(`/api/voice/local-wake/${encodeURIComponent(token)}/listen`, { method: 'POST' }),
+  cancelLocalWake: (token: string) => request(`/api/voice/local-wake/${encodeURIComponent(token)}`, { method: 'DELETE', keepalive: true }),
+  localSpeechStatus: () => request<{ configured: boolean; reason: string; code: string }>('/api/voice/offline-stt'),
+  transcribeLocalWav: (audio: string, language: 'auto' | 'en' | 'fr' | 'ta') =>
+    request<{ text: string; language: string; engine: string }>('/api/voice/offline-stt', {
+      method: 'POST', body: JSON.stringify({ audio, language }),
     }),
   localAudioPreference: () => request<{enabled: boolean; active_this_launch: boolean; restart_required: boolean}>('/api/voice/local-audio'),
   setLocalAudioPreference: (enabled: boolean) => request<{enabled: boolean; active_this_launch: boolean; restart_required: boolean}>('/api/voice/local-audio', {
@@ -311,6 +347,19 @@ export const api = {
     request<{ adapter_id: string; targets: ControlTarget[] }>(
       `/api/control/targets${adapter ? `?adapter=${encodeURIComponent(adapter)}` : ''}`,
     ),
+  requestBrowserNavigation: (adapterId: string, target: ControlTarget, url: string) => request<TaskView>('/api/control/actions', {
+    method: 'POST', body: JSON.stringify({ tool_id: 'control.browser_navigate', typed_args: {
+      target, adapter_id: adapterId, url,
+    } }),
+  }),
+  requestPublicSearchRead: (navigationTaskId: string) => request<TaskView>(
+    `/api/control/public-search/${encodeURIComponent(navigationTaskId)}/read-task`, { method: 'POST' },
+  ),
+  requestWindowsFocus: (target: ControlTarget) => request<TaskView>('/api/control/actions', {
+    method: 'POST', body: JSON.stringify({ tool_id: 'control.window', typed_args: {
+      target, adapter_id: 'windows', close: false,
+    } }),
+  }),
   startControlSession: (body: {
     allowed_apps: string[];
     allowed_origins: string[];
@@ -329,6 +378,11 @@ export const api = {
     }),
 
   // ------------------------------------------------------------------ mobile
+  mobilePairingReview: () => request<MobilePairingReview>('/api/mobile/pairing-review'),
+  approveReadOnlyPhone: (requestId: string, confirmation: string) =>
+    request<MobilePairingCode>(`/api/mobile/pairing-review/${encodeURIComponent(requestId)}/approve`, {
+      method: 'POST', body: JSON.stringify({ confirmed_request_id: confirmation }),
+    }),
   mobileBindStatus: () => request<MobileBindStatus>('/api/mobile/bind'),
   authoriseMobileBind: (body: { host: string; reason: string; ttl_seconds?: number }) =>
     request<MobileBindAuthorisation>('/api/mobile/bind/authorise', {
@@ -359,3 +413,35 @@ export const api = {
   runSelfDev: (body: { gap_id?: string | null; provider_id?: string; max_retries?: number }) =>
     request<SelfDevBundle>('/api/selfdev/run', { method: 'POST', body: JSON.stringify(body) }),
 };
+
+
+export interface LocalQuietHours {
+  enabled: boolean;
+  start: string;
+  end: string;
+  active: boolean;
+}
+
+export interface LocalRoutineSummary {
+  schedule_id: string;
+  kind: string;
+  title: string;
+  due_at: number;
+  recurrence: string;
+  timezone?: string;
+  can_mark_seen?: boolean;
+  can_cancel: boolean;
+}
+
+
+export interface MobilePairingReview {
+  requests: { request_id: string; label: string; expires_at: number }[];
+  devices: { device_id: string; label: string; active: boolean; scopes: string[] }[];
+  can_pair: boolean;
+}
+
+export interface MobilePairingCode {
+  request_id: string;
+  code: string;
+  expires_at: number;
+}

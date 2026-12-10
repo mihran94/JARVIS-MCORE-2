@@ -114,6 +114,23 @@ def next_occurrence(
     )
 
 
+def next_anchored_occurrence(anchor_at: float, recurrence: Recurrence, timezone: str, *, after: float) -> float:
+    """Next daily/weekly wall-clock occurrence, skipping missed dates without replay."""
+    anchor = to_local(anchor_at, timezone)
+    if recurrence not in (Recurrence.DAILY, Recurrence.WEEKLY):
+        raise Refused('This reminder has no supported repeating rule.')
+    step = 1 if recurrence is Recurrence.DAILY else 7
+    days = max(0, (to_local(after, timezone).date() - anchor.date()).days)
+    target = anchor.date() + timedelta(days=days // step * step)
+    candidate = local_to_epoch(target.year, target.month, target.day,
+                               anchor.hour, anchor.minute, timezone, second=anchor.second)
+    if candidate <= after:
+        target += timedelta(days=step)
+        candidate = local_to_epoch(target.year, target.month, target.day,
+                                   anchor.hour, anchor.minute, timezone, second=anchor.second)
+    return candidate
+
+
 __all__ = [
     'MAX_GAP_SEARCH_HOURS',
     'format_local',
