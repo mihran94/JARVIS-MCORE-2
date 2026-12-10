@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..control.models import ControlTarget
+
+
+class LocalAudioPreferenceRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    enabled: StrictBool
 
 
 class EngineObserveRequest(BaseModel):

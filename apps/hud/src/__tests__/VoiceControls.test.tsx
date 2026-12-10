@@ -446,3 +446,23 @@ it('stops an active turn on device removal and never restarts it with the defaul
     else Reflect.deleteProperty(navigator, 'mediaDevices');
   }
 });
+
+it('saves mic opt-in for the next launch without testing or opening any microphone', async () => {
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({ devices: [], preferred_input: null });
+  vi.spyOn(api, 'localAudioPreference').mockResolvedValue({
+    enabled: false, active_this_launch: false, restart_required: false,
+  });
+  const save = vi.spyOn(api, 'setLocalAudioPreference').mockResolvedValue({
+    enabled: true, active_this_launch: false, restart_required: true,
+  });
+  const check = vi.spyOn(api, 'checkMicrophone');
+  const live = vi.spyOn(api, 'geminiTurn');
+  render(<VoiceSettings enabled />);
+  const button = await screen.findByRole('button', { name: 'Enable on next launch' });
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(await screen.findByText('Restart JARVIS to apply the saved choice.')).toBeVisible();
+  expect(save).toHaveBeenCalledExactlyOnceWith(true);
+  expect(check).not.toHaveBeenCalled();
+  expect(live).not.toHaveBeenCalled();
+});

@@ -486,3 +486,31 @@ def test_settings_distinguishes_saved_key_local_record_and_live_use(app, api_cli
     assert rotated['credential'] == 'present'
     assert rotated['free_tier_verified'] is False
     assert rotated['gemini_readiness'] == 'gemini_free_tier_unconfirmed'
+
+
+def test_local_audio_preference_is_owner_bound_and_takes_effect_only_after_restart(api_client, app):
+    from jarvis.core.json_file import read_json_object, write_json_object
+
+    client, csrf = api_client
+    path = app.root / 'audio.json'
+    write_json_object(path, {'input_device': 'keep-this', 'enabled': False})
+    original_manager = app.voice.devices
+    endpoint = '/api/voice/local-audio'
+    assert client.get(endpoint).json() == {
+        'enabled': False, 'active_this_launch': False, 'restart_required': False,
+    }
+    assert client.put(endpoint, json={'enabled': True}).status_code == 403
+    headers = {'X-Jarvis-CSRF': csrf}
+    assert client.put(endpoint, headers=headers, json={'enabled': 'true'}).status_code == 422
+    app.orchestrator.emergency_stop()
+    assert client.put(endpoint, headers=headers, json={'enabled': True}).status_code >= 400
+    assert read_json_object(path)['enabled'] is False
+    app.orchestrator.emergency_resume()
+    assert client.put(endpoint, headers=headers, json={'enabled': True}).json() == {
+        'enabled': True, 'active_this_launch': False, 'restart_required': True,
+    }
+    assert app.voice.devices is original_manager
+    assert read_json_object(path) == {'input_device': 'keep-this', 'enabled': True}
+    assert client.put(endpoint, headers=headers, json={'enabled': False}).json() == {
+        'enabled': False, 'active_this_launch': False, 'restart_required': False,
+    }

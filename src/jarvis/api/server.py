@@ -50,6 +50,7 @@ from .schemas import (
     EngineObserveRequest,
     GeminiCancelRequest,
     GeminiTurnRequest,
+    LocalAudioPreferenceRequest,
     MemoryNoteRequest,
     MemoryNoteSearchRequest,
     MicrophoneCheckRequest,
@@ -1160,6 +1161,34 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.get('/api/voice/capabilities')
     def voice_capabilities() -> dict[str, Any]:
         return app.voice.capability_report()
+
+    local_audio_path = app.root / 'audio.json'
+    local_audio_active = read_json_object(local_audio_path).get('enabled') is True
+    local_audio_lock = Lock()
+
+    def local_audio_preference_view(enabled: bool) -> dict[str, bool]:
+        return {'enabled': enabled, 'active_this_launch': local_audio_active,
+                'restart_required': enabled != local_audio_active}
+
+    @api.get('/api/voice/local-audio')
+    def local_audio_preference() -> dict[str, bool]:
+        with local_audio_lock:
+            return local_audio_preference_view(read_json_object(local_audio_path).get('enabled') is True)
+
+    @api.put('/api/voice/local-audio')
+    def set_local_audio_preference(body: LocalAudioPreferenceRequest) -> dict[str, bool]:
+        # Save for the next launch only. This endpoint never creates a device
+        # manager, opens a mic, calls a provider, or changes the live session.
+        with local_audio_lock:
+            if local_audio_path.is_symlink():
+                raise UnsafePath('Refusing to edit a linked local audio preferences file.')
+            settings = read_json_object(local_audio_path)
+            if (settings.get('enabled') is True) != body.enabled:
+                if body.enabled and app.repos.is_stopped():
+                    raise Refused('Emergency stop is active; local audio opt-in was not changed.')
+                settings['enabled'] = body.enabled
+                write_json_object(local_audio_path, settings)
+            return local_audio_preference_view(body.enabled)
 
     @api.get('/api/voice/devices')
     def voice_devices() -> dict[str, Any]:

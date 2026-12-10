@@ -27,6 +27,29 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
   const [gemini, setGemini] = useState<GeminiInput>({kind: 'loading'});
   const [deviceReport, setDeviceReport] = useState<DeviceReport | null>(null);
   const [chosenInput, setChosenInput] = useState(savedMicrophoneId);
+  const [localAudio, setLocalAudio] = useState<Awaited<ReturnType<typeof api.localAudioPreference>> | null>(null);
+  const [savingAudio, setSavingAudio] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void api.localAudioPreference().then(value => {
+      if (live) setLocalAudio(value);
+    }).catch(() => { if (live) setLocalAudio(null); });
+    return () => { live = false; };
+  }, [enabled]);
+
+  const saveAudioPreference = async (enable: boolean) => {
+    if (!enabled || savingAudio || !localAudio || current.current) return;
+    setSavingAudio(true);
+    try {
+      const result = await api.setLocalAudioPreference(enable);
+      setLocalAudio(result);
+      setStatus(result.restart_required ? 'Saved for the next launch. No microphone was opened.' : 'Saved. No microphone was opened.');
+    } catch (reason) {
+      setStatus(reason instanceof Error ? reason.message : 'Local audio choice could not be saved.');
+    } finally { setSavingAudio(false); }
+  };
   const current = useRef<AudioTest | null>(null);
   const stop = () => { const test = current.current; current.current = null; test?.close(); };
   useEffect(() => {
@@ -165,6 +188,20 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
 
   return <section aria-labelledby="voice-settings-title" className="voice-settings">
     <h3 id="voice-settings-title">Voice &amp; devices</h3>
+    {localAudio && <div className="provider-row audio-test-row">
+      <div>
+        <strong>JARVIS microphone setup</strong>
+        <div className="muted">{localAudio.restart_required
+          ? 'Restart JARVIS to apply the saved choice.'
+          : localAudio.active_this_launch ? 'Available after you click Mic or Test.' : 'Off. No microphone will open automatically.'}</div>
+        {localAudio.restart_required && localAudio.active_this_launch &&
+          <div className="muted">To stop audio in this launch, use F4 or close JARVIS.</div>}
+      </div>
+      <button className="btn small" type="button" disabled={!enabled || savingAudio || active !== null}
+        onClick={() => void saveAudioPreference(!localAudio.enabled)}>
+        {localAudio.enabled ? 'Disable on next launch' : 'Enable on next launch'}
+      </button>
+    </div>}
     <div className="provider-row audio-test-row">
       <div><strong>Windows default microphone</strong><div className="muted">{names.mic || 'Windows default input'}</div></div>
       <button className="btn small" type="button" aria-label="Test Windows default microphone" disabled={!enabled || active !== null} onClick={() => void start('mic')}>Test</button>

@@ -210,6 +210,10 @@ export const api = {
     request<{result: Record<string, unknown>}>('/api/control/engine/observe', {
       method: 'POST', body: JSON.stringify({adapter_id: adapterId, target, operation}),
     }),
+  localAudioPreference: () => request<{enabled: boolean; active_this_launch: boolean; restart_required: boolean}>('/api/voice/local-audio'),
+  setLocalAudioPreference: (enabled: boolean) => request<{enabled: boolean; active_this_launch: boolean; restart_required: boolean}>('/api/voice/local-audio', {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  }),
   audioDevices: () => request<{devices: {device_id: string; name: string}[]; preferred_input: string | null}>('/api/voice/devices'),
   checkMicrophone: (deviceId: string) => request<{device_id: string; passed: boolean; ended_closed: boolean; provider_calls: number}>('/api/voice/microphone/check', {
     method: 'POST', body: JSON.stringify({device_id: deviceId}),

@@ -108,9 +108,10 @@ The microphone starts closed. **Settings → Voice & devices** has two separate 
    This uses no provider, credential, or spending cap. If no device appears,
    first check the owner-local audio opt-in. The Windows desktop setup installs
    the hash-pinned sounddevice backend in the launcher venv; setup never opens
-   a microphone. The owner must explicitly set `"enabled": true` in
-   `audio.json` in the active app data root and restart, preserving any other
-   settings in that file. Then select the desired Gemini microphone in Settings.
+   a microphone. In **Settings → Voice & devices → JARVIS microphone setup**,
+   choose **Enable on next launch**, close JARVIS and start it again. The
+   setting changes no live or scheduled capture. Then select the desired
+   Gemini microphone in Settings.
    Do not retry the Windows meter or change the Gemini key to diagnose a
    missing JARVIS input.
 
