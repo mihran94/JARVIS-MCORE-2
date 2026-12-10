@@ -60,3 +60,51 @@ read is active and confirm Resume has not replayed the writer. Separately test a
 Notepad save/file readback; test a disposable browser page with a known approved destination;
 verify acoustic wake, language and speaker playback only after explicit mic and provider
 consent. Record actual Windows, browser, model and provider versions and negative results.
+
+
+## Read-only system status workflow
+
+The same local routing boundary now accepts `/system-status` plus exact
+English, Tamil and Tanglish phrases (e.g. `PC status sollu`).
+The authenticated HUD API executes exactly one pinned R0 system observation
+and returns measured CPU, memory and disk data with evidence. There is no
+model request, report file, or desktop action. Typed commands use this path
+even when Gemini Chat is selected. `/snapshot` still requires explicit approval
+before it writes a report. A compound request is not partially executed.
+This does not certify live microphone recognition or playback.
+
+## Short multi-agent check without a report file
+
+The local draft adds `/agent-check`, `Check my PC and workspace`,
+`PC and workspace check pannu`, and
+`கணினியையும் வேலை கோப்பகத்தையும் சரிபார்` in the same main chat.
+The Main Agent routes the exact intent to the existing Local diagnostics and
+Workspace inspection specialists. Both are pinned version-1 R0 tools. Within
+the task budget they can read in parallel through the existing broker. The chat
+combines only successfully verified evidence; the task detail keeps both
+specialist steps. No report file, model, file listing, capture or website action
+is part of this workflow. The existing snapshot write still requires approval.
+No runtime verification was run for this code-only draft.
+
+## Main chat specialist handoffs
+
+`/agents` lists the registered Main Agent handoffs. `/agent diagnostics` runs the
+two verified read-only observations, `/agent windows` opens existing Computer Use
+review, `/agent browser <query>` stages the public-search preview,
+`/agent coding <request>` stages the exact text for the already selected coding
+provider, and `/agent editing` checks the saved CapCut draft read-only.
+An invalid role or unsupported extra instruction fails closed locally and is not
+forwarded to Gemini. A role is a route, not a new account, grant or model.
+Browser navigation and provider transmission still have their separate owner
+review steps; these routes do not execute downloads, edit files or export media.
+
+## Owner phone pairing review
+
+`/agent phone` opens **Settings → Workspace → Phone**. This reviews incoming
+requests on the existing authenticated mobile stack without launching a listener.
+The desktop only accepts the exact request ID copied from the owner's phone.
+The grant is limited to redacted task status, even if the request asks for
+additional scopes. The one-time code is local to the panel, not sent to chat or
+saved by the UI. The owner must redeem it on the phone for pairing to finish.
+No network bind change, QR sharing, screen control or actual device enrollment
+is provided by opening the panel. Emergency Stop blocks new approvals.

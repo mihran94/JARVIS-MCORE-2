@@ -196,16 +196,11 @@ def test_the_drawer_wears_the_shared_frame() -> None:
 
 
 def test_the_window_has_one_pop_up_at_a_time() -> None:
-    """The settings panel and the dock drawer are the window's two pop-ups."""
+    """Dock entries and configuration share one mounted Settings dialog."""
     app = _read(APP_TSX)
-    assert 'const openSettings' in app, 'the settings panel has no single entry point'
-    settings = re.search(r'const openSettings.*?\n  \}, \[\]\);', app, re.S)
-    assert settings, 'the settings panel is not opened in one place'
-    assert 'setDockDrawer(null);' in settings.group(0), (
-        'opening the settings panel leaves the dock drawer open'
-    )
-    dock = re.search(r'const openDock.*?\n  \}, \[\]\);', app, re.S)
-    assert dock, 'the dock drawer is not opened in one place'
-    assert 'setSettingsOpen(false);' in dock.group(0), (
-        'opening a dock drawer leaves the settings panel open'
-    )
+    assert 'const openSettings' in app, 'settings has no single entry point'
+    assert app.count('<SettingsDialog') == 1, 'multiple settings dialogs can mount'
+    assert re.search(r'\{settingsOpen\s*&&\s*\(\s*<SettingsDialog', app), 'settings must mount on demand'
+    dock = app.split('aria-label="Bottom bar"', 1)[1].split('</nav>', 1)[0]
+    for section in ('providers', 'workspace', 'look', 'plugins', 'memory'):
+        assert f"openSettings('{section}'" in dock, f'{section} bypasses the common settings dialog'

@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from ..audit.log import AuditLog
 from ..core.clock import now as clock_now
-from ..core.errors import Refused
+from ..core.errors import InvalidState, Refused, UnsafePath
 from ..core.ids import new_id
 from ..storage.db import Database
 from . import schema
@@ -29,8 +29,9 @@ from .models import (
     ScheduleKind,
     ScheduleStatus,
 )
+from .quiet_hours import QuietHoursStore
 from .store import SchedulerStore
-from .timezones import local_to_epoch, next_occurrence
+from .timezones import local_to_epoch, next_anchored_occurrence, next_occurrence
 
 
 class DepartureProvider(Protocol):
@@ -68,6 +69,7 @@ class Scheduler:
         departure_provider: DepartureProvider | None = None,
         clock: Callable[[], float] = clock_now,
         owner_id: str = 'local-owner',
+        quiet_hours: QuietHoursStore | None = None,
     ):
         schema.apply(db.conn)
         self.db = db
@@ -77,6 +79,7 @@ class Scheduler:
         self.departure_provider = departure_provider
         self.clock = clock
         self.owner_id = owner_id
+        self.quiet_hours = quiet_hours
 
     # ---------------------------------------------------------------- scheduling
     def schedule(
@@ -249,6 +252,21 @@ class Scheduler:
         self._audit('scheduler.cancelled', item)
         return item
 
+    def mark_local_occurrence_seen(self, item: ScheduleItem, *, expected_due: float, ts: float) -> ScheduleItem:
+        """Acknowledge one reviewed HUD occurrence without delivering or cancelling the series."""
+        if (item.source != 'owner' or item.kind is not ScheduleKind.REMINDER
+                or item.metadata.get('hud_only') is not True):
+            raise Refused('Only a repeating local reminder can be marked seen.')
+        if item.status is not ScheduleStatus.SCHEDULED or item.due_at != expected_due or item.due_at > ts:
+            raise InvalidState('This reminder occurrence is no longer due.')
+        anchor_at = item.metadata.get('anchor_at')
+        if type(anchor_at) not in (float, int):
+            raise InvalidState('This reminder has no wall-clock anchor.')
+        due = next_anchored_occurrence(anchor_at, item.recurrence, item.timezone, after=ts)
+        moved = self.store.update(item.schedule_id, ts=ts, due_at=due)
+        self._audit('scheduler.local_occurrence_seen', moved, {'seen_due_at': item.due_at})
+        return moved
+
     # ------------------------------------------------------------------ delivery
     def due(self, *, now: float | None = None) -> list[ScheduleItem]:
         """The items that are due at the given instant."""
@@ -266,6 +284,8 @@ class Scheduler:
         recovered = self.recover_pending(ts=stamp)
         report.uncertain += recovered
         for item in self.store.due(now=stamp):
+            if item.kind is ScheduleKind.REMINDER and item.metadata.get('hud_only') is True:
+                continue  # These occurrences are advanced only by explicit HUD acknowledgement.
             report.scanned += 1
             key = item.delivery_key or f'{item.schedule_id}:{int(item.due_at)}'
             claimed = self.store.claim_delivery(
@@ -277,6 +297,18 @@ class Scheduler:
                 )
                 self.store.mark_suppressed(key, ts=stamp, detail='already delivered')
                 report.suppressed += 1
+                continue
+            if self._quiet_suppresses(item, stamp):
+                # This is not a delayed notification. Retire this occurrence so
+                # a proactive cue due overnight cannot replay after quiet ends.
+                if item.recurrence is Recurrence.NONE:
+                    self.store.update(item.schedule_id, ts=stamp, status=ScheduleStatus.SKIPPED.value)
+                else:
+                    self._advance(item, ts=stamp)
+                self.store.mark_suppressed(key, ts=stamp, detail='quiet hours')
+                self._audit('scheduler.quiet_suppressed', item, {'delivery_key': key})
+                report.suppressed += 1
+                report.deliveries.append(self.store.get_delivery(key))
                 continue
             try:
                 self.notifier(item)
@@ -293,6 +325,19 @@ class Scheduler:
             report.deliveries.append(self.store.get_delivery(key))
             self._advance(item, ts=stamp)
         return report
+
+    def _quiet_suppresses(self, item: ScheduleItem, stamp: float) -> bool:
+        # Exact owner-scheduled reminders, alarms and appointments must retain
+        # their normal handling, even if coincident with the quiet window.
+        if (self.quiet_hours is None or item.kind is not ScheduleKind.NOTIFICATION
+                or item.source != 'proactive' or item.metadata.get('respect_quiet_hours') is not True):
+            return False
+        try:
+            return self.quiet_hours.covers(item.due_at, stamp)
+        except (OSError, UnsafePath):
+            # If settings cannot be read safely, don't surprise the owner with
+            # an unsolicited cue. This never changes explicit reminders.
+            return True
 
     def _advance(self, item: ScheduleItem, *, ts: float) -> None:
         """Move a delivered item to its next occurrence, or close it."""
@@ -436,6 +481,7 @@ def build_scheduler(
     departure_provider: DepartureProvider | None = None,
     clock: Callable[[], float] = clock_now,
     owner_id: str = 'local-owner',
+    quiet_hours: QuietHoursStore | None = None,
 ) -> Scheduler:
     """Build the scheduler and apply its schema. The only wiring entry point."""
     return Scheduler(
@@ -445,6 +491,7 @@ def build_scheduler(
         departure_provider=departure_provider,
         clock=clock,
         owner_id=owner_id,
+        quiet_hours=quiet_hours,
     )
 
 

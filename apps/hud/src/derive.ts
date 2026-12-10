@@ -5,7 +5,7 @@
  * "no status on screen is invented" is checkable in one place.
  */
 
-import type { CoreState, StatusResponse, SystemStats, TaskSummary } from './types';
+import type { CoreState, StatusResponse, SystemStats, TaskSummary, TaskView } from './types';
 
 /** States the Phase 1 HUD can actually enter. Listening and speaking need audio. */
 export const UNAVAILABLE_STATES: ReadonlySet<CoreState> = new Set<CoreState>(['listening', 'speaking']);
@@ -212,15 +212,71 @@ export function matchLocalCommand(text: string): LocalCommand | null {
 }
 
 
-/** Match the exact, local snapshot recipe before any Gemini or attachment routing. */
-export function localSnapshotGoal(text: string): string | null {
+/** Match the exact registered local workflows before any Gemini or attachment routing. */
+export function localWorkflowGoal(text: string): string | null {
   const goal = text.normalize('NFC').trim()
     .replace(/^(?:(?:hey|hi)\s+jarvis|ஹே\s+ஜார்விஸ்)(?:[\s,!:]+|$)/iu, '')
     .trim().replace(/\s+/gu, ' ').replace(/[.!?]+$/u, '').toLowerCase();
   return [
+    '/system-status',
+    'show my pc status',
+    'pc status sollu',
+    'கணினி நிலையைச் சொல்',
+    '/agent-check',
+    'check my pc and workspace',
+    'pc and workspace check pannu',
+    'கணினியையும் வேலை கோப்பகத்தையும் சரிபார்',
     '/snapshot',
     'check my pc and save a verified system snapshot',
     'pc check panni verified system snapshot save pannu',
     'கணினியைச் சரிபார்த்து உறுதிசெய்த கணினி நிலையைச் சேமி',
   ].includes(goal) ? goal : null;
+}
+
+
+export function localSystemStatusReply(view: TaskView): string | null {
+  const action = view.actions.length === 1 ? view.actions[0] : null;
+  if (view.task.status !== 'SUCCEEDED' || view.task.provider_id !== 'local-workflow' ||
+    action?.tool_id !== 'system.stats' || action.result?.status !== 'succeeded' ||
+    !action.evidence.some(item => item.verifier === 'system.stats/1' && item.result === 'pass')) return null;
+  const stats = action.result.output.stats;
+  if (!stats || typeof stats !== 'object') return null;
+  const value = stats as Record<string, unknown>;
+  const pct = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100
+    ? formatPercent(n) : '—';
+  const free = typeof value.disk_free_bytes === 'number' && Number.isFinite(value.disk_free_bytes) &&
+    value.disk_free_bytes >= 0 ? formatBytes(value.disk_free_bytes) : '—';
+  const tamil = view.task.locale === 'ta' || view.task.locale === 'tanglish';
+  const heading = tamil ? 'கணினி நிலை' : view.task.locale === 'fr' ? 'État du PC' : 'PC status';
+  return `${heading} · CPU ${pct(value.cpu_percent)} · RAM ${pct(value.ram_percent)} · ${tamil
+    ? 'காலி இடம்' : view.task.locale === 'fr' ? 'Espace libre' : 'Disk free'} ${free}`;
+}
+
+
+/** Summarize only the verified results of the two pinned local specialists. */
+export function localAgentCheckReply(view: TaskView): string | null {
+  if (view.task.status !== 'SUCCEEDED' || view.task.provider_id !== 'local-workflow' ||
+    view.actions.length !== 2) return null;
+  const [diagnostics, workspace] = view.actions;
+  if (diagnostics.tool_id !== 'system.stats' || workspace.tool_id !== 'workspace.health' ||
+    diagnostics.risk !== 'R0' || workspace.risk !== 'R0' ||
+    workspace.result?.status !== 'succeeded' ||
+    !workspace.evidence.some(item => item.verifier === 'workspace.health/1' && item.result === 'pass')) return null;
+  const pc = localSystemStatusReply({ ...view, actions: [diagnostics] });
+  const result = workspace.result.output.workspace_health;
+  if (!pc || !result || typeof result !== 'object') return null;
+  const facts = result as Record<string, unknown>;
+  if (facts.directory_observed !== true || typeof facts.free_bytes !== 'number' ||
+    !Number.isFinite(facts.free_bytes) || facts.free_bytes < 0) return null;
+  const free = formatBytes(facts.free_bytes);
+  const tamil = view.task.locale === 'ta' || view.task.locale === 'tanglish';
+  if (tamil) return `2 local agents சரிபார்த்தன.
+கணினி: ${pc}
+வேலை கோப்பகம்: ${free} காலி. Report file எழுதல.`;
+  if (view.task.locale === 'fr') return `Deux agents locaux ont vérifié ces données.
+PC : ${pc}
+Dossier de travail : ${free} libres. Aucun rapport créé.`;
+  return `Two local agents verified these readings.
+Diagnostics: ${pc}
+Workspace: ${free} free. No report file created.`;
 }

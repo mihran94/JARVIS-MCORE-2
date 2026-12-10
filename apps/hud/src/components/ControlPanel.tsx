@@ -1,28 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, HudError } from '../api';
-import type { ControlApp, ControlStatus, ControlTarget } from '../types';
+import type { ControlApp, ControlStatus, ControlTarget, TaskView } from '../types';
+import { parsePublicWebSearch, type PublicWebSearch } from '../publicWebSearch';
 
 const CATEGORY_OPTIONS = ['pointer', 'keyboard', 'text', 'clipboard', 'window'];
 
 interface ControlPanelProps {
   mode?: 'general' | 'desktop' | 'browser';
   executionBlocked?: boolean;
+  searchPreview?: PublicWebSearch | null;
+  onDismissSearch?: () => void;
+  onReviewTask?: (task: TaskView) => void;
   onNotice: (kind: 'ok' | 'warn' | 'error', text: string) => void;
 }
 
-export function ControlPanel({ onNotice, executionBlocked = false, mode = 'general' }: ControlPanelProps) {
+export function ControlPanel({ onNotice, executionBlocked = false, mode = 'general',
+  searchPreview, onDismissSearch, onReviewTask }: ControlPanelProps) {
   const [status, setStatus] = useState<ControlStatus | null>(null);
   const [apps, setApps] = useState<ControlApp[]>([]);
   const [targets, setTargets] = useState<ControlTarget[]>([]);
   const [selectedApps, setSelectedApps] = useState<string[]>([]);
   const [allowFlow, setAllowFlow] = useState(false);
+  const [allowPublicSearch, setAllowPublicSearch] = useState(false);
+  const proposalInFlight = useRef(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(['pointer', 'keyboard', 'text']);
   const [busy, setBusy] = useState(false);
   const [adapterId, setAdapterId] = useState(mode === 'desktop' ? 'windows' : mode === 'browser' ? 'browser.chrome' : 'simulator');
   const [observation, setObservation] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const observationGeneration = useRef(0);
+  useEffect(() => () => { observationGeneration.current += 1; }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -54,13 +62,63 @@ export function ControlPanel({ onNotice, executionBlocked = false, mode = 'gener
   const adapterReady = mode === 'general' || status?.adapters[adapterId]?.available === true;
   const adapterEntries = Object.entries(status?.adapters ?? {}).filter(([name]) => mode === 'general' || (mode === 'desktop' ? name === 'windows' : name.startsWith('browser.')));
 
+  const browserApp = ({ 'browser.chrome': 'chrome', 'browser.chromium': 'chromium',
+    'browser.msedge': 'edge', 'browser.firefox': 'firefox' } as Record<string, string>)[adapterId];
+  const searchOrigin = 'https://duckduckgo.com';
+  const searchReady = !!(mode === 'browser' && active && adapterReady && browserApp &&
+    session?.allowed_apps.includes(browserApp) && session.allowed_origins.includes(searchOrigin) &&
+    session.allowed_categories.includes('pointer') && session.expires_at * 1000 > Date.now());
+
+  async function prepareSearch() {
+    if (!searchReady || !browserApp || !searchPreview || !onReviewTask || busy || proposalInFlight.current) return;
+    const parsed = parsePublicWebSearch('/search ' + searchPreview.query);
+    if (parsed?.kind !== 'preview' || parsed.preview.url !== searchPreview.url) {
+      onNotice('warn', 'The public search preview changed. Prepare it again in chat.');
+      return;
+    }
+    const generation = observationGeneration.current;
+    proposalInFlight.current = true;
+    setBusy(true);
+    try {
+      // The adapter only accepts an isolated blank context, or returns a
+      // refusal for ambiguous/existing pages. This sends a task, not a Run.
+      const target: ControlTarget = {
+        target_id: 'public-search-' + crypto.randomUUID(), app_id: browserApp, kind: 'tab',
+        url: 'about:blank', pid: null, hwnd: null, window_title: null, process_name: null,
+        geometry: null, dpi_scale: 1, foreground: true, selector: null,
+      };
+      const review = await api.requestBrowserNavigation(adapterId, target, parsed.preview.url);
+      if (observationGeneration.current !== generation) return;
+      if (!review?.task?.task_id) {
+        onNotice('warn', 'No task was returned. Check Tasks before retrying.');
+        return;
+      }
+      onReviewTask(review);
+      onDismissSearch?.();
+      onNotice(review.task.status === 'BLOCKED' ? 'warn' : 'ok',
+        review.task.status === 'BLOCKED'
+          ? 'The browser proposal was blocked. See Tasks for the reason.'
+          : 'Nothing opened. Review the browser task and run it only if the destination is correct.');
+    } catch {
+      if (observationGeneration.current === generation) {
+        onNotice('warn', 'Browser proposal not confirmed. Check Tasks before retrying.');
+      }
+    } finally {
+      proposalInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   const startSession = async () => {
     if (!adapterReady || blocked) return;
     setBusy(true);
     try {
       await api.startControlSession({
         allowed_apps: selectedApps,
-        allowed_origins: selectedApps.includes('chrome') && allowFlow ? ['https://flow.google.com'] : [],
+        allowed_origins: [
+          ...(selectedApps.includes('chrome') && allowFlow ? ['https://flow.google.com'] : []),
+          ...(mode === 'browser' && allowPublicSearch && browserApp && selectedApps.includes(browserApp) ? [searchOrigin] : []),
+        ],
         allowed_categories: selectedCategories,
         ttl_seconds: 300,
       });
@@ -164,7 +222,7 @@ export function ControlPanel({ onNotice, executionBlocked = false, mode = 'gener
   // Only applications with a reviewed adapter can be scoped: a session that named an
   // application with no adapter would authorise nothing. The rest of the inventory stays
   // available through /api/control/apps, but it is not an approval choice.
-  const driveableApps = apps.filter((app) => app.installed && app.adapter_available && (mode !== 'browser' || ['chrome', 'edge', 'firefox'].includes(app.app_id)));
+  const driveableApps = apps.filter((app) => app.installed && app.adapter_available && (mode !== 'browser' || ['chrome', 'chromium', 'edge', 'firefox'].includes(app.app_id)));
   const adapterlessCount = apps.filter((app) => app.installed && !app.adapter_available).length;
 
   return (
@@ -251,6 +309,22 @@ export function ControlPanel({ onNotice, executionBlocked = false, mode = 'gener
           Allow the Google Flow origin
         </label>}
 
+        {mode === 'browser' && browserApp && selectedApps.includes(browserApp) && <label>
+          <input type="checkbox" checked={allowPublicSearch} disabled={busy || blocked}
+            onChange={(event) => setAllowPublicSearch(event.target.checked)} />
+          Allow the public DuckDuckGo origin for the selected browser
+        </label>}
+        {mode === 'browser' && searchPreview && <section className="notice" aria-label="Isolated public search review">
+          <strong>Isolated public search</strong>
+          <p>Query: <bdi>{searchPreview.query}</bdi></p>
+          <p>Destination: <bdi>{searchPreview.url}</bdi></p>
+          <p>A task uses the selected isolated browser and never uses your signed-in profile. The query goes to DuckDuckGo only when the task runs.</p>
+          {!searchReady && <p>Start a scoped session for the selected browser with Pointer and the DuckDuckGo origin.</p>}
+          <button type="button" className="btn small" disabled={!searchReady || busy || !onReviewTask}
+            onClick={() => void prepareSearch()}>Prepare navigation task</button>
+          <button type="button" className="btn small" disabled={busy} onClick={onDismissSearch}>Clear search</button>
+        </section>}
+
         <h3>Approved operations</h3>
         <div className="chip-row">
           {CATEGORY_OPTIONS.map((category) => (
@@ -267,7 +341,7 @@ export function ControlPanel({ onNotice, executionBlocked = false, mode = 'gener
 
         <h3>Adapters</h3>
         <label>Computer Use adapter <select aria-label="Computer Use adapter" value={adapterId}
-          disabled={busy} onChange={event => { setAdapterId(event.target.value); setTargets([]); setObservation(null); }}>
+          disabled={busy} onChange={event => { observationGeneration.current += 1; setAdapterId(event.target.value); setAllowPublicSearch(false); setTargets([]); setObservation(null); }}>
           {!adapterEntries.some(([name]) => name === adapterId) && <option value={adapterId}>{adapterId}</option>}
           {adapterEntries.map(([name]) => <option key={name} value={name}>{name}</option>)}
         </select></label>

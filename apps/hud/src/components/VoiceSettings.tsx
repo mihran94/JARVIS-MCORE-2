@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { LocalSpeechPanel } from './LocalSpeechPanel';
+import { LocalWakePanel } from './LocalWakePanel';
 
 // Keep the local Gemini check and the actual voice turn on the same input selection rule.
 const DEVICE_KEY = 'jarvis.voice.input-device';
 type DeviceReport = Awaited<ReturnType<typeof api.audioDevices>>;
-export function preferredMicrophone(report: DeviceReport) {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem(DEVICE_KEY); } catch { /* Storage is optional. */ }
-  return report.devices.find(item => item.device_id === saved)
-    ?? report.devices.find(item => item.device_id === report.preferred_input) ?? report.devices[0] ?? null;
+export function savedMicrophoneId(): string {
+  try { return localStorage.getItem(DEVICE_KEY) ?? ''; } catch { return ''; }
+}
+
+export function preferredMicrophone(report: DeviceReport, saved = savedMicrophoneId()) {
+  // A missing explicitly chosen headset is not permission to use another mic.
+  if (saved) return report.devices.find(item => item.device_id === saved) ?? null;
+  return report.devices.find(item => item.device_id === report.preferred_input) ?? report.devices[0] ?? null;
 }
 
 type TestKind = 'mic' | 'speaker' | 'gemini';
@@ -16,12 +21,41 @@ type GeminiInput =
   | { kind: 'loading' | 'unavailable' | 'missing' }
   | { kind: 'ready'; device: NonNullable<ReturnType<typeof preferredMicrophone>> };
 type AudioTest = { close: () => void };
-export function VoiceSettings({ enabled }: { enabled: boolean }) {
+export function VoiceSettings({ enabled, onStageLocalTranscript }: {
+  enabled: boolean;
+  onStageLocalTranscript?: (text: string) => string | null;
+}) {
   const [names, setNames] = useState({mic: '', speaker: ''});
   const [active, setActive] = useState<TestKind | null>(null);
   const [status, setStatus] = useState('');
   const [level, setLevel] = useState(0);
   const [gemini, setGemini] = useState<GeminiInput>({kind: 'loading'});
+  const [deviceReport, setDeviceReport] = useState<DeviceReport | null>(null);
+  const [chosenInput, setChosenInput] = useState(savedMicrophoneId);
+  const [localAudio, setLocalAudio] = useState<Awaited<ReturnType<typeof api.localAudioPreference>> | null>(null);
+  const [savingAudio, setSavingAudio] = useState(false);
+  const [wakeBusy, setWakeBusy] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void api.localAudioPreference().then(value => {
+      if (live) setLocalAudio(value);
+    }).catch(() => { if (live) setLocalAudio(null); });
+    return () => { live = false; };
+  }, [enabled]);
+
+  const saveAudioPreference = async (enable: boolean) => {
+    if (!enabled || savingAudio || !localAudio || current.current) return;
+    setSavingAudio(true);
+    try {
+      const result = await api.setLocalAudioPreference(enable);
+      setLocalAudio(result);
+      setStatus(result.restart_required ? 'Saved for the next launch. No microphone was opened.' : 'Saved. No microphone was opened.');
+    } catch (reason) {
+      setStatus(reason instanceof Error ? reason.message : 'Local audio choice could not be saved.');
+    } finally { setSavingAudio(false); }
+  };
   const current = useRef<AudioTest | null>(null);
   const stop = () => { const test = current.current; current.current = null; test?.close(); };
   useEffect(() => {
@@ -41,7 +75,7 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled) { setGemini({kind: 'loading'}); return; }
+    if (!enabled) { setDeviceReport(null); setGemini({kind: 'loading'}); return; }
     let live = true;
     let version = 0;
     const refresh = () => {
@@ -49,10 +83,11 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
       setGemini({kind: 'loading'});
       void api.audioDevices().then(report => {
         if (!live || expected !== version) return;
+        setDeviceReport(report);
         const device = preferredMicrophone(report);
         setGemini(device ? {kind: 'ready', device} : {kind: 'missing'});
       }).catch(() => {
-        if (live && expected === version) setGemini({kind: 'unavailable'});
+        if (live && expected === version) { setDeviceReport(null); setGemini({kind: 'unavailable'}); }
       });
     };
     refresh();
@@ -60,6 +95,22 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
     media?.addEventListener?.('devicechange', refresh);
     return () => { live = false; media?.removeEventListener?.('devicechange', refresh); };
   }, [enabled]);
+
+  const selectInput = (id: string) => {
+    if (!enabled || current.current || !deviceReport ||
+        (id && !deviceReport.devices.some(device => device.device_id === id))) return;
+    try {
+      if (id) localStorage.setItem(DEVICE_KEY, id);
+      else localStorage.removeItem(DEVICE_KEY);
+    } catch {
+      setStatus('Microphone choice was not saved. Current input is unchanged.');
+      return;
+    }
+    setChosenInput(id);
+    const device = preferredMicrophone(deviceReport, id);
+    setGemini(device ? {kind: 'ready', device} : {kind: 'missing'});
+    setStatus('Input choice saved. Capture starts only when you click Mic or Test.');
+  };
 
   const checkGeminiInput = async () => {
     if (!enabled || gemini.kind !== 'ready' || current.current) return;
@@ -143,27 +194,59 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
 
   return <section aria-labelledby="voice-settings-title" className="voice-settings">
     <h3 id="voice-settings-title">Voice &amp; devices</h3>
+    {localAudio && <div className="provider-row audio-test-row">
+      <div>
+        <strong>JARVIS microphone setup</strong>
+        <div className="muted">{localAudio.restart_required
+          ? 'Restart JARVIS to apply the saved choice.'
+          : localAudio.active_this_launch ? 'Available after you click Mic or Test.' : 'Off. No microphone will open automatically.'}</div>
+        {localAudio.restart_required && localAudio.active_this_launch &&
+          <div className="muted">To stop audio in this launch, use F4 or close JARVIS.</div>}
+      </div>
+      <button className="btn small" type="button" disabled={!enabled || wakeBusy || savingAudio || active !== null}
+        onClick={() => void saveAudioPreference(!localAudio.enabled)}>
+        {localAudio.enabled ? 'Disable on next launch' : 'Enable on next launch'}
+      </button>
+    </div>}
     <div className="provider-row audio-test-row">
       <div><strong>Windows default microphone</strong><div className="muted">{names.mic || 'Windows default input'}</div></div>
-      <button className="btn small" type="button" aria-label="Test Windows default microphone" disabled={!enabled || active !== null} onClick={() => void start('mic')}>Test</button>
+      <button className="btn small" type="button" aria-label="Test Windows default microphone" disabled={!enabled || wakeBusy || active !== null} onClick={() => void start('mic')}>Test</button>
     </div>
     {active === 'mic' && <><meter aria-label="Microphone level" min={0} max={100} value={level} /><button className="btn small" type="button" onClick={() => { stop(); setActive(null); setLevel(0); setStatus('Microphone test stopped.'); }}>Stop test</button></>}
     <div className="provider-row audio-test-row">
       <div><strong>Speaker (Output)</strong><div className="muted">{names.speaker || 'Windows default output'}</div></div>
-      <button className="btn small" type="button" aria-label="Test speaker" disabled={!enabled || active !== null} onClick={() => void start('speaker')}>Test</button>
+      <button className="btn small" type="button" aria-label="Test speaker" disabled={!enabled || wakeBusy || active !== null} onClick={() => void start('speaker')}>Test</button>
     </div>
     <div className="provider-row audio-test-row">
       <div>
         <strong>Gemini input (local check)</strong>
         <div className="muted">{!enabled ? 'Unavailable while voice controls are paused.' :
           gemini.kind === 'ready' ? gemini.device.name :
-          gemini.kind === 'missing' ? 'No JARVIS microphone available. The Windows test does not check this input.' :
+          gemini.kind === 'missing' ? (chosenInput ? 'Selected microphone unavailable. Reconnect it or choose another.'
+            : 'No JARVIS microphone available. The Windows test does not check this input.') :
           gemini.kind === 'unavailable' ? 'Could not list JARVIS microphones.' : 'Finding JARVIS microphones…'}</div>
       </div>
+      {enabled && deviceReport && (deviceReport.devices.length > 0 || chosenInput) && (
+        <label>Gemini microphone
+          <select aria-label="Gemini microphone" value={chosenInput}
+            disabled={wakeBusy || active !== null || gemini.kind === 'loading'}
+            onChange={(event) => selectInput(event.target.value)}>
+            <option value="">Automatic input</option>
+            {chosenInput && !deviceReport.devices.some(item => item.device_id === chosenInput) &&
+              <option value={chosenInput} disabled>Selected microphone unavailable</option>}
+            {deviceReport.devices.map(item => <option key={item.device_id} value={item.device_id}>{item.name}</option>)}
+          </select>
+        </label>
+      )}
       <button className="btn small" type="button" aria-label="Test Gemini input locally"
-        disabled={!enabled || gemini.kind !== 'ready' || active !== null}
+        disabled={!enabled || wakeBusy || gemini.kind !== 'ready' || active !== null}
         onClick={() => void checkGeminiInput()}>Test</button>
     </div>
     <p role="status">{status || 'Tests run on this PC. No audio is recorded or sent.'}</p>
+    <LocalWakePanel enabled={enabled && localAudio?.active_this_launch === true && active === null}
+      deviceId={gemini.kind === 'ready' ? gemini.device.device_id : null}
+      deviceName={gemini.kind === 'ready' ? gemini.device.name : null}
+      onBusyChange={setWakeBusy} />
+    <LocalSpeechPanel enabled={enabled && active === null && !wakeBusy} onStage={onStageLocalTranscript} />
   </section>;
 }

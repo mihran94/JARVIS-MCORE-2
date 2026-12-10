@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
+import { api } from '../api';
 import { LEGACY_MODE_STORAGE_KEY, VIEW_MODE_STORAGE_KEY } from '../design/placement';
 import type { StatusResponse, SystemStats } from '../types';
 
@@ -270,6 +271,73 @@ describe('App', () => {
     }
   });
 
+  it('shows a cached-news brief only after a recorded opt-in and does not refresh externally', async () => {
+    const fetchMock = stubFetch({ '/api/news': { items: [{ headline: 'Cached fixture headline' }], updated_at: null } });
+    localStorage.setItem('jarvis.local-night.v1', JSON.stringify({
+      enabled: false, startupBrief: true, speak: false, time: '23:30', language: 'en',
+    }));
+    render(<App />);
+    const log = screen.getByRole('log', { name: 'Conversation' });
+    expect(within(log).queryByText(/Cached fixture headline/)).not.toBeInTheDocument();
+    await screen.findByText('Execution: enabled');
+    act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+    expect(await within(log).findByText(/Cached fixture headline/)).toBeVisible();
+    expect(within(log).queryByText('You')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('recalls only matching local notes in chat without invoking a provider', async () => {
+    const fetchMock = stubFetch({ '/api/memory/notes/search': {
+      items: [{ memory_id: 'sample', content: 'Book the blue meeting room', updated_at: 0 }],
+    } });
+    render(<App />);
+    await screen.findByText('Execution: enabled');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), { target: { value: '/recall meeting room' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Book the blue meeting room/)).toBeVisible();
+    const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(writes.map(([url]) => url)).toEqual(['/api/memory/notes/search']);
+  });
+
+  it('stages an explicitly dropped text file without sending it', async () => {
+    const fetchMock = stubFetch();
+    render(<App />);
+    await screen.findByText('Execution: enabled');
+    const attach = screen.getByRole('button', { name: 'Attach' });
+    fireEvent.drop(attach, { dataTransfer: { files: [{
+      name: 'example.txt', size: 12, webkitRelativePath: '',
+      arrayBuffer: async () => new TextEncoder().encode('Local draft').buffer,
+    }] } });
+    const settings = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByText('Local draft')).toBeVisible();
+    expect(within(settings).getByRole('checkbox', { name: /send selected text/i })).not.toBeChecked();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('reports the actual mic session state on the core without opening on load or after interrupt', async () => {
+    stubFetch();
+    vi.spyOn(api, 'geminiStatus').mockResolvedValue({ ready: true });
+    vi.spyOn(api, 'audioDevices').mockResolvedValue({
+      devices: [{ device_id: 'fixture', name: 'Test microphone' }], preferred_input: 'fixture',
+    });
+    const capture = vi.spyOn(api, 'geminiTurn').mockImplementation(() => new Promise(() => undefined));
+    const cancel = vi.spyOn(api, 'cancelGemini').mockResolvedValue({ capture_closed: true });
+    render(<App />);
+    const mic = () => screen.getByRole('button', { name: 'Mic' });
+    expect(screen.getByText('Mic off', { exact: true })).toBeVisible();
+    expect(capture).not.toHaveBeenCalled();
+    await screen.findByText('Execution: enabled');
+    act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+    await waitFor(() => expect(mic()).toBeEnabled());
+    fireEvent.click(mic());
+    expect(await screen.findByText('Mic session on')).toBeVisible();
+    await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }));
+    await waitFor(() => expect(screen.getByText('Mic off', { exact: true })).toBeVisible());
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+  });
+
   it('uses one workspace even when a legacy compact preference is stored', async () => {
     // The retired build stored 'compact' under its own key. This build does not
     // read that key, and 'compact' is not a mode this build understands, so the
@@ -285,6 +353,24 @@ describe('App', () => {
     const dock = screen.getByRole('group', { name: 'Audio controls' });
     expect(dock).toContainElement(screen.getByRole('button', { name: 'Mic' }));
     expect(dock).toContainElement(screen.getByRole('button', { name: 'Interrupt' }));
+    expect(dock).toContainElement(screen.getByText('Off'));
+    const hudDock = screen.getByRole('navigation', { name: 'Bottom bar' });
+    expect(within(hudDock).getAllByRole('button').map(button => button.textContent?.trim()))
+      .toEqual(['Settings', 'Controls', 'Look', 'Plugins', 'Memory', 'Screen', 'News']);
+    const mock = vi.mocked(fetch);
+    fireEvent.click(screen.getByRole('button', { name: 'Show news' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close news' }));
+    expect(screen.queryByRole('heading', { name: 'World News' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show news' }));
+    expect(screen.getByRole('heading', { name: 'World News' })).toBeVisible();
+    expect(mock.mock.calls.map(([url]) => String(url)).some(url => url.includes('/news/refresh'))).toBe(false);
+    expect(within(screen.getByRole('banner', { name: 'JARVIS header' })).queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Settings' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Emergency stop' })).toBeInTheDocument();
+    fireEvent.click(within(hudDock).getByRole('button', { name: 'Look' }));
+    const dockSettings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(dockSettings).getByRole('button', { name: 'Appearance' })).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(within(dockSettings).getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Voice & devices' }));
     const settings = screen.getByRole('dialog', { name: 'Settings' });
@@ -293,6 +379,9 @@ describe('App', () => {
     expect(within(settings).getByRole('button', { name: 'Test Gemini input locally' })).toBeInTheDocument();
     expect(within(settings).queryByRole('region', { name: 'Voice controls' })).not.toBeInTheDocument();
     expect(within(settings).queryByRole('button', { name: /^Tools$/ })).not.toBeInTheDocument();
+    fireEvent.click(within(settings).getByRole('button', { name: 'Appearance' }));
+    expect(within(settings).getByRole('button', { name: 'Toggle fullscreen' })).toBeVisible();
+    expect(within(settings).getByRole('button', { name: 'Reset HUD' })).toBeVisible();
     fireEvent.click(within(settings).getByRole('button', { name: 'Workspace' }));
     expect(within(settings).getByRole('button', { name: 'Copy tool report' })).toBeInTheDocument();
     expect(within(settings).queryByRole('region', { name: 'Computer control' })).not.toBeInTheDocument();
@@ -369,10 +458,10 @@ describe('disconnect, reconnect and long content', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tasks & system' }));
-    const queue = document.querySelector('.list.tasks');
-    expect(queue?.querySelectorAll('li').length).toBe(30);
-    expect(screen.getByText(`${long} #0`)).toBeInTheDocument();
-    expect(screen.getByText(`${long} #29`)).toBeInTheDocument();
+    const queue = document.querySelector<HTMLElement>('.list.tasks')!;
+    expect(queue.querySelectorAll('li')).toHaveLength(30);
+    expect(within(queue).getByText(`${long} #0`)).toBeInTheDocument();
+    expect(within(queue).getByText(`${long} #29`)).toBeInTheDocument();
   });
 });
 
@@ -409,6 +498,30 @@ it('opens Computer Use from a command without starting a control session', async
   expect(within(dialog).getByRole('region', {name:'Computer control'})).toBeInTheDocument();
   expect(within(dialog).getByRole('button', {name:'Computer Use'})).toHaveAttribute('aria-pressed','true');
   expect(calls.mock.calls.some(([url]) => /control.*(start|session)|gemini.*(turn|chat)/.test(String(url)))).toBe(false);
+});
+
+it('lists Windows apps from the main HUD only after clicking and clears them on Stop', async () => {
+  const calls = stubFetch({
+    '/api/control/targets?adapter=windows': {
+      adapter_id: 'windows', targets: [
+        { kind: 'window', window_title: 'Calculator', foreground: true },
+      ],
+    },
+    '/api/emergency-stop': { ...STATUS, stopped: true },
+  });
+  render(<App />);
+  const region = screen.getByRole('region', { name: 'Windows apps' });
+  const button = within(region).getByRole('button', { name: 'List open apps' });
+  await waitFor(() => expect(button).toBeEnabled());
+  const controlCalls = () => calls.mock.calls.filter(([url]) => String(url).startsWith('/api/control/'));
+  expect(controlCalls()).toHaveLength(0);
+  fireEvent.click(button);
+  expect(await within(region).findByText('Calculator')).toBeInTheDocument();
+  expect(controlCalls().map(([url, init]) => [String(url), init?.method]))
+    .toEqual([['/api/control/targets?adapter=windows', 'GET']]);
+  fireEvent.click(screen.getByRole('button', { name: 'Emergency stop' }));
+  expect(within(region).queryByText('Calculator')).not.toBeInTheDocument();
+  expect(controlCalls()).toHaveLength(1);
 });
 
 it('opens Browser and Codex as separate routes without a task or fallback', async () => {
@@ -469,6 +582,43 @@ it('previews a named coding request and sends it only once after exact confirmat
   submit(confirmation!);
   await screen.findByText(/No matching coding draft to send/);
   expect(writes()).toHaveLength(1);
+});
+
+it('lists app tiles only on request, selects titles locally, and clears on Emergency Stop', async () => {
+  const calls = stubFetch({
+    '/api/control/targets?adapter=windows': { adapter_id: 'windows', targets: [
+      { target_id: 'w1', kind: 'window', window_title: 'Fixture Notepad', process_name: 'notepad', foreground: true },
+      { target_id: 'w1', kind: 'window', window_title: 'Duplicate identity', foreground: false },
+      { target_id: 'w2', kind: 'window', window_title: '   ', foreground: false },
+    ] },
+  });
+  render(<App />);
+  const list = await screen.findByRole('button', { name: 'List open apps' });
+  await waitFor(() => expect(list).toBeEnabled());
+  expect(calls.mock.calls.some(([url]) => String(url).includes('/api/control/targets'))).toBe(false);
+  fireEvent.click(list);
+  const tile = await screen.findByText('Fixture Notepad');
+  expect(screen.getByText('Foreground at scan')).toBeVisible();
+  expect(screen.queryByText('Duplicate identity')).not.toBeInTheDocument();
+  expect(screen.queryByText('notepad. Use Computer Use for scoped actions.')).not.toBeInTheDocument();
+  expect(calls.mock.calls.some(([url, opts]) => String(url).startsWith('/api/control/')
+    && opts?.method !== 'GET')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Emergency stop' }));
+  await waitFor(() => expect(tile).not.toBeInTheDocument());
+});
+
+it('does not show window tiles from a fallback adapter', async () => {
+  stubFetch({
+    '/api/control/targets?adapter=windows': { adapter_id: 'mock', targets: [
+      { target_id: 'not-real', window_title: 'Mocked title', foreground: true },
+    ] },
+  });
+  render(<App />);
+  const list = await screen.findByRole('button', { name: 'List open apps' });
+  await waitFor(() => expect(list).toBeEnabled());
+  fireEvent.click(list);
+  expect(await screen.findByText(/Windows inventory is unavailable/)).toBeVisible();
+  expect(screen.queryByText('Mocked title')).not.toBeInTheDocument();
 });
 
 it('lists window titles locally from chat without creating a task', async () => {
@@ -644,4 +794,110 @@ it('opens Dot Handoff from Plugins and clears the local draft when closed', asyn
   fireEvent.click(within(settings).getByRole('button', { name: 'Open Dot Handoff' }));
   expect(within(settings).getByLabelText('Private ChatGPT conversation link')).toHaveValue('');
   expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/dot/preview']);
+});
+
+it('opens and closes the news tray without losing the core or execution controls', async () => {
+  const request = stubFetch({});
+  render(<App />);
+  const core = screen.getByRole('region', { name: 'JARVIS assistant' });
+  expect(within(core).queryByRole('heading', { name: 'World News' })).not.toBeInTheDocument();
+  expect(request.mock.calls.some(([url]) => String(url).includes('/api/news'))).toBe(false);
+  fireEvent.click(within(core).getByRole('button', { name: 'Show news' }));
+  expect(core).toHaveAttribute('data-news-open', 'true');
+  expect(within(core).getByRole('heading', { name: 'World News' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Emergency stop' })).toBeInTheDocument();
+  fireEvent.click(within(core).getByRole('button', { name: 'Hide news' }));
+  expect(core).toHaveAttribute('data-news-open', 'false');
+  expect(within(core).queryByRole('heading', { name: 'World News' })).not.toBeInTheDocument();
+});
+
+it('routes a registered PC status phrase locally even with Gemini Chat selected', async () => {
+  const calls = stubFetch({
+    '/api/gemini/status': { ready: true, last_voice_turn: null },
+    '/api/tasks': {
+      task: { task_id: 'status-task', goal: 'pc status sollu', locale: 'tanglish',
+        provider_id: 'local-workflow', status: 'SUCCEEDED' },
+      actions: [{
+        action_id: 'system-action', status: 'succeeded', tool_id: 'system.stats', tool_version: '1',
+        seq: 1, risk: 'R0', effects: ['read_local_system_stats'], expires_at: Date.now() / 1000 + 60,
+        typed_args: {}, evidence: [{ evidence_id: 'e1', verifier: 'system.stats/1', result: 'pass' }],
+        approvals: [], action_hash: 'fixture-hash',
+        result: { status: 'succeeded', output: { stats: { cpu_percent: 32, ram_percent: 48, disk_free_bytes: 4096 } } },
+      }],
+      audit: [],
+    },
+  });
+  render(<App />);
+  const mode = await screen.findByRole('combobox', { name: 'Command mode' });
+  await waitFor(() => expect(mode).toHaveValue('chat'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Hi Jarvis, PC status sollu!' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect((await screen.findAllByText(/கணினி நிலை · CPU 32.0 % · RAM 48.0 % · காலி இடம் 4.0 KiB/)).length).toBeGreaterThan(0);
+  expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/tasks']);
+});
+
+it('connects the F4 shortcut to the actual voice controls and never opens Mic on unmute', async () => {
+  const calls = stubFetch({
+    '/api/gemini/status': { ready: true, last_voice_turn: null },
+    '/api/voice/devices': { devices: [{ device_id: 'test-mic', name: 'Test mic' }], preferred_input: 'test-mic' },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+  const mic = await screen.findByRole('button', { name: 'Mic' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  fireEvent.keyDown(window, { key: 'F4' });
+  expect(mic).toBeDisabled();
+  expect(mic).toHaveTextContent('Muted');
+  fireEvent.keyDown(window, { key: 'F4', repeat: true });
+  expect(mic).toBeDisabled();
+  fireEvent.keyDown(window, { key: 'F4' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  expect(mic).toHaveTextContent('Off');
+  expect(calls.mock.calls.some(([url, init]) => url === '/api/gemini/turn' && init?.method === 'POST')).toBe(false);
+});
+
+it('previews the exact public search before the owner explicitly opens it, even in Gemini chat', async () => {
+  const calls = stubFetch({ '/api/gemini/status': { ready: true, last_voice_turn: null } });
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  render(<App />);
+  const mode = await screen.findByRole('combobox', { name: 'Command mode' });
+  await waitFor(() => expect(mode).toHaveValue('chat'));
+  const query = 'தமிழ் audio & q=https://example.com/#test';
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: `/search ${query}` },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const preview = await screen.findByRole('group', { name: 'Public web search preview' });
+  expect(preview).toHaveTextContent(query);
+  expect(preview).toHaveTextContent('Destination: DuckDuckGo (duckduckgo.com)');
+  expect(open).not.toHaveBeenCalled();
+  expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+
+  fireEvent.click(within(preview).getByRole('button', { name: 'Open browser search' }));
+  expect(open).toHaveBeenCalledTimes(1);
+  const [target, disposition, features] = open.mock.calls[0];
+  const url = new URL(String(target));
+  expect(url.origin).toBe('https://duckduckgo.com');
+  expect(url.searchParams.get('q')).toBe(query);
+  expect([...url.searchParams.keys()]).toEqual(['q']);
+  expect(disposition).toBe('_blank');
+  expect(features).toBe('noopener,noreferrer');
+});
+
+it('does not open a pending search when emergency stop clears its preview', async () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  stubFetch({ '/api/emergency-stop': { cancelled_tasks: [], in_flight_tasks: [] } });
+  render(<App />);
+  await screen.findByText('IDLE');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: '/search headset' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByRole('group', { name: 'Public web search preview' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /emergency stop/i }));
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Public web search preview' })).not.toBeInTheDocument());
+  expect(open).not.toHaveBeenCalled();
 });

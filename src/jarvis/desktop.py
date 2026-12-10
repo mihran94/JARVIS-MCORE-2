@@ -13,6 +13,36 @@ from typing import Any
 from .core.errors import Refused
 
 
+@contextlib.contextmanager
+def single_window(root):
+    """Keep simultaneous desktop launches from opening the same owner profile."""
+    if sys.platform != 'win32':
+        yield
+        return
+    import ctypes
+    import hashlib
+    import os
+    from ctypes import wintypes
+
+    win = ctypes.WinDLL('kernel32', use_last_error=True)
+    win.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    win.CreateMutexW.restype = wintypes.HANDLE
+    win.CloseHandle.argtypes = (wintypes.HANDLE,)
+    win.CloseHandle.restype = wintypes.BOOL
+    profile = hashlib.sha256(os.path.normcase(str(root.resolve())).encode()).hexdigest()
+    ctypes.set_last_error(0)
+    handle = win.CreateMutexW(None, False, 'Local\\JARVIS-MCORE-' + profile)
+    error = ctypes.get_last_error()
+    if not handle:
+        raise Refused('Could not reserve the JARVIS desktop session.', code='desktop_lock')
+    try:
+        if error == 183:
+            raise Refused('JARVIS is already open for this profile.', code='desktop_already_open')
+        yield
+    finally:
+        win.CloseHandle(handle)
+
+
 def _load_webview() -> Any:
     if sys.platform != 'win32':
         raise Refused('The desktop shell requires Windows; use serve on this platform.', code='desktop_platform')
@@ -24,14 +54,16 @@ def _load_webview() -> Any:
     return webview
 
 
-def run(app: Any, *, port: int | None = None) -> int:
+def run(app: Any, *, port: int | None = None, native: bool = False) -> int:
     """Own one server and one native window; never attach to an existing server."""
     from .api.server import create_app, hud_dist_path
 
-    if not (hud_dist_path() / 'index.html').is_file():
+    if native and sys.platform != 'win32':
+        raise Refused('The native preview requires Windows.', code='desktop_platform')
+    if not native and not (hud_dist_path() / 'index.html').is_file():
         raise Refused('The built HUD is missing from this JARVIS copy. Build it here or use the complete desktop ZIP.',
                       code='desktop_hud_missing')
-    webview = _load_webview()
+    webview = None if native else _load_webview()
     requested_port = app.config.port if port is None else port
     if not 0 <= requested_port <= 65535:
         raise Refused('Invalid desktop port', code='desktop_port')
@@ -49,7 +81,7 @@ def run(app: Any, *, port: int | None = None) -> int:
             raise Refused('Desktop port is unavailable. Close the other JARVIS server or choose --port.',
                           code='desktop_port_busy') from None
         actual_port = listener.getsockname()[1]
-        api = create_app(app, port=actual_port, serve_hud=True)
+        api = create_app(app, port=actual_port, serve_hud=not native)
         server = uvicorn.Server(uvicorn.Config(
             api, host='127.0.0.1', port=actual_port, log_level='warning',
             access_log=False, timeout_graceful_shutdown=5,
@@ -72,6 +104,10 @@ def run(app: Any, *, port: int | None = None) -> int:
                     raise Refused('The desktop backend could not start.', code='desktop_start_failed')
                 time.sleep(0.02)
             token = api.state.auth.issue_bootstrap()
+            if native:
+                from .native_desktop import show
+                show(actual_port, token)
+                return 0
             url = f'http://127.0.0.1:{actual_port}/auth/bootstrap?token={token}'
             # Use only the existing HTTP authentication/CSRF path. No custom
             # Python object or tool bridge is exposed to web content.
@@ -81,7 +117,11 @@ def run(app: Any, *, port: int | None = None) -> int:
             window = webview.create_window('JARVIS M-CORE 2.0', url, js_api=None,
                                            width=1280, height=800, min_size=(390, 600), resizable=True,
                                            background_color='#080D14', text_select=True)
-            print('JARVIS desktop started. Close its window or press Ctrl+C to stop.', flush=True)
+            def on_window_shown() -> None:
+                print('JARVIS desktop window shown. Close it or press Ctrl+C to stop.', flush=True)
+
+            window.events.shown += on_window_shown
+            print('JARVIS backend ready. Opening the desktop window.', flush=True)
             with tempfile.TemporaryDirectory(prefix='jarvis-webview-', ignore_cleanup_errors=True) as storage:
                 webview.start(gui='edgechromium', debug=False, private_mode=True,
                               storage_path=storage, http_server=False)
@@ -95,7 +135,9 @@ def run(app: Any, *, port: int | None = None) -> int:
         except Exception:
             # Native exception messages may contain the bootstrap URL. Report a
             # useful prerequisite without echoing private authentication material.
-            raise Refused('Desktop window failed. Check Microsoft Edge WebView2 Runtime and desktop dependencies.',
+            message = ('Native window failed. Check the Windows Python Tk runtime.' if native else
+                       'Desktop window failed. Check Microsoft Edge WebView2 Runtime and desktop dependencies.')
+            raise Refused(message,
                           code='desktop_window_failed') from None
         finally:
             with contextlib.suppress(Exception):

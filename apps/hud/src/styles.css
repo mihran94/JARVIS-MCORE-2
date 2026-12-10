@@ -3372,3 +3372,27 @@ body { background: #05070b; }
   .mark-workspace .arc-core-voice-text { font-size: .5rem; letter-spacing: .08em; }
   .hud-dock-label { font-size: .46rem; }
 }
+
+/* Compact mission readout inside the existing HUD task module. */
+.main-agent-status {
+  min-width: 0;
+  padding: .65rem;
+  margin-block: .45rem .7rem;
+  border: 1px solid var(--mc-border-subtle);
+  border-inline-start: 2px solid var(--mc-accent-primary);
+  border-radius: .4rem;
+  overflow-wrap: anywhere;
+}
+.main-agent-status p { margin: .35rem 0; }
+
+/* Keep the core and its optional news tray in the same column. */
+.mark-workspace .prime-assistant { grid-template-rows: minmax(0, 1fr) auto auto; }
+.core-news { min-width: 0; display: grid; gap: .35rem; padding-block-start: .25rem; }
+.core-news-toggle { justify-self: center; }
+.core-news-content { min-width: 0; max-height: min(24vh, 12rem); overflow: auto; }
+.core-news-content[hidden] { display: none; }
+@media (min-width: 621px) {
+  .mark-workspace .prime-assistant[data-news-open='true'] .arc-core {
+    width: clamp(4rem, min(22vw, 22vh), 13rem);
+  }
+}

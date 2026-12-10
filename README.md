@@ -121,9 +121,24 @@ file-URL access and downloads. It does not configure providers or desktop/audio
 dependencies. Real Windows rendering and owner voice/app workflows still need
 acceptance on the target PC.
 
+Normal desktop startup uses real local workflows, not the test mock. Try
+`/snapshot` for the actual approval and verification workflow. Without an explicit
+task model, unsupported requests report that limitation rather than returning demo
+results. Configure Gemini Live in Settings for voice; starting the app never calls
+a provider, downloads a model, or opens the microphone.
+
 Advanced use: `run_jarvis.cmd --provider ollama-local --local-model "<installed-model>" desktop`.
+The explicit mock mode remains available for development and tests outside the desktop.
 `run_jarvis.cmd desktop --port 8766` selects another owned loopback port. A busy port
 is refused rather than attaching owner authentication to an existing service.
+
+### Owner control from CMD, existing SSH, or a bot adapter
+
+Use `run_jarvis.cmd control status` for the recorded task and Stop states
+or `run_jarvis.cmd control --help` for the coding preview and local bot
+interface. Pass the same `--root` as the desktop before `control` if you
+chose an isolated data folder. See [Owner control](docs/MCORE_OWNER_CONTROL.md)
+for usage and limits. Nothing enables remote access by itself.
 
 ### Browser HUD
 

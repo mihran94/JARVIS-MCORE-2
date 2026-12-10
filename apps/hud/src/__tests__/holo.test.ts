@@ -30,7 +30,9 @@ function readDesignFile(relativePath: string): string {
   if (!fileSystem) {
     throw new Error('the design files could not be read from disk');
   }
-  return fileSystem.readFileSync(new URL(relativePath, import.meta.url).pathname, 'utf-8');
+  const url = node?.getBuiltinModule?.('url') as { fileURLToPath(value: string): string } | undefined;
+  if (!url) throw new Error('the design file path could not be resolved');
+  return fileSystem.readFileSync(url.fileURLToPath(new URL(relativePath, import.meta.url).href), 'utf-8');
 }
 
 /** Comments are removed before the stylesheet is read as rules. */

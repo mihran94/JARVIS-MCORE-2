@@ -4,9 +4,52 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictBool
 
 from ..control.models import ControlTarget
+from ..offline.local_speech import MAX_WAV_BASE64
+
+
+class LocalSpeechRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    audio: str = Field(min_length=1, max_length=MAX_WAV_BASE64)
+    language: Literal['auto', 'en', 'fr', 'ta'] = 'auto'
+
+
+class LocalQuietHoursRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    enabled: StrictBool
+    start: str = Field(pattern=r'^(?:[01][0-9]|2[0-3]):[0-5][0-9]$')
+    end: str = Field(pattern=r'^(?:[01][0-9]|2[0-3]):[0-5][0-9]$')
+
+
+class MobilePairReviewRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    confirmed_request_id: str = Field(min_length=1, max_length=128)
+
+
+class LocalReminderRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    title: str = Field(min_length=1, max_length=160)
+    due_at: FiniteFloat
+    recurrence: Literal['none', 'daily', 'weekly'] = 'none'
+    timezone: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class LocalReminderSeenRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    due_at: FiniteFloat
+
+
+class LocalAudioPreferenceRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    enabled: StrictBool
 
 
 class EngineObserveRequest(BaseModel):
@@ -278,6 +321,7 @@ class GeminiTurnRequest(BaseModel):
     text: str = Field(default='', max_length=4000)
     device_id: str | None = Field(default=None, min_length=1, max_length=256)
     live: bool = False
+    hold: StrictBool = False
     attachments: list[GeminiAttachment] = Field(default_factory=list, max_length=8)
 
 

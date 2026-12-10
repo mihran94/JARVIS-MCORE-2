@@ -73,6 +73,7 @@ export const MODULE_PANELS: readonly { id: string; label: string }[] = [
   { id: 'tasks', label: 'TASKS' },
   { id: 'activity', label: 'ACTIVITY' },
   { id: 'news', label: 'NEWS' },
+  { id: 'network', label: 'NETWORK' },
 ];
 
 /** Every module is on unless the owner switched it off. */

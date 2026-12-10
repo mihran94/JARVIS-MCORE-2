@@ -100,6 +100,17 @@ def test_system_reports_real_measurements(api_client):
     assert body['profile'] in ('lite', 'hybrid', 'ultra')
 
 
+def test_system_network_totals_pass_through_without_active_probe(api_client, monkeypatch):
+    client, _ = api_client
+    totals = {'received_bytes': 12000, 'sent_bytes': 3400, 'sampled_at': 10.0}
+    monkeypatch.setattr('jarvis.api.server.network_totals', lambda: totals)
+    body = client.get('/api/system').json()
+    assert body['network_totals'] == totals
+    assert body['network_requests'] is False
+    monkeypatch.setattr('jarvis.api.server.network_totals', lambda: None)
+    assert client.get('/api/system').json()['network_totals'] is None
+
+
 def test_capabilities_and_status(api_client):
     client, _ = api_client
     caps = client.get('/api/capabilities').json()

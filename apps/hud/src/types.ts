@@ -50,7 +50,14 @@ export interface GpuDevice {
   driver: string;
 }
 
+export interface NetworkTotals {
+  received_bytes: number;
+  sent_bytes: number;
+  sampled_at: number;
+}
+
 export interface SystemStats {
+  network_totals?: NetworkTotals | null;
   os: string;
   os_release: string;
   os_version: string;

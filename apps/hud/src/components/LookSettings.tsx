@@ -13,6 +13,13 @@ import {
   type Look,
 } from '../design/look';
 
+// Colours for the M-CORE identity. These affect appearance, not task-state colours.
+const MCORE_ACCENTS = [
+  ['Ion Blue', '#6bbaff'], ['Arctic Mist', '#b6e4f0'], ['Pulse Mint', '#64ecc2'],
+  ['Signal Amber', '#f4cc72'], ['Solar Rose', '#ff8eaa'], ['Orbit Lilac', '#c19aff'],
+  ['Lunar Silver', '#d2dce8'],
+] as const;
+
 interface LookSettingsProps {
   look: Look;
   /** The operating system's motion preference. It is the ceiling, never a suggestion. */
@@ -115,6 +122,22 @@ export function LookSettings({ look, prefersReducedMotion, onChange }: LookSetti
             </p>
           </div>
         )}
+      </fieldset>
+
+      <fieldset className="look-field">
+        <legend>M-CORE accents</legend>
+        <div className="chip-row">
+          {MCORE_ACCENTS.map(([label, colour]) => (
+            <button type="button" className="chip" key={colour}
+              aria-pressed={look.palette === 'custom' && look.accent.toLowerCase() === colour}
+              disabled={!checkAccent(colour).ok}
+              onClick={() => update({ palette: 'custom', accent: colour })}>
+              <span className="look-swatch" style={{ background: colour }} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted">Changes appearance only. Task and safety colours stay the same.</p>
       </fieldset>
 
       <fieldset className="look-field">

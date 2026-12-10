@@ -12,17 +12,17 @@ import { BusinessDrafts, MediaHandoffs, SavedProjects } from './Workbench';
 import { MemoryNotes } from './MemoryNotes';
 
 const SECTIONS = [
-  { id: 'look', label: 'LOOK' },
   { id: 'providers', label: 'AI providers' },
   { id: 'voice', label: 'Voice & devices' },
+  { id: 'workspace', label: 'Workspace' },
+  { id: 'plugins', label: 'Plugins' },
+  { id: 'look', label: 'Appearance' },
   { id: 'memory', label: 'Memory' },
   { id: 'attachments', label: 'Files & folders' },
   { id: 'limits', label: 'System & limits' },
   { id: 'projects', label: 'Saved projects' },
   { id: 'media', label: 'Video editors' },
   { id: 'business', label: 'Business drafts' },
-  { id: 'workspace', label: 'Workspace' },
-  { id: 'plugins', label: 'Plugins' },
 ] as const;
 
 type Section = (typeof SECTIONS)[number]['id'];
@@ -34,8 +34,10 @@ interface SettingsDialogProps {
   memoryDraft?: string;
   memoryQuery?: string;
   devicesEnabled?: boolean;
+  onStageLocalTranscript?: (text: string) => string | null;
   showToolReport?: boolean;
   voiceControlsRef?: (element: HTMLDivElement | null) => void;
+  localNightSettings?: ReactNode;
   look: Look;
   prefersReducedMotion: boolean;
   onLookChange?: (look: Look) => void;
@@ -46,6 +48,7 @@ interface SettingsDialogProps {
   onClose: () => void;
   onReviewTask?: (id: string) => void;
   onResetHud?: () => void;
+  onFullscreen?: () => void;
   onOpenComputerUse?: () => void;
   onStop: () => void;
 }
@@ -59,8 +62,8 @@ export function SettingsButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function SettingsDialog({ capabilities, status, stopPending, onClose, onResetHud, onStop, onReviewTask,
-  initialSection = 'providers', memoryDraft, memoryQuery, attachmentPanel, devicesEnabled = false, voiceControlsRef,
+export function SettingsDialog({ capabilities, status, stopPending, onClose, onResetHud, onFullscreen, onStop, onReviewTask,
+  initialSection = 'providers', memoryDraft, memoryQuery, attachmentPanel, devicesEnabled = false, voiceControlsRef, onStageLocalTranscript, localNightSettings,
   showToolReport = true, look, prefersReducedMotion, onLookChange, onOpenComputerUse, children }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -89,7 +92,6 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
         <header className="settings-header">
           <h2 id="settings-title">Settings</h2>
           <div className="settings-header-actions">
-            {onResetHud && <button type="button" className="btn" onClick={onResetHud}>Reset HUD</button>}
             <button type="button" className="btn" onClick={onClose}>Close</button>
           </div>
         </header>
@@ -128,7 +130,7 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
                 ))}</ul> : <p>Tool information unavailable.</p>}
               </details>
             </section>}
-            {section === 'voice' && <VoiceSettings enabled={devicesEnabled} />}
+            {section === 'voice' && <><VoiceSettings enabled={devicesEnabled} onStageLocalTranscript={onStageLocalTranscript} />{localNightSettings}</>}
             {section === 'plugins' && <PluginsPanel stopped={status?.stopped !== false || stopPending}
               onOpenComputerUse={() => {
                 onOpenComputerUse?.();
@@ -136,8 +138,14 @@ export function SettingsDialog({ capabilities, status, stopPending, onClose, onR
                 if (content.current) content.current.scrollTop = 0;
               }} />}
             {section === 'look' && (
-              <LookSettings look={look} prefersReducedMotion={prefersReducedMotion}
-                onChange={(next) => onLookChange?.(next)} />
+              <>
+                <LookSettings look={look} prefersReducedMotion={prefersReducedMotion}
+                  onChange={(next) => onLookChange?.(next)} />
+                <div className="btn-row" role="group" aria-label="Window controls">
+                  {onFullscreen && <button type="button" className="btn small" onClick={onFullscreen}>Toggle fullscreen</button>}
+                  {onResetHud && <button type="button" className="btn small" onClick={onResetHud}>Reset HUD</button>}
+                </div>
+              </>
             )}
             {section === 'memory' && <MemoryNotes initialDraft={memoryDraft} initialQuery={memoryQuery} />}
             {section === 'attachments' && attachmentPanel}

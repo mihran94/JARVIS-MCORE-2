@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { NetworkPanel } from './components/NetworkPanel';
+import { MissionStatus } from './components/MissionStatus';
 import { api, HudError, setCsrfToken, type ChatAttachment, type VoiceTurnStatus } from './api';
 import type {
   AuditResponse,
@@ -10,36 +12,42 @@ import type {
   SystemStats,
   TaskView,
 } from './types';
-import { deriveCoreState, diskLoad, formatGpu, gpuLoad, localSnapshotGoal, matchLocalCommand, matchStudioConfirmation } from './derive';
+import { deriveCoreState, diskLoad, formatGpu, gpuLoad, localAgentCheckReply, localSystemStatusReply, localWorkflowGoal, matchLocalCommand, matchStudioConfirmation } from './derive';
+import { parsePublicWebSearch, type PublicWebSearch } from './publicWebSearch';
+import { agentDirectory, parseAgentRoute } from './agentRoutes';
+import { checkStagedQuote, searchStagedSources } from './sourceEvidence';
 import { applyLook, loadLook, moduleOn, saveLook, type Look } from './design/look';
-import type { DockDrawerId } from './design/dock';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
 import { TaskDetail } from './components/TaskDetail';
+import { MainAgentStatus } from './components/MainAgentStatus';
 import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
 import { VoiceDialog } from './components/VoiceDialog';
 import { BottomBar } from './components/BottomBar';
-import { HudDock } from './components/HudDock';
 import { HudConnectors } from './components/HudConnectors';
 import { RingGauge } from './components/RingGauge';
-import { SettingsDialog } from './components/SettingsDialog';
+import { SettingsButton, SettingsDialog } from './components/SettingsDialog';
+import { LocalNightSettings } from './components/LocalNightSettings';
+import { claimNight, formatLocalRecall, nightKey, nightReminder, readNightPolicy, speakLocalReminder, startupBriefText } from './design/local-reminders';
 import { ControlPanel } from './components/ControlPanel';
+import { WindowsTiles } from './components/WindowsTiles';
 import { SelfDevPanel } from './components/SelfDevPanel';
 import { CapabilitiesPanel } from './components/CapabilitiesPanel';
-import { LookSettings } from './components/LookSettings';
-import { MemoryNotes } from './components/MemoryNotes';
 import { LocalDevices } from './components/LocalDevices';
 import { MissionWorkflowsPanel } from './components/MissionWorkflowsPanel';
+import { RoutinesPanel } from './components/RoutinesPanel';
+import { PhonePairingReview } from './components/PhonePairingReview';
+import { DueReminderStrip } from './components/DueReminderStrip';
 import { NewsPanel } from './components/NewsPanel';
-import { AttachmentPanel } from './components/AttachmentPanel';
+import { AttachmentPanel, previewAttachmentFiles } from './components/AttachmentPanel';
 type NoticeState = { kind: 'ok' | 'warn' | 'error'; text: string } | null;
 
 /** The sections of the settings panel. */
-type SettingsSection = 'providers' | 'workspace' | 'voice' | 'memory' | 'attachments' | 'media';
+type SettingsSection = 'look' | 'plugins' | 'providers' | 'workspace' | 'voice' | 'memory' | 'attachments' | 'media';
 
 /** The areas of the workspace hub. */
-type WorkspaceView = 'overview' | 'computer' | 'browser' | 'codex' | 'tasks' | 'missions' | 'development' | 'diagnostics';
+type WorkspaceView = 'overview' | 'computer' | 'browser' | 'codex' | 'tasks' | 'missions' | 'routines' | 'phone' | 'development' | 'diagnostics';
 
 const POLL_INTERVAL_MS = 5000;
 const WS_RETRY_MS = 3000;
@@ -64,6 +72,7 @@ export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [connected, setConnected] = useState(false);
+  const [browserSearch, setBrowserSearch] = useState<PublicWebSearch | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
@@ -80,18 +89,23 @@ export default function App() {
   const studioVoicePending = useRef<number | null>(null);
   const [audioDock, setAudioDock] = useState<HTMLDivElement | null>(null);
   const [voiceSessionActive, setVoiceSessionActive] = useState(false);
+  const [pushToTalk, setPushToTalk] = useState(() => {
+    try { return localStorage.getItem('jarvis.push-to-talk') === 'true'; } catch { return false; }
+  });
   const [voiceInterrupt, setVoiceInterrupt] = useState(0);
   const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceRepliesMuted, setVoiceRepliesMuted] = useState(false);
   const [voicePhase, setVoicePhase] = useState<CoreState | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
+  const [newsOpen, setNewsOpen] = useState(false);
   const [memoryDraft, setMemoryDraft] = useState('');
+  const [composerDraft, setComposerDraft] = useState('');
   const [memoryQuery, setMemoryQuery] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentsArmed, setAttachmentsArmed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The dock shows one drawer at a time, and the settings panel is the other
   // pop-up: the window never has two of them open.
-  const [dockDrawer, setDockDrawer] = useState<DockDrawerId | null>(null);
   const [look, setLook] = useState<Look>(() => loadLook(typeof localStorage === 'undefined' ? null : localStorage));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(
     () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -99,6 +113,9 @@ export default function App() {
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('overview');
   const [voiceSettingsDock, setVoiceSettingsDock] = useState<HTMLDivElement | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [nightPolicy, setNightPolicy] = useState(readNightPolicy);
+  const [hudVisible, setHudVisible] = useState(() => document.visibilityState !== 'hidden');
+  const startupBriefDone = useRef(false);
 
   const sessionRef = useRef<SessionInfo | null>(null);
 
@@ -120,18 +137,11 @@ export default function App() {
     setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Unexpected error' });
   }, []);
 
-  // One pop-up at a time. The settings panel and the dock drawer are the
-  // window's two pop-ups, and only one of them is ever open.
+  // All configuration opens in the same Settings dialog.
   const openSettings = useCallback((section: SettingsSection, view?: WorkspaceView) => {
-    setDockDrawer(null);
     setSettingsSection(section);
     if (view) setWorkspaceView(view);
     setSettingsOpen(true);
-  }, []);
-
-  const openDock = useCallback((id: DockDrawerId | null) => {
-    if (id !== null) setSettingsOpen(false);
-    setDockDrawer(id);
   }, []);
 
   const toggleFullscreen = useCallback(() => {
@@ -308,6 +318,7 @@ export default function App() {
     if (stopInFlight.current) return;
     stopInFlight.current = true;
     codingReview.current = null;
+    window.speechSynthesis?.cancel();
     setStopPending(true);
     try {
       const report = await api.emergencyStop();
@@ -339,6 +350,12 @@ export default function App() {
   useEffect(() => {
     if (!connected || status?.stopped || stopPending) {
       studioVoicePending.current = null;
+      setBrowserSearch(null);
+      setTurns((current) => current.some((turn) => turn.searchPreview)
+        ? current.map((turn) => turn.searchPreview
+          ? { ...turn, searchPreview: undefined, reply: 'Web search preview cleared. Nothing was sent automatically.' }
+          : turn)
+        : current);
     }
   }, [connected, status?.stopped, stopPending]);
 
@@ -400,8 +417,89 @@ export default function App() {
 
   const onSubmit = useCallback(
     (raw: string, source: 'text' | 'voice' = 'text') => {
-      const text = raw.trim();
-      if (!text) return;
+      const original = raw.trim();
+      if (!original) return;
+      const agent = parseAgentRoute(original);
+      if (agent?.kind === 'directory' || agent?.kind === 'unknown') {
+        const id = ++turnSequence.current;
+        setTurns(current => [...current, {
+          id, prompt: original, reply: agent.kind === 'directory' ? agentDirectory() : agent.message,
+          ...(source === 'voice' ? { source: 'microphone' as const } : {}),
+        }]);
+        return;
+      }
+      if (agent?.kind === 'handoff' && (!connected || status?.stopped !== false || stopInFlight.current)) {
+        const id = ++turnSequence.current;
+        setTurns(current => [...current, { id, prompt: original,
+          reply: 'Agent handoff is paused until an active owner session is available.' }]);
+        return;
+      }
+      if (agent?.kind === 'handoff' && (agent.role === 'windows' || agent.role === 'phone')) {
+        const id = ++turnSequence.current;
+        const phone = agent.role === 'phone';
+        openSettings('workspace', phone ? 'phone' : 'computer');
+        setTurns(current => [...current, { id, prompt: original, specialist: agent.label,
+          reply: phone ? 'Phone pairing review opened. No access was granted.'
+            : 'Computer Use opened for review. No window was focused or controlled.' }]);
+        return;
+      }
+      const text = agent?.kind === 'handoff' ? agent.workflow : original;
+
+      const sourceSearch = searchStagedSources(text, attachments);
+      if (sourceSearch) {
+        const id = ++turnSequence.current;
+        const reply = !connected || status?.stopped !== false || stopInFlight.current
+          ? 'Source search is paused until an active owner session is available.'
+          : sourceSearch.kind === 'invalid' ? sourceSearch.message
+          : sourceSearch.sources.length === 0 ? 'No matching lines in the staged sources. Nothing was sent.'
+          : 'Matching excerpts from staged sources:\n\n' + sourceSearch.sources.map(item =>
+              `${item.name} · line ${item.line}\n${item.excerpt}`).join('\n\n') +
+            '\n\nThese are excerpts, not fact-checked claims. No files were sent.';
+        setTurns(current => [...current, { id, prompt: text, reply }]);
+        return;
+      }
+
+      const quoteCheck = checkStagedQuote(text, attachments);
+      if (quoteCheck) {
+        const id = ++turnSequence.current;
+        const reply = !connected || status?.stopped !== false || stopInFlight.current
+          ? 'Quote check is paused until an active owner session is available.'
+          : quoteCheck.kind === 'invalid' ? quoteCheck.message
+          : quoteCheck.kind === 'match'
+            ? 'Exact text found in the staged source:\n' +
+              quoteCheck.sources.map(item => `${item.name} · line ${item.line}`).join('\n') +
+              '\nOnly the text match was verified. No file was sent.'
+            : `No exact match in the ${quoteCheck.reviewed} staged source file(s). No file was sent.`;
+        setTurns(current => [...current, { id, prompt: text, reply }]);
+        return;
+      }
+
+      const recall = text.match(/^\/recall(?:\s+([\s\S]+))?$/iu);
+      if (recall) {
+        const id = ++turnSequence.current;
+        const query = recall[1]?.trim() ?? '';
+        const respond = (message: string) => {
+          setTurns(current => current.map(turn => turn.id === id ? { ...turn, reply: message } : turn));
+        };
+        setTurns(current => [...current, { id, prompt: text, reply: null }]);
+        if (!query || query.length > 200) {
+          respond('Enter /recall followed by a search phrase up to 200 characters.');
+        } else if (!connected || status?.stopped !== false || stopInFlight.current) {
+          respond('Private notes are unavailable until an active owner session is available.');
+        } else {
+          void guarded(async () => {
+            try {
+              const { items } = await api.privateNotes(query);
+              if (stopInFlight.current) return;
+              const notes = (items ?? []).slice(0, 3);
+              respond(formatLocalRecall(notes, /[\u0b80-\u0bff]/u.test(query)));
+            } catch {
+              respond('Private notes could not be read. No provider was called.');
+            }
+          });
+        }
+        return;
+      }
 
       const openMemory = text.match(/^\/memory(?:\s+([\s\S]+))?$/i);
       if (openMemory) {
@@ -426,12 +524,29 @@ export default function App() {
 
       const id = ++turnSequence.current;
       setTurns((current) => [...current, {
-        id, prompt: text, reply: null, ...(source === 'voice' ? { source: 'microphone' as const } : {}),
+        id, prompt: original, reply: null,
+        ...(agent?.kind === 'handoff' ? { specialist: agent.label } : {}),
+        ...(source === 'voice' ? { source: 'microphone' as const } : {}),
       }]);
-      const snapshotGoal = localSnapshotGoal(text);
+      const workflowGoal = localWorkflowGoal(text);
       const reply = (message: string) => {
         setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
       };
+
+      const search = parsePublicWebSearch(text);
+      if (search) {
+        if (search.kind === 'invalid') reply(search.message);
+        else if (status?.stopped !== false || stopInFlight.current) {
+          reply('Web search preview unavailable while JARVIS is stopped or disconnected.');
+        } else {
+          setTurns((current) => current.map((turn) => turn.id === id ? {
+            ...turn,
+            reply: 'Review the exact query before opening it in your browser. Nothing has been sent.',
+            searchPreview: search.preview,
+          } : turn));
+        }
+        return;
+      }
 
       if (/^\/(?:windows|open-windows)$/i.test(text)) {
         void guarded(async () => {
@@ -487,9 +602,13 @@ export default function App() {
         let selection = '';
         try { selection = localStorage.getItem('jarvis.coding.provider') ?? ''; } catch { /* No stored choice. */ }
         const providers: Record<string, string> = { minimax: 'MiniMax', openai: 'OpenAI', groq: 'Groq', nvidia: 'NVIDIA NIM' };
-        const target = namedProvider ?? selection;
+        // A named provider in the task text may be something to discuss, not
+        // a request to change the owner's configured Coding Agent destination.
+        const target = agent?.kind === 'handoff' && agent.role === 'coding' ? selection : namedProvider ?? selection;
         if (!Object.hasOwn(providers, target)) {
-          reply('Choose a coding provider in Settings → AI providers, or name MiniMax, OpenAI, Groq, or NVIDIA.');
+          reply(agent?.kind === 'handoff'
+            ? 'Choose the Coding Agent provider in Settings → AI providers. Nothing was sent.'
+            : 'Choose a coding provider in Settings → AI providers, or name MiniMax, OpenAI, Groq, or NVIDIA.');
           return;
         }
         const goal = (codeCommand ? codeCommand[1] : text)?.trim();
@@ -549,7 +668,7 @@ export default function App() {
       }
 
       if (/^\/help$/i.test(text)) {
-        reply('/memory [search] opens private notes. /remember <note> saves a note locally. /attach previews files. /news shows cached BBC headlines. /snapshot plans a verified local system snapshot. /windows lists window titles locally. /code <request> previews a coding prompt. Say “show tasks” to open the task queue.');
+        reply('/memory [search] opens private notes. /remember <note> saves a note locally. /recall <search> shows saved notes without AI. /attach previews files. /news shows cached BBC headlines. /search <query> previews a public browser search. /agents lists specialist routes. /agent-check runs local diagnostics and workspace agents. /snapshot plans a verified local system snapshot. /windows lists window titles locally. /code <request> previews a coding prompt. Say “show tasks” to open the task queue.');
         return;
       }
       if (/^\/(?:attach|files|folders)$/i.test(text)) {
@@ -592,7 +711,10 @@ export default function App() {
           onStop();
           return;
         }
-        if (local.kind === 'mute-voice') setVoiceInterrupt((value) => value + 1);
+        if (local.kind === 'mute-voice') {
+          window.speechSynthesis?.cancel();
+          setVoiceInterrupt((value) => value + 1);
+        }
         if (local.kind === 'open-voice') audioDock?.querySelector<HTMLButtonElement>('.dock-mic')?.focus();
         setNotice({ kind: 'warn', text: local.message });
         return;
@@ -600,7 +722,7 @@ export default function App() {
 
       void guarded(async () => {
         try {
-          if (chatMode && !snapshotGoal) {
+          if (chatMode && !workflowGoal) {
             if (!geminiReady) {
               reply('Gemini Chat is unavailable. Nothing was sent or queued. Select Task to use the local task planner.');
               return;
@@ -615,11 +737,11 @@ export default function App() {
             reply(response.text);
             return;
           }
-          if (attachmentsArmed && !snapshotGoal) {
+          if (attachmentsArmed && !workflowGoal) {
             reply('Select Gemini Chat with a verified Free tier key to send the staged files.');
             return;
           }
-          const result = await api.createTask(snapshotGoal ?? text, 'auto', source);
+          const result = await api.createTask(workflowGoal ?? text, 'auto', source);
           setSelectedTaskId(result.task.task_id);
           setSelectedTask(result);
           const pending = result.actions.filter((action) => action.status === 'proposed').length;
@@ -627,9 +749,13 @@ export default function App() {
           const tamil = result.task.locale === 'ta' || result.task.locale === 'tanglish';
           const french = result.task.locale === 'fr';
           const status = result.task.status;
+          const systemStatus = localAgentCheckReply(result) ?? localSystemStatusReply(result);
           let message: string;
           let warned = true;
-          if (status === 'NEEDS_RECONCILIATION') {
+          if (systemStatus) {
+            warned = false;
+            message = systemStatus;
+          } else if (status === 'NEEDS_RECONCILIATION') {
             message = tamil ? 'செயல் நடந்ததா என்று உறுதியாகத் தெரியவில்லை. முதலில் சரிபாருங்கள்.'
               : french ? 'Le résultat est incertain. Vérifiez-le avant de réessayer.'
               : 'The outcome is uncertain. Check what happened before trying again.';
@@ -659,7 +785,7 @@ export default function App() {
         }
       });
     },
-    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, checkEpisode, prepareEpisode, confirmStudioEpisode, status?.stopped, openSettings],
+    [guarded, onStop, geminiReady, chatMode, audioDock, attachments, attachmentsArmed, connected, checkEpisode, prepareEpisode, confirmStudioEpisode, status?.stopped, openSettings],
   );
 
   const core = deriveCoreState(status, connected, loaded);
@@ -670,6 +796,40 @@ export default function App() {
   const devicesAvailable = connected && wsOpen && session !== null
     && session.expires_at * 1000 > now.getTime() && status?.stopped === false && !stopPending;
   const cameraEnabled = devicesAvailable && !settingsOpen && !voiceSessionActive;
+
+  useEffect(() => {
+    const changed = () => setHudVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
+
+  useEffect(() => {
+    if (!nightPolicy.startupBrief || startupBriefDone.current || !devicesAvailable
+      || busy || voiceSessionActive || settingsOpen || !hudVisible) return;
+    let active = true;
+    const publish = (headlines: string[]) => {
+      if (!active || startupBriefDone.current || stopInFlight.current) return;
+      startupBriefDone.current = true;
+      const message = startupBriefText(headlines, nightPolicy.language);
+      const id = ++turnSequence.current;
+      setTurns(current => [...current, { id, prompt: '', reply: message, source: 'reminder' }]);
+      if (nightPolicy.speak) speakLocalReminder(message, nightPolicy.language);
+    };
+    void api.news().then(result => publish((result.items ?? []).map(item => item.headline)))
+      .catch(() => publish([]));
+    return () => { active = false; };
+  }, [nightPolicy, devicesAvailable, busy, voiceSessionActive, settingsOpen, hudVisible]);
+
+  useEffect(() => {
+    if (!nightPolicy.enabled || !devicesAvailable || busy || voiceSessionActive || settingsOpen
+      || !hudVisible) return;
+    const key = nightKey(now, nightPolicy.time);
+    if (!key || !claimNight(key)) return;
+    const message = nightReminder(nightPolicy.language);
+    const id = ++turnSequence.current;
+    setTurns(current => [...current, { id, prompt: '', reply: message, source: 'reminder' }]);
+    if (nightPolicy.speak) speakLocalReminder(message, nightPolicy.language);
+  }, [nightPolicy, now, devicesAvailable, busy, voiceSessionActive, settingsOpen, hudVisible]);
 
   useEffect(() => {
     if (!voiceSessionActive || settingsOpen) return;
@@ -688,12 +848,13 @@ export default function App() {
   // or not, and neither fires while the owner is typing into a field.
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       if (event.key === 'F4') {
         event.preventDefault();
-        setVoiceMuted((value) => !value);
+        setVoiceMuted(value => !value);
+        setVoiceInterrupt((value) => value + 1);
         return;
       }
       if (event.key === 'F11') {
@@ -762,10 +923,9 @@ export default function App() {
         provider={status?.provider ?? null}
         stopped={status?.stopped ?? false}
         now={now}
-        onOpenSettings={() => openSettings('providers', 'overview')}
       />
 
-      <main className="grid prime-workspace mark-workspace" tabIndex={0} aria-label="JARVIS workspace">
+      <main className="grid prime-workspace mark-workspace focused-hud personal-layout" data-news-open={newsOpen && moduleOn(look.modules, 'news')} tabIndex={0} aria-label="JARVIS workspace">
 
         <HudConnectors
           coreSelector=".core-summary"
@@ -773,7 +933,8 @@ export default function App() {
           animated={look.motion !== 'still' && !prefersReducedMotion}
         />
 
-        <section className="panel prime-assistant" aria-label="JARVIS assistant">
+        <section className="panel prime-assistant" aria-label="JARVIS assistant"
+          data-mic-state={voiceSessionActive ? 'on' : 'off'} data-news-open={newsOpen && moduleOn(look.modules, 'news')}>
           <CorePanel
             voiceAvailable={devicesAvailable && geminiReady}
             state={devicesAvailable && voicePhase ? voicePhase : core.state}
@@ -783,11 +944,48 @@ export default function App() {
             voicePhase={devicesAvailable ? voicePhase : null}
             centre={look.centre}
           />
+          <div className="core-mic-readout" role="status">{voiceSessionActive ? 'Mic session on' : 'Mic off'}</div>
+          {moduleOn(look.modules, 'tasks') && (
+            <MissionStatus
+              tasks={status?.tasks ?? []}
+              detail={selectedTask}
+              connected={connected}
+              stopped={stopPending || status?.stopped === true}
+              onInspect={taskId => {
+                setSelectedTaskId(taskId);
+                document.getElementById('hud-current-work')?.focus();
+              }}
+            />
+          )}
+          {moduleOn(look.modules, 'news') && (
+            <div className="core-news">
+              <button type="button" className="btn small core-news-toggle"
+                aria-expanded={newsOpen} aria-controls="core-news-content"
+                onClick={() => setNewsOpen((open) => !open)}>
+                {newsOpen ? 'Hide news' : 'Show news'}
+              </button>
+              <div id="core-news-content" className="core-news-content" hidden={!newsOpen}>
+                <NewsPanel enabled={newsOpen && connected && status?.stopped === false && !stopPending} onClose={() => setNewsOpen(false)} />
+              </div>
+            </div>
+          )}
+          <DueReminderStrip enabled={connected && status?.stopped === false && !stopPending &&
+            session !== null && session.expires_at * 1000 > now.getTime()} />
           <Notice notice={notice} />
         </section>
 
         <div className="panel prime-chat" data-hud-index="04" data-hud-side="right">
-          <ChatTranscript turns={turns} onDraftNote={(draft) => {
+          <ChatTranscript turns={turns} searchOpenAllowed={connected && status?.stopped === false && !stopPending}
+            localReadbackAllowed={devicesAvailable && !voiceMuted && !voiceRepliesMuted &&
+              !voiceSessionActive && !settingsOpen && voicePhase !== 'speaking'}
+            onOpenSearch={(preview) => {
+              if (!connected || status?.stopped !== false || stopInFlight.current) return;
+              window.open(preview.url, '_blank', 'noopener,noreferrer');
+            }} onPrepareSearch={(preview) => {
+              if (!connected || status?.stopped !== false || stopInFlight.current) return;
+              setBrowserSearch(preview);
+              openSettings('workspace', 'browser');
+            }} onDraftNote={(draft) => {
             setMemoryDraft(draft.slice(0, 4000));
             setMemoryQuery('');
             openSettings('memory');
@@ -795,12 +993,13 @@ export default function App() {
         <div className="voice-composer-stack">
         <VoiceDialog
           settingsDock={voiceSettingsDock}
+          pushToTalk={pushToTalk}
           enabled={devicesAvailable && !settingsOpen}
           onPhase={setVoicePhase}
           geminiReady={geminiReady}
           lastVoiceTurn={lastVoiceTurn}
-          onCommand={(prompt) => {
-            if (localSnapshotGoal(prompt)) {
+          onCommand={(prompt, allowSpokenReply) => {
+            if (localWorkflowGoal(prompt) || parseAgentRoute(prompt)) {
               onSubmit(prompt, 'voice');
               return true;
             }
@@ -822,7 +1021,7 @@ export default function App() {
               studioVoicePending.current = Date.now() + 60_000;
               const understood = 'காவலன் clips-ஐ cached downloads-லிருந்து தேவைப்பட்டால் மீட்டெடுத்து, தமிழ் SRT file இல்லையென்றால் உருவாக்குவேன். CapCut draft-ஐ edit அல்லது export செய்ய மாட்டேன்.';
               reply(`${understood} சரி என்றால் Mic அழுத்தி “காவலன் உறுதி” என்று சொல்லுங்கள் அல்லது chat-ல் தட்டச்சு செய்யுங்கள்.`);
-              speakStudioReadback(`${understood} தயவுசெய்து உறுதி செய்யுங்கள்.`);
+              if (allowSpokenReply) speakStudioReadback(`${understood} தயவுசெய்து உறுதி செய்யுங்கள்.`);
             } else if (command) {
               reply(command.message);
               const isWorkspace = command.kind === 'show-tool-report' || command.kind === 'open-computer-use';
@@ -839,17 +1038,34 @@ export default function App() {
           stopPending={stopPending}
           dock={audioDock}
           interruptRequest={voiceInterrupt}
+          muted={voiceMuted}
           onSessionChange={setVoiceSessionActive}
+          onRepliesMutedChange={setVoiceRepliesMuted}
         />
         <BottomBar
+        showFullscreen={false}
         stopped={status?.stopped ?? false}
         busy={busy}
         canCancelTask={canCancelTask}
         geminiReady={geminiReady}
         chatMode={chatMode}
         onChatMode={setCommandMode}
+        draftValue={composerDraft}
+        onDraftChange={setComposerDraft}
         audioDockRef={setAudioDock}
         onAttachments={() => openSettings('attachments')}
+        onAttachmentDrop={(files) => {
+          setAttachmentsArmed(false);
+          void previewAttachmentFiles(files).then((staged) => {
+            if (!staged.length) {
+              notify('warn', 'No supported text files could be staged. Use Attach to choose a folder.');
+              return;
+            }
+            setAttachmentsArmed(false);
+            setAttachments(staged);
+            openSettings('attachments');
+          });
+        }}
         attachmentCount={attachments.length}
         attachmentsArmed={attachmentsArmed}
         stopPending={stopPending}
@@ -861,7 +1077,7 @@ export default function App() {
         </div>
         </div>
 
-        <div className="hud-side">
+        <div className="hud-side hud-systems" aria-label="System panels">
           {moduleOn(look.modules, 'systems') && (
           <section className="panel dashboard-summary" data-hud-index="01" data-hud-side="left" aria-labelledby="mark-systems">
             <h2 id="mark-systems">Systems</h2>
@@ -880,7 +1096,8 @@ export default function App() {
           )}
           {moduleOn(look.modules, 'status') && (
           <section className="panel dashboard-summary" data-hud-index="02" data-hud-side="left" aria-labelledby="mark-status">
-            <h2 id="mark-status">Status</h2>
+            <h2 id="mark-status">Windows</h2>
+
             <dl className="mark-status-list">
               <div><dt>Platform</dt><dd>{system?.os ?? 'Unavailable'}</dd></div>
               <div><dt>Backend</dt><dd>{connected ? 'Online' : 'Offline'}</dd></div>
@@ -889,14 +1106,30 @@ export default function App() {
             </dl>
             <div className="btn-row">
               <button className="btn" onClick={() => openSettings('workspace', 'computer')}>Computer Use</button>
+              <button className="btn" onClick={() => openSettings('workspace', 'codex')}>Codex</button>
             </div>
+            <WindowsTiles
+              ownerId={session?.owner_id ?? null}
+              onReviewFocus={(task) => {
+                setSelectedTaskId(task.task.task_id);
+                setSelectedTask(task);
+                void refreshAll();
+              }}
+              enabled={connected && status?.stopped === false && !stopPending &&
+                session !== null && session.expires_at * 1000 > now.getTime()}
+            />
           </section>
+          )}
+          {moduleOn(look.modules, 'network') && (
+            <NetworkPanel sample={connected ? system?.network_totals ?? null : null} />
           )}
           {moduleOn(look.modules, 'tasks') && (
           <section className="panel mission-panel" data-hud-index="03" data-hud-side="left" aria-label="Mission Control">
           <h2>Tasks</h2>
+          <MainAgentStatus tasks={status?.tasks ?? []} current={selectedTask}
+            connected={connected} stopped={!!status?.stopped || stopPending} onInspect={setSelectedTaskId} />
           <label className="current-work">Current work
-            <select aria-label="Current work" value={selectedTaskId ?? ''} onChange={(event) => setSelectedTaskId(event.target.value || null)}>
+            <select id="hud-current-work" aria-label="Current work" value={selectedTaskId ?? ''} onChange={(event) => setSelectedTaskId(event.target.value || null)}>
               <option value="">Select a task</option>
               {status?.tasks.map(task => <option key={task.task_id} value={task.task_id}>{task.goal} · {task.status}</option>)}
             </select>
@@ -908,15 +1141,24 @@ export default function App() {
             onDeny={onDeny}
             onRun={onRun}
             onCancel={onCancel}
+            onPreparePublicSearchRead={status?.stopped === false && connected && !stopPending ? (taskId) => {
+              if (stopInFlight.current) return;
+              void guarded(async () => {
+                const task = await api.requestPublicSearchRead(taskId);
+                setSelectedTaskId(task.task.task_id);
+                setSelectedTask(task);
+                setNotice({ kind: task.task.status === 'BLOCKED' ? 'warn' : 'ok',
+                  text: 'Search page read proposal: ' + task.task.status + '. It has not run.' });
+              });
+            } : undefined}
           />
           </section>
           )}
-          {moduleOn(look.modules, 'news') && (
-          <details className="workspace-inspector"><summary>News and camera</summary><NewsPanel enabled={connected && status?.stopped === false && !stopPending} />
-          <LocalDevices enabled={cameraEnabled} workspace />
+          <details className="workspace-inspector"><summary>Camera</summary>
+            <LocalDevices enabled={cameraEnabled} workspace />
           </details>
-          )}
           {moduleOn(look.modules, 'activity') && (
+          <details className="workspace-inspector"><summary>Activity &amp; approvals</summary>
           <RightPanel
             audit={audit?.events ?? []}
             task={selectedTask}
@@ -924,68 +1166,28 @@ export default function App() {
             onApprove={onApprove}
             onDeny={onDeny}
           />
+          </details>
           )}
         </div>
 
-        {/* The dock: the window's foot. One drawer at a time, opening upward
-            over the button that opened it. */}
-        <HudDock
-          open={dockDrawer}
-          onOpen={openDock}
-          status={[
-            {
-              label: `ENGINE · ${(status?.provider ?? 'unknown').toUpperCase()}`,
-              tone: connected ? 'ok' : 'muted',
-            },
-            {
-              label: voiceMuted ? 'MIC · MUTED' : voiceSessionActive ? 'MIC · LIVE' : 'MIC · READY',
-              tone: voiceMuted ? 'warn' : voiceSessionActive ? 'ok' : 'muted',
-            },
-            { label: `PROTOCOL · ${status?.version ?? '—'}`, tone: 'accent' },
-          ]}
-          hints="F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT"
-          drawers={{
-            setup: (
-              <div className="hud-drawer-section">
-                <dl className="mark-status-list">
-                  <div><dt>Backend</dt><dd>{connected ? (wsOpen ? 'Online (live)' : 'Online (polling)') : 'Offline'}</dd></div>
-                  <div><dt>Task planner</dt><dd>{status?.provider ?? 'Unknown'}</dd></div>
-                  <div><dt>Voice engine</dt><dd>{geminiReady ? 'Gemini Live' : 'Unavailable'}</dd></div>
-                  <div><dt>Execution</dt><dd>{status?.stopped ? 'Stopped' : 'Enabled'}</dd></div>
-                  <div><dt>Platform</dt><dd>{system?.os ?? 'Unavailable'}</dd></div>
-                </dl>
-                <div className="btn-row">
-                  <button type="button" className="btn small" onClick={() => openSettings('providers')}>AI providers</button>
-                  <button type="button" className="btn small" onClick={() => openSettings('voice')}>Voice</button>
-                  <button type="button" className="btn small" onClick={() => openSettings('workspace', 'overview')}>Workspace</button>
-                </div>
-              </div>
-            ),
-            controls: (
-              <ControlPanel mode="desktop" onNotice={notify} executionBlocked={status?.stopped !== false || stopPending} />
-            ),
-            look: (
-              <LookSettings look={look} prefersReducedMotion={prefersReducedMotion} onChange={setLook} />
-            ),
-            plugins: (
-              <CapabilitiesPanel onNotice={notify} />
-            ),
-            memory: (
-              <MemoryNotes initialDraft={memoryDraft} initialQuery={memoryQuery} />
-            ),
-            screen: (
-              <div className="hud-drawer-section">
-                <div className="btn-row">
-                  <button type="button" className="btn small" onClick={toggleFullscreen}>Fullscreen</button>
-                  <button type="button" className="btn small" onClick={resetHud}>Reset the HUD</button>
-                </div>
-                <p className="muted">One window: the core, the systems and the dock share a single screen.</p>
-              </div>
-            ),
-          }}
-        />
-
       </main>
+
+        <nav className="hud-dock hud-settings-bar personal-dock" aria-label="Bottom bar">
+          <span className="hud-dock-status">
+          {status?.provider ?? 'Engine unavailable'} · {status?.version ? `Protocol ${status.version}` : 'Protocol unavailable'}
+          {' · '}{voiceMuted ? 'Mic muted' : voiceSessionActive ? 'Voice active' : 'Mic off'}
+        </span>
+          <div className="hud-dock-buttons personal-shortcuts">
+            <SettingsButton onClick={() => openSettings('providers', 'overview')} />
+            <button type="button" className="btn" aria-haspopup="dialog" onClick={() => openSettings('workspace', 'overview')}>Controls</button>
+            <button type="button" className="btn" aria-haspopup="dialog" onClick={() => openSettings('look')}>Look</button>
+            <button type="button" className="btn" aria-label="Open plugins from dock" aria-haspopup="dialog" onClick={() => openSettings('plugins')}>Plugins</button>
+            <button type="button" className="btn" aria-label="Open memory from dock" aria-haspopup="dialog" onClick={() => openSettings('memory')}>Memory</button>
+            <button type="button" className="btn" onClick={toggleFullscreen}>Screen</button>
+            {moduleOn(look.modules, 'news') && !newsOpen && <button type="button" className="btn" onClick={() => setNewsOpen(true)}>News</button>}
+          </div>
+          <span className="hud-dock-hints">F4 MUTE · F11 FULLSCREEN · ESC INTERRUPT</span>
+        </nav>
 
       {settingsOpen && (
         <SettingsDialog
@@ -999,6 +1201,7 @@ export default function App() {
             void refreshAll();
           }}
           onResetHud={resetHud}
+          onFullscreen={toggleFullscreen}
           onOpenComputerUse={() => setWorkspaceView('computer')}
           onStop={onStop}
           initialSection={settingsSection}
@@ -1006,8 +1209,35 @@ export default function App() {
           memoryQuery={settingsSection === 'memory' ? memoryQuery : ''}
           attachmentPanel={<AttachmentPanel attachments={attachments} armed={attachmentsArmed}
             onChange={setAttachments} onArmed={setAttachmentsArmed} />}
-          devicesEnabled={devicesAvailable && !voiceSessionActive}
+          devicesEnabled={devicesAvailable && !voiceSessionActive && !voiceMuted}
+          onStageLocalTranscript={(raw) => {
+            if (!connected || status?.stopped !== false || stopInFlight.current || voiceSessionActive || voiceMuted)
+              return 'The chat draft is unavailable while voice controls are paused.';
+            if (composerDraft.trim()) return 'Keep or clear your existing chat draft before inserting the transcript.';
+            const transcript = raw.trim();
+            if (!transcript || transcript.length > 2000) return 'This transcript does not fit in the chat composer.';
+            setAttachmentsArmed(false);
+            setComposerDraft(transcript);
+            setSettingsOpen(false);
+            window.requestAnimationFrame(() => document.getElementById('command-input')?.focus());
+            return null;
+          }}
           voiceControlsRef={setVoiceSettingsDock}
+          localNightSettings={<>
+            <section className="provider-row">
+              <h3>Push-to-talk</h3>
+              <label><input type="checkbox" checked={pushToTalk} onChange={event => {
+                const next = event.target.checked;
+                try {
+                  localStorage.setItem('jarvis.push-to-talk', String(next));
+                  setPushToTalk(next);
+                } catch { notify('warn', 'Could not save push-to-talk settings on this PC.'); }
+              }} /> Enable F8 push-to-talk</label>
+              <p className="muted">Hold F8 in the JARVIS window, outside text fields. Release to send the captured audio to configured Gemini Live. Losing focus before release cancels. Off by default.</p>
+            </section>
+            <LocalNightSettings value={nightPolicy} onChange={setNightPolicy}
+              onError={() => notify('warn', 'Could not save evening reminder settings on this PC.')} />
+          </>}
           showToolReport={workspaceView === 'overview'}
           look={look}
           prefersReducedMotion={prefersReducedMotion}
@@ -1018,7 +1248,7 @@ export default function App() {
             <div className="workspace-nav" role="group" aria-label="Workspace views">
               {([
                 ['overview', 'Overview'], ['computer', 'Computer Use'], ['browser', 'Browser / Chrome'], ['codex', 'Codex'], ['tasks', 'Tasks & system'],
-                ['missions', 'Missions'], ['development', 'Self-development'], ['diagnostics', 'Diagnostics'],
+                ['missions', 'Missions'], ['routines', 'Routines'], ['phone', 'Phone'], ['development', 'Self-development'], ['diagnostics', 'Diagnostics'],
               ] as const).map(([id, label]) => (
                 <button key={id} type="button" className="btn small" aria-pressed={workspaceView === id}
                   onClick={() => setWorkspaceView(id)}>{label}</button>
@@ -1028,8 +1258,17 @@ export default function App() {
             <div className="workspace-view" hidden={workspaceView !== 'computer'}>
               <ControlPanel mode="desktop" onNotice={notify} executionBlocked={status?.stopped !== false || stopPending} />
             </div>
+            {workspaceView === 'routines' && <RoutinesPanel enabled={connected && status?.stopped === false && !stopPending} />}
+            {workspaceView === 'phone' && <PhonePairingReview enabled={connected && status?.stopped === false && !stopPending} />}
             {workspaceView === 'browser' && <div className="workspace-view">
-              <ControlPanel mode="browser" onNotice={notify} executionBlocked={status?.stopped !== false || stopPending} />
+              <ControlPanel mode="browser" onNotice={notify} executionBlocked={!connected || status?.stopped !== false || stopPending}
+                searchPreview={browserSearch} onDismissSearch={() => setBrowserSearch(null)}
+                onReviewTask={(task) => {
+                  setSelectedTaskId(task.task.task_id);
+                  setSelectedTask(task);
+                  setSettingsOpen(false);
+                  void refreshAll();
+                }} />
             </div>}
             {workspaceView === 'codex' && <div className="workspace-view"><SelfDevPanel providerOnly="codex" onNotice={notify} /></div>}
             <div className="workspace-view" hidden={workspaceView !== 'tasks'}>

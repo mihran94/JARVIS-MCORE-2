@@ -106,9 +106,14 @@ The microphone starts closed. **Settings → Voice & devices** has two separate 
 2. **Gemini input (local check)** displays JARVIS's chosen device. **Test** briefly
    reads and discards two frames and verifies mute, fresh capture and closure.
    This uses no provider, credential, or spending cap. If no device appears,
-   first check the owner-local audio opt-in and whether the same Python used by
-   the launcher has the optional audio backend. Do not retry the Windows meter
-   or change the Gemini key to diagnose a missing JARVIS input.
+   first check the owner-local audio opt-in. The Windows desktop setup installs
+   the hash-pinned sounddevice backend in the launcher venv; setup never opens
+   a microphone. In **Settings → Voice & devices → JARVIS microphone setup**,
+   choose **Enable on next launch**, close JARVIS and start it again. The
+   setting changes no live or scheduled capture. Then select the desired
+   Gemini microphone in Settings.
+   Do not retry the Windows meter or change the Gemini key to diagnose a
+   missing JARVIS input.
 
 Only after the local input check, verify the current billing-disabled project
 and matching saved credential as described in [Voice interface](voice-interface.md).

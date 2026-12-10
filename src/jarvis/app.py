@@ -38,9 +38,11 @@ from .offline import build_offline_stack
 from .plugins import BuiltInPlugins
 from .policy.engine import PolicyEngine
 from .policy.registry import ToolRegistry
+from .providers.local_workflows import LOCAL_WORKFLOWS, LocalWorkflowProvider
 from .providers.mock import MockProvider
 from .providers.router import ProviderRouter
 from .scheduler import build_scheduler
+from .scheduler.quiet_hours import QuietHoursStore
 from .selfdev.pipeline import SelfDevPipeline
 from .setup import SetupGuide
 from .storage.db import Database
@@ -56,7 +58,7 @@ from .voice.transports.gemini_live import GeminiLiveConfig, GeminiLiveTransport
 from .voice.transports.openai_realtime import OpenAIRealtimeConfig, OpenAIRealtimeTransport
 from .youtube import build_youtube_studio
 
-SUPPORTED_PROVIDERS = ('mock', 'ollama-local')
+SUPPORTED_PROVIDERS = (LOCAL_WORKFLOWS, 'mock', 'ollama-local')
 
 #: The repository root, used by the self-development engine to read the blueprint, the
 #: roadmap and the traceability map. Overridable so a packaged install can point at a
@@ -198,7 +200,9 @@ class App:
             grant=lambda: control.sessions.grant(),
             tool_guard=guard_plugin_tool,
         )
-        providers = {'mock': MockProvider(registry)}
+        providers = {LOCAL_WORKFLOWS: LocalWorkflowProvider()}
+        if provider == 'mock':
+            providers['mock'] = MockProvider(registry)
         local_runtime = None
         if provider == 'ollama-local':
             from .offline.ollama import OllamaAdapter
@@ -331,7 +335,7 @@ class App:
                 project_root=source_root(),
                 dev_root=data_root / 'devstudio',
             ),
-            scheduler=build_scheduler(db, audit=audit, owner_id=owner_id),
+            scheduler=build_scheduler(db, audit=audit, owner_id=owner_id, quiet_hours=QuietHoursStore(data_root)),
             missions=MissionTracker(db, audit=audit, owner_id=owner_id),
             # The registry is rebuilt from the owner's own file, so a server the
             # owner allowed and enabled is still there after a restart. A server

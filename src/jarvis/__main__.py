@@ -10,15 +10,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .app import App
 from .config import Config
-from .core.errors import JarvisError
+from .core.errors import JarvisError, Refused
 from .core.paths import default_root
 from .diagnostics import doctor as doctor_module
+from .providers.local_workflows import LOCAL_WORKFLOWS
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -32,11 +34,11 @@ def _emit(payload: Any) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='jarvis',
-        description='JARVIS M-CORE 2.0 - Safe core. Mock by default; owner-selected loopback Ollama planning is optional.',
+        description='JARVIS M-CORE 2.0 - Native desktop with local workflows and explicit model selection.',
     )
     parser.add_argument('--version', action='version', version=f'jarvis-mcore-2 {__version__}')
     parser.add_argument('--root', type=Path, default=default_root(), help='Private owner-controlled data directory')
-    parser.add_argument('--provider', default='mock', help='Provider adapter: mock (default) or ollama-local')
+    parser.add_argument('--provider', default=None, help='Desktop defaults to local-workflows; explicitly choose ollama-local for an installed model.')
     parser.add_argument('--local-model', default=None, help='Exact already installed Ollama model; no download')
     parser.add_argument(
         '--profile',
@@ -49,7 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser('doctor', help='Non-destructive preflight; writes nothing')
     sub.add_parser('setup', help='Guided setup: what is ready, what is missing, what to run next')
     p = sub.add_parser('desktop', help='Open the M-CORE HUD in a native Windows desktop window')
-    p.add_argument('--port', type=int, default=None, help='Owned loopback backend port')
+    p.add_argument('--port', type=int, default=0, help='Owned loopback port (0 selects a free port)')
+    p.add_argument('--native-preview', action='store_true', help='Use native controls without loading WebView')
 
     p = sub.add_parser('credential', help='Show or set a provider credential; the value is never echoed')
     p.add_argument('action', choices=['status', 'set', 'clear'])
@@ -103,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
         help='The exact action hash of the pending call, as shown by the refused call',
     )
     sub.add_parser('status', help='Provider, stop state, tasks, audit chain')
+    from .owner_control import CODING_PROVIDERS
+
+    control = sub.add_parser('control', help='Owner-local status and coding preview; never opens a listener')
+    control_sub = control.add_subparsers(dest='control_command', required=True)
+    control_sub.add_parser('status', help='Print only task IDs, states and the recorded Emergency Stop state')
+    preview = control_sub.add_parser('coding-preview', help='Read a UTF-8 coding request from stdin without sending')
+    preview.add_argument('--coding-provider', choices=CODING_PROVIDERS, required=True)
+    control_sub.add_parser('bot', help='Read one fixed help/status JSON request from stdin')
+
     sub.add_parser('capabilities', help='Registered tools, providers and limits')
     p = sub.add_parser(
         'control-exercise',
@@ -137,6 +149,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     voice_sub = p.add_subparsers(dest='voice_command', required=True)
     voice_sub.add_parser('doctor', help='What the voice stack can and cannot do right now')
+    wake_once = voice_sub.add_parser('wake-once', help='Explicitly listen once using the installed local speech model')
+    wake_once.add_argument('--device', required=True, help='Exact opted-in 16 kHz mono microphone ID')
+    wake_once.add_argument('--listen-locally', action='store_true', required=True,
+                           help='Consent to one short local microphone capture; never opens a provider session')
     turn = voice_sub.add_parser('turn', help='Run one typed turn and print the spoken answer')
     turn.add_argument('--text', required=True, help='What JARVIS should act on')
     turn.add_argument(
@@ -436,7 +452,7 @@ def _mcp_command(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     arguments = _parse_tool_arguments(args.tool_args)
-    with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
+    with App.open(args.root, provider=args.provider or 'mock', local_model=args.local_model, profile=args.profile) as app:
         report = McpCallService(app=app, store=store).call(
             args.server_id,
             args.tool_name,
@@ -562,6 +578,27 @@ def _dot_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    if args.command == 'control':
+        # No App.open(), provider call, server, or startup recovery on these routes.
+        from .owner_control import bot_reply, coding_preview, local_status
+
+        try:
+            if args.control_command == 'coding-preview':
+                result = coding_preview(args.root, args.coding_provider, sys.stdin.buffer)
+            elif args.control_command == 'bot':
+                result = bot_reply(args.root, sys.stdin.buffer)
+            else:
+                result = local_status(args.root)
+            # ASCII-safe transport on Windows and over pipes; JSON readers recover UTF-8 text.
+            print(json.dumps(result, indent=2, ensure_ascii=True))
+            return EXIT_OK
+        except JarvisError as exc:
+            print(f'Refused [{exc.code}]: {exc.message}', file=sys.stderr)
+            return EXIT_REFUSED
+        except OSError:
+            print('Could not read local JARVIS control input or state.', file=sys.stderr)
+            return EXIT_REFUSED
+
     if args.command == 'handoff-preview':
         from .missions.handoff import preview
 
@@ -650,7 +687,18 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_REFUSED
 
     try:
-        with App.open(args.root, provider=args.provider, local_model=args.local_model, profile=args.profile) as app:
+        # Keep legacy CLI/testing behavior separate from the owner desktop entry point.
+        provider = args.provider if args.provider is not None else (
+            LOCAL_WORKFLOWS if args.command == 'desktop' else 'mock'
+        )
+        if args.command == 'desktop' and provider == 'mock':
+            raise Refused('Mock is for tests, not the desktop app. Run start_jarvis.cmd without --provider mock.',
+                          code='desktop_mock_provider')
+        guard = nullcontext()
+        if args.command == 'desktop':
+            from .desktop import single_window
+            guard = single_window(args.root)
+        with guard, App.open(args.root, provider=provider, local_model=args.local_model, profile=args.profile) as app:
             orchestrator = app.orchestrator
 
             if args.command == 'handoff-report':
@@ -704,6 +752,26 @@ def main(argv: list[str] | None = None) -> int:
 
                 if args.voice_command == 'doctor':
                     _emit(voice_doctor(app))
+                    return EXIT_OK
+                if args.voice_command == 'wake-once':
+                    from .offline.local_wake import wake_once
+
+                    marker = app.repos.emergency_stop_marker()
+                    def wake_stopped() -> bool:
+                        return app.repos.is_stopped() or marker != app.repos.emergency_stop_marker()
+
+                    print('One-shot local wake: say Hey Jarvis or Hi Jarvis after the listening cue.',
+                          file=sys.stderr, flush=True)
+                    try:
+                        result = wake_once(app.voice.devices, args.device,
+                                           model_dir=app.root / 'offline-models' / 'whisper',
+                                           stopped=wake_stopped,
+                                           listening=lambda: print('Listening locally (3 seconds)…',
+                                                                   file=sys.stderr, flush=True))
+                    except KeyboardInterrupt:
+                        print('Local wake cancelled.', file=sys.stderr)
+                        return 130
+                    _emit(result)
                     return EXIT_OK
                 # The typed turn carries the real wake gate, the real language
                 # detection, the real task and the real answer. The transcript
@@ -882,6 +950,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == 'desktop':
                 from .desktop import run
 
+                if args.native_preview:
+                    return run(app, port=args.port, native=True)
                 return run(app, port=args.port)
             if args.command == 'serve':
                 from .api.server import serve  # imported lazily: the API extra is optional

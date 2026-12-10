@@ -4,16 +4,20 @@ import { VoicePanel } from './VoicePanel';
 
 interface BottomBarProps {
   stopped: boolean;
+  showFullscreen?: boolean;
   busy: boolean;
   stopPending?: boolean;
   canCancelTask: boolean;
   audioDockRef?: (element: HTMLDivElement | null) => void;
   onAttachments?: () => void;
+  onAttachmentDrop?: (files: File[]) => void;
   attachmentCount?: number;
   attachmentsArmed?: boolean;
   geminiReady?: boolean;
   chatMode?: boolean;
   onChatMode?: (enabled: boolean) => void;
+  draftValue?: string;
+  onDraftChange?: (text: string) => void;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onResume: () => void;
@@ -22,22 +26,28 @@ interface BottomBarProps {
 
 export function BottomBar({
   stopped,
+  showFullscreen = true,
   busy,
   stopPending = false,
   canCancelTask,
   audioDockRef,
   onAttachments,
+  onAttachmentDrop,
   attachmentCount = 0,
   attachmentsArmed = false,
   geminiReady = false,
   chatMode = false,
   onChatMode,
+  draftValue,
+  onDraftChange,
   onSubmit,
   onStop,
   onResume,
   onCancelTask,
 }: BottomBarProps) {
-  const [value, setValue] = useState('');
+  const [localValue, setLocalValue] = useState('');
+  const value = draftValue ?? localValue;
+  const setValue = onDraftChange ?? setLocalValue;
   const [voiceOpen, setVoiceOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -76,6 +86,23 @@ export function BottomBar({
   return (
     <footer className="bottombar" ref={footerRef} aria-labelledby="command-title">
       <h2 id="command-title">Command</h2>
+      {onAttachments && <button type="button" className={'btn' + (onAttachmentDrop ? ' command-file-drop' : '')}
+        onClick={onAttachments}
+        onDragOver={event => {
+          if (onAttachmentDrop && event.dataTransfer.types.includes('Files')) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={event => {
+          if (!onAttachmentDrop) return;
+          event.preventDefault();
+          const files = Array.from(event.dataTransfer.files).slice(0, 500);
+          if (files.length) onAttachmentDrop(files);
+        }}
+      >{attachmentCount ? 'Attach (' + attachmentCount + ')' : 'Attach'}
+        {onAttachmentDrop && <span className="muted" aria-hidden="true">Drop text files or click to choose</span>}
+      </button>}
       {voiceOpen ? <VoicePanel /> : null}
       <form
         className="command"
@@ -131,9 +158,6 @@ export function BottomBar({
 
       <div className="dock-tools">
         <div className="audio-dock" ref={audioDockRef} role="group" aria-label="Audio controls" />
-        {onAttachments && <button type="button" className="btn" onClick={onAttachments}>
-          {attachmentCount ? `Attach (${attachmentCount})` : 'Attach'}
-        </button>}
         <button
           type="button"
           className="btn"
@@ -145,7 +169,7 @@ export function BottomBar({
           Cancel task
         </button>
 
-        <button
+        {showFullscreen && <button
           type="button"
           className="btn"
           onClick={() => {
@@ -157,7 +181,7 @@ export function BottomBar({
           }}
         >
           Fullscreen
-        </button>
+        </button>}
         {stopped ? (
           <button type="button" className="btn primary execution-toggle" disabled={busy} onClick={onResume}>
             Resume execution
