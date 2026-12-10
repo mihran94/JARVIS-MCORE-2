@@ -10,7 +10,7 @@ import type {
   SystemStats,
   TaskView,
 } from './types';
-import { deriveCoreState, diskLoad, formatGpu, gpuLoad, localSnapshotGoal, matchLocalCommand, matchStudioConfirmation } from './derive';
+import { deriveCoreState, diskLoad, formatGpu, gpuLoad, localSystemStatusReply, localWorkflowGoal, matchLocalCommand, matchStudioConfirmation } from './derive';
 import { applyLook, loadLook, moduleOn, saveLook, type Look } from './design/look';
 import type { DockDrawerId } from './design/dock';
 import { CorePanel, Notice, TopBar } from './components/TopBar';
@@ -430,7 +430,7 @@ export default function App() {
       setTurns((current) => [...current, {
         id, prompt: text, reply: null, ...(source === 'voice' ? { source: 'microphone' as const } : {}),
       }]);
-      const snapshotGoal = localSnapshotGoal(text);
+      const workflowGoal = localWorkflowGoal(text);
       const reply = (message: string) => {
         setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, reply: message } : turn));
       };
@@ -602,7 +602,7 @@ export default function App() {
 
       void guarded(async () => {
         try {
-          if (chatMode && !snapshotGoal) {
+          if (chatMode && !workflowGoal) {
             if (!geminiReady) {
               reply('Gemini Chat is unavailable. Nothing was sent or queued. Select Task to use the local task planner.');
               return;
@@ -617,11 +617,11 @@ export default function App() {
             reply(response.text);
             return;
           }
-          if (attachmentsArmed && !snapshotGoal) {
+          if (attachmentsArmed && !workflowGoal) {
             reply('Select Gemini Chat with a verified Free tier key to send the staged files.');
             return;
           }
-          const result = await api.createTask(snapshotGoal ?? text, 'auto', source);
+          const result = await api.createTask(workflowGoal ?? text, 'auto', source);
           setSelectedTaskId(result.task.task_id);
           setSelectedTask(result);
           const pending = result.actions.filter((action) => action.status === 'proposed').length;
@@ -629,9 +629,13 @@ export default function App() {
           const tamil = result.task.locale === 'ta' || result.task.locale === 'tanglish';
           const french = result.task.locale === 'fr';
           const status = result.task.status;
+          const systemStatus = localSystemStatusReply(result);
           let message: string;
           let warned = true;
-          if (status === 'NEEDS_RECONCILIATION') {
+          if (systemStatus) {
+            warned = false;
+            message = systemStatus;
+          } else if (status === 'NEEDS_RECONCILIATION') {
             message = tamil ? 'செயல் நடந்ததா என்று உறுதியாகத் தெரியவில்லை. முதலில் சரிபாருங்கள்.'
               : french ? 'Le résultat est incertain. Vérifiez-le avant de réessayer.'
               : 'The outcome is uncertain. Check what happened before trying again.';
@@ -815,7 +819,7 @@ export default function App() {
           geminiReady={geminiReady}
           lastVoiceTurn={lastVoiceTurn}
           onCommand={(prompt) => {
-            if (localSnapshotGoal(prompt)) {
+            if (localWorkflowGoal(prompt)) {
               onSubmit(prompt, 'voice');
               return true;
             }

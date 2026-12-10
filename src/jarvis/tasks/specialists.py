@@ -12,6 +12,15 @@ from ..providers.base import PlannedAction, PlanRequest, PlanResult
 SNAPSHOT_TOOL = 'system.snapshot_report'
 SNAPSHOT_PROVIDER = 'local-workflow'
 SNAPSHOT_READS = ('system.stats', 'workspace.health')
+STATUS_TOOL = 'system.stats'
+STATUS_INTENT = 'local_system_status'
+_STATUS_GOALS = frozenset({
+    '/system-status',
+    'check my pc status',
+    'show my pc status',
+    'pc status sollu',
+    'கணினி நிலையைச் சொல்',
+})
 _SNAPSHOT_GOALS = frozenset({
     '/snapshot',
     'check my pc and save a verified system snapshot',
@@ -53,9 +62,13 @@ def specialist_for(tool_id: str) -> Specialist | None:
     return _SPECIALISTS.get(tool_id)
 
 
+def _goal_key(goal: str) -> str:
+    return ' '.join(normalise_text(goal).split()).rstrip('.!?')
+
+
 def snapshot_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult | None:
     """Recognise only an explicit owner utterance for this zero-network workflow."""
-    if ' '.join(normalise_text(request.goal).split()).rstrip('.!?') not in _SNAPSHOT_GOALS:
+    if _goal_key(request.goal) not in _SNAPSHOT_GOALS:
         return None
     if min(request.limits.max_actions, request.limits.max_tool_calls) < 3:
         return PlanResult(SNAPSHOT_PROVIDER, False, 'plan_too_large', reason='System snapshot requires three actions.')
@@ -74,3 +87,27 @@ def snapshot_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult | 
         actions.append(PlannedAction(action_id, tool_id, spec.version, args, spec.risk, target, spec.effects))
     return PlanResult(SNAPSHOT_PROVIDER, True, 'verified_system_snapshot', tuple(actions),
                       'Pinned local capability workflow; no model or network call.')
+
+
+def is_system_status_goal(goal: str) -> bool:
+    return _goal_key(goal) in _STATUS_GOALS
+
+
+def _status_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult:
+    if min(request.limits.max_actions, request.limits.max_tool_calls) < 1:
+        return PlanResult(SNAPSHOT_PROVIDER, False, 'plan_too_large', reason='System status requires one action.')
+    if not registry.known(STATUS_TOOL):
+        return PlanResult(SNAPSHOT_PROVIDER, False, 'tool_unavailable', reason='System status is unavailable.')
+    spec, _ = registry.get(STATUS_TOOL)
+    if spec.risk != 'R0' or spec.writes_file or spec.effects != ('read_local_system_stats',):
+        return PlanResult(SNAPSHOT_PROVIDER, False, 'tool_scope_changed', reason='System status tool is no longer read-only.')
+    action = PlannedAction(request.allocate_action_id(), STATUS_TOOL, spec.version, {},
+                           spec.risk, None, spec.effects)
+    return PlanResult(SNAPSHOT_PROVIDER, True, STATUS_INTENT, (action,),
+                      'Read-only local observation; no model, file write, or network call.')
+
+
+def local_workflow_plan(request: PlanRequest, registry: ToolRegistry) -> PlanResult | None:
+    if is_system_status_goal(request.goal):
+        return _status_plan(request, registry)
+    return snapshot_plan(request, registry)

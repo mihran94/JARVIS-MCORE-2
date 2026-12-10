@@ -26,7 +26,7 @@ from ..providers.router import ProviderRouter
 from ..storage.mapping import dumps, row_to_approval, row_to_evidence, row_to_proposal, row_to_result, row_to_task
 from ..storage.repositories import Repositories
 from ..tasks.models import ActionProposal, ActionStatus, Limits, TaskStatus
-from ..tasks.specialists import SNAPSHOT_PROVIDER, SNAPSHOT_READS, SNAPSHOT_TOOL, snapshot_plan, specialist_for
+from ..tasks.specialists import SNAPSHOT_PROVIDER, SNAPSHOT_READS, SNAPSHOT_TOOL, local_workflow_plan, specialist_for
 from ..tasks.state import (
     IN_FLIGHT,
     SAFE_TO_RESUME,
@@ -134,7 +134,7 @@ class Orchestrator:
             goal=goal, locale=locale, workspace=self.workspace, now=ts, limits=limits,
             allocate_action_id=lambda: new_id('act'), preferences=preferences, context=planner_context,
         )
-        local_workflow = snapshot_plan(request, self.policy.registry)
+        local_workflow = local_workflow_plan(request, self.policy.registry)
         plan = local_workflow if local_workflow is not None else self.router.plan(request)
         if local_workflow is None and any(action.tool_id == SNAPSHOT_TOOL for action in plan.actions):
             return self._block(task_id, 'workflow_only_tool', 'This tool requires a pinned system snapshot workflow.')

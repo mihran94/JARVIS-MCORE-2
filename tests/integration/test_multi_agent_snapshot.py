@@ -148,3 +148,34 @@ def test_verified_snapshot_and_approval_survive_restart_without_replay(data_root
         assert app.orchestrator.get_task(task_id)['actions'][-1]['result']['output']['sha256'] == checksum
         with pytest.raises(InvalidState):
             app.orchestrator.run(task_id)
+
+
+@pytest.mark.parametrize('goal', ['/system-status', 'Check my PC status?', 'PC status sollu!', 'கணினி நிலையைச் சொல்'])
+def test_local_status_runs_one_verified_observation_without_model_or_file(api_client, app, monkeypatch, goal):
+    def forbidden(*args, **kwargs):
+        pytest.fail('A local status check must not call a model')
+
+    monkeypatch.setattr(app.orchestrator.router, 'plan', forbidden)
+    client, csrf = api_client
+    before = set(app.workspace.iterdir())
+    response = request(client, csrf, '/api/tasks', {'goal': goal, 'locale': 'auto'})
+    assert response.status_code == 201
+    value = response.json()
+    assert value['task']['status'] == 'SUCCEEDED'
+    assert value['task']['provider_id'] == 'local-workflow'
+    action, = value['actions']
+    assert action['tool_id'] == 'system.stats'
+    assert action['risk'] == 'R0' and not action['approvals']
+    assert any(item['verifier'] == 'system.stats/1' and item['result'] == 'pass' for item in action['evidence'])
+    assert action['result']['output']['stats']['logical_cpus'] >= 1
+    assert set(app.workspace.iterdir()) == before
+
+
+def test_local_status_respects_stop_and_does_not_partial_run_compound_requests(api_client, app):
+    client, csrf = api_client
+    app.orchestrator.emergency_stop()
+    assert request(client, csrf, '/api/tasks', {'goal': '/system-status'}).status_code >= 400
+    app.orchestrator.emergency_resume()
+    result = request(client, csrf, '/api/tasks', {'goal': 'Check my PC status and email it'}).json()
+    assert result['task']['status'] == 'BLOCKED'
+    assert not result['actions']

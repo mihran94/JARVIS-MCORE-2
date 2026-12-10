@@ -660,3 +660,30 @@ it('opens and closes the news tray without losing the core or execution controls
   expect(core).toHaveAttribute('data-news-open', 'false');
   expect(within(core).queryByRole('heading', { name: 'World News' })).not.toBeInTheDocument();
 });
+
+it('routes a registered PC status phrase locally even with Gemini Chat selected', async () => {
+  const calls = stubFetch({
+    '/api/gemini/status': { ready: true, last_voice_turn: null },
+    '/api/tasks': {
+      task: { task_id: 'status-task', goal: 'pc status sollu', locale: 'tanglish',
+        provider_id: 'local-workflow', status: 'SUCCEEDED' },
+      actions: [{
+        action_id: 'system-action', status: 'succeeded', tool_id: 'system.stats', tool_version: '1',
+        seq: 1, risk: 'R0', effects: ['read_local_system_stats'], expires_at: Date.now() / 1000 + 60,
+        typed_args: {}, evidence: [{ evidence_id: 'e1', verifier: 'system.stats/1', result: 'pass' }],
+        approvals: [], action_hash: 'fixture-hash',
+        result: { status: 'succeeded', output: { stats: { cpu_percent: 32, ram_percent: 48, disk_free_bytes: 4096 } } },
+      }],
+      audit: [],
+    },
+  });
+  render(<App />);
+  const mode = await screen.findByRole('combobox', { name: 'Command mode' });
+  await waitFor(() => expect(mode).toHaveValue('chat'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command or goal' }), {
+    target: { value: 'Hi Jarvis, PC status sollu!' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect((await screen.findAllByText(/கணினி நிலை · CPU 32.0 % · RAM 48.0 % · காலி இடம் 4.0 KiB/)).length).toBeGreaterThan(0);
+  expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/tasks']);
+});

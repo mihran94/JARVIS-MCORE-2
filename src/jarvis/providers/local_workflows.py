@@ -26,6 +26,6 @@ class LocalWorkflowProvider:
     def plan(self, request: PlanRequest) -> PlanResult:
         return PlanResult(
             self.provider_id, False, 'planner_not_configured',
-            reason='No task model selected. Try /snapshot for an approved local workflow, '
+            reason='No task model selected. Try /system-status or /snapshot, '
                    'or explicitly choose an installed Ollama model for general planning.',
         )

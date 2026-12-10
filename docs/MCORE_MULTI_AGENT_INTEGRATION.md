@@ -60,3 +60,15 @@ read is active and confirm Resume has not replayed the writer. Separately test a
 Notepad save/file readback; test a disposable browser page with a known approved destination;
 verify acoustic wake, language and speaker playback only after explicit mic and provider
 consent. Record actual Windows, browser, model and provider versions and negative results.
+
+
+## Read-only system status workflow
+
+The same local routing boundary now accepts `/system-status` plus exact
+English, Tamil and Tanglish phrases (e.g. `PC status sollu`).
+The authenticated HUD API executes exactly one pinned R0 system observation
+and returns measured CPU, memory and disk data with evidence. There is no
+model request, report file, or desktop action. Typed commands use this path
+even when Gemini Chat is selected. `/snapshot` still requires explicit approval
+before it writes a report. A compound request is not partially executed.
+This does not certify live microphone recognition or playback.

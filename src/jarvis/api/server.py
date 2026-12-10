@@ -32,6 +32,7 @@ from ..integrations.transports import NewsHttpTransport
 from ..memory.models import MemoryCategory, MemoryItem, MemoryStatus
 from ..providers.coding_draft import CODING_PROVIDERS, CodingDraft, CodingDraftGate
 from ..studio_episode import check_studio_episode, load_studio_recipe, prepare_studio_episode
+from ..tasks.specialists import SNAPSHOT_PROVIDER, STATUS_TOOL, is_system_status_goal
 from ..voice.language import detect_language
 from ..voice_console import voice_doctor
 from ..voice_console import voice_turn as run_voice_turn
@@ -754,6 +755,15 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
         if locale == 'auto':
             locale = detect_language(body.goal).language or 'en'
         result = app.orchestrator.submit(body.goal, locale=locale, source=body.source)
+        task = result['task']
+        actions = result['actions']
+        # Auto-run only the exact, server-pinned R0 observation. File reports,
+        # provider plans and mixed requests retain the existing review flow.
+        if (is_system_status_goal(body.goal) and task['provider_id'] == SNAPSHOT_PROVIDER
+                and task['status'] == 'QUEUED' and len(actions) == 1
+                and actions[0]['tool_id'] == STATUS_TOOL and actions[0]['risk'] == 'R0'
+                and actions[0]['effects'] == ['read_local_system_stats']):
+            result = app.orchestrator.run(task['task_id'])
         hub.publish({'type': 'task_updated', 'task_id': result['task']['task_id'], 'time': now()})
         return result
 
