@@ -13,6 +13,15 @@ import {
   type Look,
 } from '../design/look';
 
+// Original Mark LVIII accent names and values, FatihMakes © 2026, CC BY-NC 4.0.
+// Adapted from gui/look.py into M-CORE's existing contrast-checked LOOK editor.
+// https://github.com/FatihMakes/Mark-LVIII/blob/87ae1c6c50acbbee19020fe646b0f04512a70635/gui/look.py#L437-L439
+// https://creativecommons.org/licenses/by-nc/4.0/
+const MARK_ACCENTS = [
+  ['Cyan', '#00d4ff'], ['Ice', '#8fe3ff'], ['Emerald', '#00ffa3'],
+  ['Gold', '#ffc233'], ['Crimson', '#ff3b5c'], ['Violet', '#a879ff'], ['White', '#d8e6ee'],
+] as const;
+
 interface LookSettingsProps {
   look: Look;
   /** The operating system's motion preference. It is the ceiling, never a suggestion. */
@@ -115,6 +124,22 @@ export function LookSettings({ look, prefersReducedMotion, onChange }: LookSetti
             </p>
           </div>
         )}
+      </fieldset>
+
+      <fieldset className="look-field">
+        <legend>Mark 58 accents</legend>
+        <div className="chip-row">
+          {MARK_ACCENTS.map(([label, colour]) => (
+            <button type="button" className="chip" key={colour}
+              aria-pressed={look.palette === 'custom' && look.accent.toLowerCase() === colour}
+              disabled={!checkAccent(colour).ok}
+              onClick={() => update({ palette: 'custom', accent: colour })}>
+              <span className="look-swatch" style={{ background: colour }} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted">Original accents by FatihMakes · CC BY-NC 4.0</p>
       </fieldset>
 
       <fieldset className="look-field">

@@ -17,6 +17,7 @@ import { CorePanel, Notice, TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
 import { TaskDetail } from './components/TaskDetail';
+import { MainAgentStatus } from './components/MainAgentStatus';
 import { ChatTranscript, type ChatTurn } from './components/ChatTranscript';
 import { VoiceDialog } from './components/VoiceDialog';
 import { BottomBar } from './components/BottomBar';
@@ -895,6 +896,8 @@ export default function App() {
           {moduleOn(look.modules, 'tasks') && (
           <section className="panel mission-panel" data-hud-index="03" data-hud-side="left" aria-label="Mission Control">
           <h2>Tasks</h2>
+          <MainAgentStatus tasks={status?.tasks ?? []} current={selectedTask}
+            connected={connected} stopped={!!status?.stopped || stopPending} onInspect={setSelectedTaskId} />
           <label className="current-work">Current work
             <select aria-label="Current work" value={selectedTaskId ?? ''} onChange={(event) => setSelectedTaskId(event.target.value || null)}>
               <option value="">Select a task</option>

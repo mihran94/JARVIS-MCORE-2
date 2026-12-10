@@ -369,10 +369,10 @@ describe('disconnect, reconnect and long content', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tasks & system' }));
-    const queue = document.querySelector('.list.tasks');
-    expect(queue?.querySelectorAll('li').length).toBe(30);
-    expect(screen.getByText(`${long} #0`)).toBeInTheDocument();
-    expect(screen.getByText(`${long} #29`)).toBeInTheDocument();
+    const queue = document.querySelector<HTMLElement>('.list.tasks')!;
+    expect(queue.querySelectorAll('li')).toHaveLength(30);
+    expect(within(queue).getByText(`${long} #0`)).toBeInTheDocument();
+    expect(within(queue).getByText(`${long} #29`)).toBeInTheDocument();
   });
 });
 
