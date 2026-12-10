@@ -77,7 +77,7 @@ def attach_creative(parent, root, client, request, write, is_enabled, *, colours
     tabs = ttk.Notebook(parent)
     tabs.pack(fill='both', expand=True, pady=(6, 0))
     overview, projects, captions = (ttk.Frame(tabs, padding=8) for _ in range(3))
-    for label, page in zip(('Overview', 'Projects', 'Captions'), (overview, projects, captions)):
+    for label, page in zip(('Overview', 'Projects', 'Captions'), (overview, projects, captions), strict=False):
         tabs.add(page, text=label)
 
     def text_widget(page, height, editable=False):

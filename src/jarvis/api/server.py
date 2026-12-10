@@ -1418,6 +1418,7 @@ def create_app(app: App, *, port: int = 8765, serve_hud: bool = True) -> FastAPI
     @api.post('/api/voice/local-dictation/{token}/listen')
     def listen_local_dictation(token: str, request: Request, language: str = 'ta') -> dict[str, Any]:
         from functools import partial
+
         from ..offline.local_speech import LANGUAGES
         from ..offline.local_wake import dictate_once
         if serve_hud or not local_audio_active or language not in LANGUAGES:

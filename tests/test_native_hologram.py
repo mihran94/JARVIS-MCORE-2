@@ -1,5 +1,5 @@
 from math import isfinite, tau
-import pytest
+
 from jarvis.native_hologram import reactor_segments
 
 
@@ -16,5 +16,6 @@ def test_reactor_spin_changes_geometry_and_wraps():
     assert a != b
     c = reactor_segments(.2 + tau, 24)
     # Rounded multisets avoid changing relative sort order of symmetric edges.
-    values = lambda seq: sorted(tuple(round(v, 7) for v in (z, *p, *q)) for z, p, q in seq)
+    def values(seq):
+        return sorted(tuple(round(v, 7) for v in (z, *p, *q)) for z, p, q in seq)
     assert values(a) == values(c)

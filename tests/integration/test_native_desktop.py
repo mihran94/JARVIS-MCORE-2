@@ -2,8 +2,8 @@ import sys
 
 from jarvis import desktop, native_desktop
 from jarvis.app import App
-from jarvis.native_workspace import disk_percent, reminder_request
 from jarvis.native_operations import describe_companion, mission_payload
+from jarvis.native_workspace import disk_percent, reminder_request
 
 
 def test_native_review_omits_expired_or_nonwaiting_actions():
@@ -82,8 +82,9 @@ def test_native_local_dictation_is_one_shot_cancellable_and_offline(tmp_path, mo
     from pathlib import Path
 
     import pytest
-    from jarvis.offline import local_wake
+
     from jarvis.api import server
+    from jarvis.offline import local_wake
 
     if sys.platform != 'win32':
         pytest.skip('Native Windows shell requires Windows')

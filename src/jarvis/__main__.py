@@ -8,9 +8,9 @@ through the same policy engine, approval service and tool broker as the API.
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 

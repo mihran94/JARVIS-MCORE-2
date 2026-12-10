@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import sys
 import unicodedata
+from contextlib import suppress
 from pathlib import PureWindowsPath
 
 _DROP_FILES = 0x0233
@@ -32,6 +33,7 @@ def attach_file_drop(widget, receive):
 
     import ctypes as c
     from ctypes import wintypes as w
+    from tkinter import TclError
 
     shell = c.WinDLL('shell32', use_last_error=True)
     controls = c.WinDLL('comctl32', use_last_error=True)
@@ -75,11 +77,9 @@ def attach_file_drop(widget, receive):
         finally:
             if wp:
                 finish(wp)
-        try:
-            # Keep Tk work out of the native window callback.
+        # Keep Tk work out of the native window callback.
+        with suppress(RuntimeError, TclError):
             widget.after_idle(lambda: receive(paths) if attached else None)
-        except RuntimeError:
-            pass
         return 0
 
     if not install(handle, dispatch, 1, 0):

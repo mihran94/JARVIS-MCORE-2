@@ -1,6 +1,7 @@
 """Native Windows M-CORE interface. Uses the existing authenticated local API."""
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -102,8 +103,8 @@ DEFAULT_NATIVE_PALETTE = {
 
 def show(port: int, token: str) -> None:
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
     from datetime import datetime
+    from tkinter import filedialog, messagebox, ttk
 
     client = NativeClient(port, token)
     root = tk.Tk()
@@ -179,7 +180,7 @@ def show(port: int, token: str) -> None:
         resource_meter.pack(anchor='w')
         def draw_resources(values):
             resource_meter.delete('all')
-            for (name, value), (x, y) in zip(values, ((28, 27), (85, 27), (28, 84))):
+            for (name, value), (x, y) in zip(values, ((28, 27), (85, 27), (28, 84)), strict=False):
                 r = 19
                 bounds = (x-r, y-r, x+r, y+r)
                 resource_meter.create_oval(*bounds, outline=palette['BORDER'], width=3)
@@ -195,7 +196,8 @@ def show(port: int, token: str) -> None:
     core_canvas = None
     motion = tk.StringVar(value='Full')
     core_colour = tk.StringVar(value='Cyan')
-    wave_source = lambda: ()
+    def wave_source():
+        return ()
     mic_peaks = ()
     mic_listening = False
 
@@ -276,7 +278,7 @@ def show(port: int, token: str) -> None:
     tabset.pack(fill='both', expand=True)
     tasks, camera, activity, settings, plugins, voice_panel, creative = (ttk.Frame(tabset, padding=10) for _ in range(7))
     for label, panel in zip(('Tasks', 'Camera', 'Activity', 'Settings', 'Plugins', 'Voice', 'Creative'),
-                            (tasks, camera, activity, settings, plugins, voice_panel, creative)):
+                            (tasks, camera, activity, settings, plugins, voice_panel, creative), strict=False):
         tabset.add(panel, text=label)
     ttk.Label(tasks, text='TASKS', font=('Segoe UI', 13, 'bold')).pack(anchor='w')
     tasklist = ttk.Treeview(tasks, columns=('status',), show='tree headings', selectmode='browse', height=7)
@@ -668,7 +670,8 @@ def show(port: int, token: str) -> None:
     run_button = ttk.Button(review_row, text='Run task', command=run_selected, state='disabled')
     run_button.pack(side='left', padx=5)
     camera_stop = voice_refresh = voice_mute = lambda: None
-    voice_stop = lambda **_options: None
+    def voice_stop(**_options):
+        return None
     try:
         from .native_camera import attach_camera
         camera_stop = attach_camera(camera, root, enabled)
@@ -840,7 +843,5 @@ def show(port: int, token: str) -> None:
     try:
         root.mainloop()
     finally:
-        try:
+        with contextlib.suppress(Exception):
             client.call('/api/auth/logout', {})
-        except Exception:
-            pass

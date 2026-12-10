@@ -1,6 +1,6 @@
 """Python desktop panels backed by the existing authenticated local API."""
-from datetime import datetime
 import math
+from datetime import datetime
 
 
 def reminder_request(title, minutes, now):
@@ -101,7 +101,8 @@ def attach_workspace(notebook, client, request, write, is_enabled, *, colours=No
     def list_notes(search=False):
         term = value.get().strip() if search else ''
         path, body = ('/api/memory/notes/search', {'query': term}) if term else ('/api/memory/notes', None)
-        formatter = lambda data: '\n\n'.join(str(row.get('content', '')) for row in data.get('items', [])) or 'No notes found.'
+        def formatter(data):
+            return '\n\n'.join(str(row.get('content', '')) for row in data.get('items', [])) or 'No notes found.'
         request(lambda: client.call(path, body), show_if_current(memory, memory_text, formatter), put_error(memory_text))
 
     def save_note():

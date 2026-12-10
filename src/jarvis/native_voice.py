@@ -1,17 +1,17 @@
 """Owner-controlled, single-turn Gemini Live for the Windows native shell."""
 from __future__ import annotations
 
-from array import array
 import base64
 import binascii
 import ctypes
 import io
 import queue
 import threading
-from time import monotonic
 import uuid
 import wave
+from array import array
 from ctypes import wintypes
+from time import monotonic
 
 STATUS_PATH = '/api/gemini/status'
 DEVICES_PATH = '/api/voice/devices'

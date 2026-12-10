@@ -9,7 +9,6 @@ import pytest
 
 from jarvis import native_voice
 
-
 READY = {'ready': True, 'readiness': 'local_record_matched', 'tier': 'free'}
 
 

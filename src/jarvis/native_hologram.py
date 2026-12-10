@@ -34,7 +34,7 @@ def reactor_segments(spin, samples=36):
         lon = index * tau / 8
         lines.append([project(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon))
                       for lat in (-pi/2 + j*pi/(samples//2) for j in range(samples//2 + 1))])
-    edges = [((a[2]+b[2])/2, a[:2], b[:2]) for line in lines for a, b in zip(line, line[1:])]
+    edges = [((a[2]+b[2])/2, a[:2], b[:2]) for line in lines for a, b in zip(line, line[1:], strict=False)]
     return sorted(edges)
 
 

@@ -1,5 +1,4 @@
 """Native mission tracking and bounded companion review."""
-from time import time
 from urllib.parse import quote
 
 
