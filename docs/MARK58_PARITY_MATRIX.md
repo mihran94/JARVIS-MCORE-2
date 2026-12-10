@@ -432,3 +432,26 @@ from a screenshot of the running app.
 
 The commands, the changed files and the exact test counts are in the delivery report for
 this slice.
+
+## PR #12: Subsequent M-CORE implementation
+
+Reference pinned to [the Mark LVIII README at 87ae1c6](https://github.com/FatihMakes/Mark-LVIII/blob/87ae1c6c50acbbee19020fe646b0f04512a70635/readme.md).
+The section-by-section inventory above is a comparison, not release acceptance.
+Do not infer that a reference capability or Academy-only plugin has shipped
+from its appearance in the README.
+
+- **Voice and devices:** Gemini remains the default voice transport subject to
+  owner consent and the free-tier gate. M-CORE now offers an explicit reported
+  Gemini microphone in Settings, shares the selection with the local check
+  and live turn, and refuses to substitute another mic if it is missing.
+  F4 blocks acquisition until unmuted; unmuting never starts capture. A
+  completed WAV is the fallback when streamed PCM could not play.
+- **HUD and execution:** Native CMD startup uses local workflows, not the
+  mock. The core has a collapsible cached news tray and Tasks shows actual
+  Main Agent evidence. System status and approved snapshot are independent
+  local workflows, not arbitrary task automation.
+- **Remaining acceptance:** real Tamil/Tanglish capture and speaker output,
+  headset removal on Windows, local wake and hold-to-talk, broader window and
+  app control, offline STT/TTS, remote companion, biometric lock, advanced
+  research, routines, and the optional external plugins retain their separate
+  readiness and permission gates. No extra model, runtime or plugin was imported.

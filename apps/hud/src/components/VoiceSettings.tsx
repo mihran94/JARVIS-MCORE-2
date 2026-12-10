@@ -4,11 +4,14 @@ import { api } from '../api';
 // Keep the local Gemini check and the actual voice turn on the same input selection rule.
 const DEVICE_KEY = 'jarvis.voice.input-device';
 type DeviceReport = Awaited<ReturnType<typeof api.audioDevices>>;
-export function preferredMicrophone(report: DeviceReport) {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem(DEVICE_KEY); } catch { /* Storage is optional. */ }
-  return report.devices.find(item => item.device_id === saved)
-    ?? report.devices.find(item => item.device_id === report.preferred_input) ?? report.devices[0] ?? null;
+export function savedMicrophoneId(): string {
+  try { return localStorage.getItem(DEVICE_KEY) ?? ''; } catch { return ''; }
+}
+
+export function preferredMicrophone(report: DeviceReport, saved = savedMicrophoneId()) {
+  // A missing explicitly chosen headset is not permission to use another mic.
+  if (saved) return report.devices.find(item => item.device_id === saved) ?? null;
+  return report.devices.find(item => item.device_id === report.preferred_input) ?? report.devices[0] ?? null;
 }
 
 type TestKind = 'mic' | 'speaker' | 'gemini';
@@ -22,6 +25,8 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
   const [status, setStatus] = useState('');
   const [level, setLevel] = useState(0);
   const [gemini, setGemini] = useState<GeminiInput>({kind: 'loading'});
+  const [deviceReport, setDeviceReport] = useState<DeviceReport | null>(null);
+  const [chosenInput, setChosenInput] = useState(savedMicrophoneId);
   const current = useRef<AudioTest | null>(null);
   const stop = () => { const test = current.current; current.current = null; test?.close(); };
   useEffect(() => {
@@ -41,7 +46,7 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled) { setGemini({kind: 'loading'}); return; }
+    if (!enabled) { setDeviceReport(null); setGemini({kind: 'loading'}); return; }
     let live = true;
     let version = 0;
     const refresh = () => {
@@ -49,10 +54,11 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
       setGemini({kind: 'loading'});
       void api.audioDevices().then(report => {
         if (!live || expected !== version) return;
+        setDeviceReport(report);
         const device = preferredMicrophone(report);
         setGemini(device ? {kind: 'ready', device} : {kind: 'missing'});
       }).catch(() => {
-        if (live && expected === version) setGemini({kind: 'unavailable'});
+        if (live && expected === version) { setDeviceReport(null); setGemini({kind: 'unavailable'}); }
       });
     };
     refresh();
@@ -60,6 +66,22 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
     media?.addEventListener?.('devicechange', refresh);
     return () => { live = false; media?.removeEventListener?.('devicechange', refresh); };
   }, [enabled]);
+
+  const selectInput = (id: string) => {
+    if (!enabled || current.current || !deviceReport ||
+        (id && !deviceReport.devices.some(device => device.device_id === id))) return;
+    try {
+      if (id) localStorage.setItem(DEVICE_KEY, id);
+      else localStorage.removeItem(DEVICE_KEY);
+    } catch {
+      setStatus('Microphone choice was not saved. Current input is unchanged.');
+      return;
+    }
+    setChosenInput(id);
+    const device = preferredMicrophone(deviceReport, id);
+    setGemini(device ? {kind: 'ready', device} : {kind: 'missing'});
+    setStatus('Input choice saved. Capture starts only when you click Mic or Test.');
+  };
 
   const checkGeminiInput = async () => {
     if (!enabled || gemini.kind !== 'ready' || current.current) return;
@@ -157,9 +179,22 @@ export function VoiceSettings({ enabled }: { enabled: boolean }) {
         <strong>Gemini input (local check)</strong>
         <div className="muted">{!enabled ? 'Unavailable while voice controls are paused.' :
           gemini.kind === 'ready' ? gemini.device.name :
-          gemini.kind === 'missing' ? 'No JARVIS microphone available. The Windows test does not check this input.' :
+          gemini.kind === 'missing' ? (chosenInput ? 'Selected microphone unavailable. Reconnect it or choose another.'
+            : 'No JARVIS microphone available. The Windows test does not check this input.') :
           gemini.kind === 'unavailable' ? 'Could not list JARVIS microphones.' : 'Finding JARVIS microphones…'}</div>
       </div>
+      {enabled && deviceReport && (deviceReport.devices.length > 0 || chosenInput) && (
+        <label>Gemini microphone
+          <select aria-label="Gemini microphone" value={chosenInput}
+            disabled={active !== null || gemini.kind === 'loading'}
+            onChange={(event) => selectInput(event.target.value)}>
+            <option value="">Automatic input</option>
+            {chosenInput && !deviceReport.devices.some(item => item.device_id === chosenInput) &&
+              <option value={chosenInput} disabled>Selected microphone unavailable</option>}
+            {deviceReport.devices.map(item => <option key={item.device_id} value={item.device_id}>{item.name}</option>)}
+          </select>
+        </label>
+      )}
       <button className="btn small" type="button" aria-label="Test Gemini input locally"
         disabled={!enabled || gemini.kind !== 'ready' || active !== null}
         onClick={() => void checkGeminiInput()}>Test</button>

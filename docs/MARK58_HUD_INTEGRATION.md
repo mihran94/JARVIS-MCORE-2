@@ -25,3 +25,12 @@ selections. It does not change rights in any past version or third-party code.
 See [the parity matrix](MARK58_PARITY_MATRIX.md) for the broader comparison.
 These changes do not port Mark's PyQt entry point or establish full parity
 with its voice, desktop, security, or companion workflows.
+
+## Voice controls
+
+F4 applies to the actual voice session and blocks a fresh microphone turn
+while muted. An in-flight turn can report closing or closure unconfirmed;
+only the backend acknowledgement confirms closure. Unmuting does not restart
+capture. Speaker mute also silences the local studio readback. A completed
+Gemini WAV can play if no streamed PCM was playable. These safeguards do not
+establish live Gemini audio or wake-word acceptance on the owner's PC.

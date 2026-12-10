@@ -694,7 +694,7 @@ export default function App() {
   // or not, and neither fires while the owner is typing into a field.
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       if (event.key === 'F4') {
@@ -818,7 +818,7 @@ export default function App() {
           onPhase={setVoicePhase}
           geminiReady={geminiReady}
           lastVoiceTurn={lastVoiceTurn}
-          onCommand={(prompt) => {
+          onCommand={(prompt, allowSpokenReply) => {
             if (localWorkflowGoal(prompt)) {
               onSubmit(prompt, 'voice');
               return true;
@@ -841,7 +841,7 @@ export default function App() {
               studioVoicePending.current = Date.now() + 60_000;
               const understood = 'காவலன் clips-ஐ cached downloads-லிருந்து தேவைப்பட்டால் மீட்டெடுத்து, தமிழ் SRT file இல்லையென்றால் உருவாக்குவேன். CapCut draft-ஐ edit அல்லது export செய்ய மாட்டேன்.';
               reply(`${understood} சரி என்றால் Mic அழுத்தி “காவலன் உறுதி” என்று சொல்லுங்கள் அல்லது chat-ல் தட்டச்சு செய்யுங்கள்.`);
-              speakStudioReadback(`${understood} தயவுசெய்து உறுதி செய்யுங்கள்.`);
+              if (allowSpokenReply) speakStudioReadback(`${understood} தயவுசெய்து உறுதி செய்யுங்கள்.`);
             } else if (command) {
               reply(command.message);
               const isWorkspace = command.kind === 'show-tool-report' || command.kind === 'open-computer-use';
@@ -858,6 +858,7 @@ export default function App() {
           stopPending={stopPending}
           dock={audioDock}
           interruptRequest={voiceInterrupt}
+          muted={voiceMuted}
           onSessionChange={setVoiceSessionActive}
         />
         <BottomBar
@@ -957,7 +958,8 @@ export default function App() {
               tone: connected ? 'ok' : 'muted',
             },
             {
-              label: voiceMuted ? 'MIC · MUTED' : voiceSessionActive ? 'MIC · LIVE' : 'MIC · READY',
+              label: voiceMuted ? (voiceSessionActive ? 'MIC · MUTE REQUESTED' : 'MIC · MUTED')
+                : voiceSessionActive ? 'MIC · LIVE' : 'MIC · READY',
               tone: voiceMuted ? 'warn' : voiceSessionActive ? 'ok' : 'muted',
             },
             { label: `PROTOCOL · ${status?.version ?? '—'}`, tone: 'accent' },
@@ -1025,7 +1027,7 @@ export default function App() {
           memoryQuery={settingsSection === 'memory' ? memoryQuery : ''}
           attachmentPanel={<AttachmentPanel attachments={attachments} armed={attachmentsArmed}
             onChange={setAttachments} onArmed={setAttachmentsArmed} />}
-          devicesEnabled={devicesAvailable && !voiceSessionActive}
+          devicesEnabled={devicesAvailable && !voiceSessionActive && !voiceMuted}
           voiceControlsRef={setVoiceSettingsDock}
           showToolReport={workspaceView === 'overview'}
           look={look}

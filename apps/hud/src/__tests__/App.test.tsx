@@ -687,3 +687,24 @@ it('routes a registered PC status phrase locally even with Gemini Chat selected'
   expect((await screen.findAllByText(/கணினி நிலை · CPU 32.0 % · RAM 48.0 % · காலி இடம் 4.0 KiB/)).length).toBeGreaterThan(0);
   expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/tasks']);
 });
+
+it('connects the F4 shortcut to the actual voice controls and never opens Mic on unmute', async () => {
+  const calls = stubFetch({
+    '/api/gemini/status': { ready: true, last_voice_turn: null },
+    '/api/voice/devices': { devices: [{ device_id: 'test-mic', name: 'Test mic' }], preferred_input: 'test-mic' },
+  });
+  render(<App />);
+  await screen.findByText('IDLE');
+  act(() => FakeSocket.latest.dispatchEvent(new Event('open')));
+  const mic = await screen.findByRole('button', { name: 'Mic' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  fireEvent.keyDown(window, { key: 'F4' });
+  expect(mic).toBeDisabled();
+  expect(mic).toHaveTextContent('Muted');
+  fireEvent.keyDown(window, { key: 'F4', repeat: true });
+  expect(mic).toBeDisabled();
+  fireEvent.keyDown(window, { key: 'F4' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  expect(mic).toHaveTextContent('Off');
+  expect(calls.mock.calls.some(([url, init]) => url === '/api/gemini/turn' && init?.method === 'POST')).toBe(false);
+});

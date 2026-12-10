@@ -22,7 +22,7 @@ interface VoiceDialogProps {
   onSessionChange?: (active: boolean) => void;
   onSettings?: () => void;
   onPhase?: (phase: CoreState | null) => void;
-  onCommand?: (transcript: string) => boolean;
+  onCommand?: (transcript: string, allowSpokenReply: boolean) => boolean;
   onReply?: (prompt: string, reply: string, replyDelayMs?: number) => void;
 }
 
@@ -40,6 +40,10 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
   const mounted = useRef(true);
   const [devices, setDevices] = useState<{device_id: string; name: string}[]>([]);
   const [device, setDevice] = useState('');
+  const [checkingInput, setCheckingInput] = useState(true);
+  const inputPending = useRef(true);
+  const actualInput = useRef('');
+  actualInput.current = device;
   const [busy, setBusy] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
   const [message, setMessage] = useState('Select Mic to start. Speak in Tamil, Tanglish or English.');
@@ -48,6 +52,8 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
   const [repliesMuted, setRepliesMuted] = useState(false);
   const [commandsOnly, setCommandsOnly] = useState(false);
   const repliesMutedRef = useRef(false);
+  const ownerMute = useRef(muted);
+  ownerMute.current = muted;
   const [autoPlayReply, setAutoPlayReply] = useState(false);
   const [phase, setPhase] = useState('Microphone closed');
 
@@ -70,7 +76,7 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
     sequence.current++;
     window.clearInterval(poll.current);
     closeSpeaker();
-    if (commandsOnly) window.speechSynthesis?.cancel();
+    window.speechSynthesis?.cancel();
     if (player.current) {
       player.current.pause();
       player.current.removeAttribute('src');
@@ -88,19 +94,23 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
         active.current = false;
         if (mounted.current) {
           onSessionChange?.(false);
-          setClosureUnknown(false); setPhase('Muted'); setMessage('Muted. Capture closed and output discarded.');
+          setClosureUnknown(false);
+          setPhase(ownerMute.current ? 'Muted' : 'Microphone closed');
+          setMessage('Capture closed and output discarded. Select Mic to start a fresh turn.');
         }
       }).catch(() => {
         if (mounted.current) { setClosureUnknown(true); setPhase('Closure unconfirmed'); setMessage('Mic closure unconfirmed. Retry Interrupt or use Emergency stop.'); }
       }).finally(() => { cancelling.current = false; if (mounted.current) setBusy(false); });
     } else {
-      setBusy(false); setPhase('Microphone closed'); setMessage('Select Mic to start again.');
+      setBusy(false);
+      setPhase(ownerMute.current ? 'Muted' : 'Microphone closed');
+      setMessage(ownerMute.current ? 'Muted. Select F4 to unmute.' : 'Select Mic to start again.');
     }
   };
 
   useEffect(() => {
     if ((!enabled || !geminiReady || stopped || stopPending) &&
-        (liveSession.current || active.current || player.current)) mute();
+        (liveSession.current || active.current || player.current || window.speechSynthesis?.speaking)) mute();
   }, [enabled, geminiReady, stopped, stopPending]);
 
   useEffect(() => {
@@ -112,10 +122,6 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
   useEffect(() => {
     if (muted) {
       mute();
-      if (mounted.current) {
-        setPhase('Muted');
-        setMessage('Muted. Capture closed and output discarded.');
-      }
       return;
     }
     if (mounted.current && phase === 'Muted') {
@@ -130,6 +136,7 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
     sequence.current++;
     window.clearInterval(poll.current);
     closeSpeaker();
+    window.speechSynthesis?.cancel();
     player.current?.pause();
     if (active.current && !cancelling.current) {
       void api.cancelGemini(turnId.current).catch(() => undefined);
@@ -137,19 +144,46 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
   }; }, []);
 
   useEffect(() => {
-    if (!geminiReady || !enabled) return;
+    if (!geminiReady || !enabled) {
+      setDevice('');
+      setDevices([]);
+      inputPending.current = true;
+      setCheckingInput(true);
+      return;
+    }
     let live = true;
-    void api.audioDevices().then((report) => {
-      if (!live) return;
-      setDevices(report.devices);
-      setDevice(preferredMicrophone(report)?.device_id ?? '');
-    }).catch(() => { if (live) setMessage('Microphone enumeration unavailable.'); });
-    return () => { live = false; };
+    let version = 0;
+    const refresh = () => {
+      const expected = ++version;
+      inputPending.current = true;
+      setCheckingInput(true);
+      void api.audioDevices().then((report) => {
+        if (!live || expected !== version) return;
+        const next = preferredMicrophone(report)?.device_id ?? '';
+        if (next !== actualInput.current && (liveSession.current || active.current)) mute();
+        setDevices(report.devices);
+        setDevice(next);
+        inputPending.current = false;
+        setCheckingInput(false);
+      }).catch(() => {
+        if (!live || expected !== version) return;
+        if (liveSession.current || active.current) mute();
+        setDevices([]);
+        setDevice('');
+        inputPending.current = false;
+        setCheckingInput(false);
+        setMessage('Microphone enumeration unavailable.');
+      });
+    };
+    refresh();
+    const media = navigator.mediaDevices;
+    media?.addEventListener?.('devicechange', refresh);
+    return () => { live = false; media?.removeEventListener?.('devicechange', refresh); };
   }, [geminiReady, enabled]);
 
   const talk = async () => {
-    if (!mounted.current || !liveSession.current || !enabled || !geminiReady || stopped || stopPending ||
-        active.current || cancelling.current || closureUnknown || !device) return;
+    if (!mounted.current || !liveSession.current || !enabled || !geminiReady || stopped || stopPending || ownerMute.current ||
+        active.current || cancelling.current || closureUnknown || inputPending.current || !device) return;
     const id = ++sequence.current;
     active.current = true;
     const requestId = crypto.randomUUID();
@@ -168,7 +202,7 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
     const readProgress = async () => {
       const readAudio = playback && !playback.stopped && !repliesMutedRef.current;
       const report = await api.geminiStatus(readAudio ? requestId : undefined, offset);
-      if (!active.current || sequence.current !== id) return false;
+      if (!active.current || sequence.current !== id || ownerMute.current) return false;
       const part = report.reply_audio;
       if (part?.interrupted) playback?.stop();
       if (part?.pcm && playback && !playback.stopped && !repliesMutedRef.current && context?.state === 'running') {
@@ -197,9 +231,9 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
     try {
       const answer = await api.geminiTurn('', device, requestId, true);
       window.clearInterval(poll.current);
-      if (sequence.current !== id) return;
+      if (sequence.current !== id || ownerMute.current) return;
       const heard = answer.input_text?.trim();
-      const handled = heard ? onCommand?.(heard) : false;
+      const handled = heard ? onCommand?.(heard, !repliesMutedRef.current && !ownerMute.current) : false;
       if (handled || commandsOnly) {
         closeSpeaker();
         stopSession();
@@ -238,7 +272,9 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
       }
       if (repliesMutedRef.current) stopSession();
       setPhase('Reply ready');
-      setAutoPlayReply(!repliesMutedRef.current && !playback);
+      // A Web Audio context can exist even when no stream samples were playable.
+      // In that case the completed WAV is the only playback path.
+      setAutoPlayReply(!repliesMutedRef.current);
       setMessage('Voice reply ready. Use the player if it does not play automatically.');
       setAudio(`data:${answer.mime_type};base64,${answer.audio}`);
     } catch (error) {
@@ -261,7 +297,7 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
             onClick={() => setCommandsOnly((active) => !active)}>Studio commands</button>;
   const replyToggle = (compact: boolean) => <button type="button" className="btn dock-speaker" aria-label={repliesMuted ? 'Unmute replies' : 'Mute replies'} title={repliesMuted ? 'Unmute replies' : 'Mute replies'} aria-pressed={repliesMuted} onClick={() => {
             repliesMutedRef.current = !repliesMuted;
-            if (!repliesMuted) closeSpeaker();
+            if (!repliesMuted) { closeSpeaker(); window.speechSynthesis?.cancel(); }
             if (!repliesMuted && !active.current) stopSession();
             setRepliesMuted(!repliesMuted); setAutoPlayReply(false); player.current?.pause(); onPhase?.(null);
             setPhase(current => current === 'Speaking' ? 'Reply ready' : current);
@@ -270,10 +306,11 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
   const dockButtons = (
     <>
       <button type="button" className="btn dock-mic" aria-label="Mic" aria-pressed={sessionOpen}
-        data-listening={captureActive} disabled={!sessionOpen && (!enabled || !geminiReady || stopped || stopPending || busy || closureUnknown || !device)}
+        data-listening={captureActive} disabled={!sessionOpen && (!enabled || !geminiReady || stopped || stopPending || muted || busy || closureUnknown || checkingInput || !device)}
         onClick={() => {
           if (liveSession.current) { mute(); return; }
-          if (commandsOnly) window.speechSynthesis?.cancel();
+          if (ownerMute.current) return;
+          window.speechSynthesis?.cancel();
           if (!commandsOnly && !repliesMutedRef.current && typeof AudioContext === 'function') {
             try {
               const context = new AudioContext();
@@ -286,7 +323,7 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
           onSessionChange?.(true);
           void talk();
         }}>
-        Mic <span>{captureActive ? 'Live' : sessionOpen ? 'On' : 'Off'}</span>
+        Mic <span>{phase === 'Closure unconfirmed' || phase === 'Closing microphone' ? 'Check status' : muted ? 'Muted' : captureActive ? 'Live' : sessionOpen ? 'On' : 'Off'}</span>
       </button>
       {settingsDock !== undefined && geminiReady && replyToggle(true)}
       <button type="button" className="btn dock-interrupt" onClick={mute}>
@@ -295,8 +332,8 @@ export function VoiceDialog({ enabled, geminiReady = false, lastVoiceTurn, stopp
     </>
   );
 
-  const audioPlayer = audio ? <audio ref={player} src={audio} autoPlay={autoPlayReply} muted={repliesMuted} controls
-          onPlaying={() => { if (!repliesMuted) { setPhase('Speaking'); setMessage('JARVIS is speaking.'); onPhase?.('speaking'); } }}
+  const audioPlayer = audio ? <audio ref={player} src={audio} autoPlay={autoPlayReply} muted={repliesMuted || muted} controls
+          onPlaying={() => { if (!repliesMuted && !ownerMute.current) { setPhase('Speaking'); setMessage('JARVIS is speaking.'); onPhase?.('speaking'); } }}
           onPause={() => { onPhase?.(null); setPhase(current => current === 'Speaking' ? 'Reply ready' : current); }}
           onEnded={() => {
             setPhase('Microphone closed'); onPhase?.(null);

@@ -224,7 +224,7 @@ it('routes a completed voice transcript to the local workspace command without r
   await waitFor(() => expect(mic).toBeEnabled());
   fireEvent.click(mic);
   expect(await screen.findByText('Local command handled.')).toBeInTheDocument();
-  expect(onCommand).toHaveBeenCalledExactlyOnceWith(spoken);
+  expect(onCommand).toHaveBeenCalledExactlyOnceWith(spoken, true);
   expect(onReply).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Gemini voice reply')).not.toBeInTheDocument();
   expect(turn).toHaveBeenCalledTimes(1);
@@ -293,11 +293,156 @@ it('tests the same chosen Gemini mic locally only after a click', async () => {
   });
   const live = vi.spyOn(api, 'geminiTurn');
   render(<VoiceSettings enabled />);
-  expect(await screen.findByText('Chosen headset')).toBeVisible();
-  expect(screen.queryByText('Backend default')).not.toBeInTheDocument();
+  expect(await screen.findByRole('combobox', { name: 'Gemini microphone' })).toHaveValue('chosen');
   expect(check).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Test Gemini input locally' }));
   expect(await screen.findByText(/Chosen headset: local capture and mute passed.*Live Gemini was not tested/)).toBeVisible();
   expect(check).toHaveBeenCalledExactlyOnceWith('chosen');
   expect(live).not.toHaveBeenCalled();
+});
+
+
+it('does not claim F4 mute has closed capture before the backend acknowledges it', async () => {
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [{ device_id: 'fixture', name: 'Fixture mic' }], preferred_input: 'fixture',
+  });
+  const turn = vi.spyOn(api, 'geminiTurn').mockImplementation(() => new Promise(() => undefined));
+  let finishCancel!: (result: never) => void;
+  vi.spyOn(api, 'cancelGemini').mockImplementation(() => new Promise(resolve => { finishCancel = resolve; }));
+  const props = { enabled: true, geminiReady: true, stopped: false, stopPending: false };
+  const display = render(<VoiceDialog {...props} />);
+  const mic = screen.getByRole('button', { name: 'Mic' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  fireEvent.click(mic);
+  display.rerender(<VoiceDialog {...props} muted />);
+  expect(screen.getByText('Closing microphone')).toBeVisible();
+  expect(mic).toBeDisabled();
+  await act(async () => finishCancel({ closed: true } as never));
+  expect(mic).toHaveTextContent('Muted');
+  expect(mic).toBeDisabled();
+  display.rerender(<VoiceDialog {...props} />);
+  await waitFor(() => expect(mic).toBeEnabled());
+  expect(turn).toHaveBeenCalledTimes(1);
+});
+
+it('autoplays the completed WAV when Web Audio had no streamed PCM to play', async () => {
+  vi.stubGlobal('AudioContext', class {
+    state = 'running';
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+  });
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [{ device_id: 'fixture', name: 'Fixture mic' }], preferred_input: 'fixture',
+  });
+  vi.spyOn(api, 'geminiStatus').mockResolvedValue({ ready: true });
+  const turn = vi.spyOn(api, 'geminiTurn').mockResolvedValue({
+    input_text: 'வணக்கம்', text: 'வணக்கம்', audio: 'AA==', mime_type: 'audio/wav',
+    provider: 'Gemini Live', tier: 'free', capture_closed: true,
+  });
+  render(<VoiceDialog enabled geminiReady stopped={false} stopPending={false} />);
+  const mic = screen.getByRole('button', { name: 'Mic' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  fireEvent.click(mic);
+  const audio = await screen.findByLabelText('Gemini voice reply') as HTMLAudioElement;
+  expect(audio.autoplay).toBe(true);
+  expect(turn).toHaveBeenCalledTimes(1);
+});
+
+it('never gives a local command permission to speak while replies are muted', async () => {
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [{ device_id: 'fixture', name: 'Fixture mic' }], preferred_input: 'fixture',
+  });
+  vi.spyOn(api, 'geminiTurn').mockResolvedValue({
+    input_text: 'கணினி நிலையைச் சொல்', text: 'Status', audio: 'AA==', mime_type: 'audio/wav',
+    provider: 'Gemini Live', tier: 'free', capture_closed: true,
+  });
+  const command = vi.fn(() => true);
+  render(<VoiceDialog enabled geminiReady stopped={false} stopPending={false} onCommand={command} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Mute replies' }));
+  const mic = screen.getByRole('button', { name: 'Mic' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  fireEvent.click(mic);
+  await waitFor(() => expect(command).toHaveBeenCalledExactlyOnceWith('கணினி நிலையைச் சொல்', false));
+  expect(screen.queryByLabelText('Gemini voice reply')).not.toBeInTheDocument();
+});
+
+it('uses the owner-selected microphone in both local test and live capture', async () => {
+  let saved: string | null = null;
+  vi.stubGlobal('localStorage', {
+    getItem: () => saved,
+    setItem: (_key: string, value: string) => { saved = value; },
+    removeItem: () => { saved = null; },
+  });
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [{ device_id: 'default', name: 'Default input' }, { device_id: 'headset', name: 'Headset' }],
+    preferred_input: 'default',
+  });
+  const check = vi.spyOn(api, 'checkMicrophone').mockResolvedValue({
+    device_id: 'headset', passed: true, ended_closed: true, provider_calls: 0,
+  });
+  const live = vi.spyOn(api, 'geminiTurn').mockResolvedValue({
+    audio: '', mime_type: 'audio/wav', text: '', input_text: '', provider: 'Gemini Live', tier: 'free', capture_closed: true,
+  });
+  const settings = render(<VoiceSettings enabled />);
+  const picker = await screen.findByRole('combobox', { name: 'Gemini microphone' });
+  fireEvent.change(picker, { target: { value: 'headset' } });
+  expect(saved).toBe('headset');
+  expect(check).not.toHaveBeenCalled();
+  expect(live).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Test Gemini input locally' }));
+  await screen.findByText(/Headset: local capture and mute passed/);
+  expect(check).toHaveBeenCalledExactlyOnceWith('headset');
+  settings.unmount();
+  render(<VoiceDialog enabled geminiReady stopped={false} stopPending={false} />);
+  const mic = screen.getByRole('button', { name: 'Mic' });
+  await waitFor(() => expect(mic).toBeEnabled());
+  fireEvent.click(mic);
+  await screen.findByText('Gemini did not return playable audio.');
+  expect(live).toHaveBeenCalledExactlyOnceWith('', 'headset', expect.any(String), true);
+});
+
+it('does not silently substitute a different microphone when the chosen one is missing', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
+    key === 'jarvis.voice.input-device' ? 'missing-headset' : null,
+  );
+  vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [{ device_id: 'default', name: 'Default input' }], preferred_input: 'default',
+  });
+  const turn = vi.spyOn(api, 'geminiTurn');
+  render(<><VoiceSettings enabled /><VoiceDialog enabled geminiReady stopped={false} stopPending={false} /></>);
+  expect(await screen.findByText('Selected microphone unavailable. Reconnect it or choose another.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Test Gemini input locally' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Mic' })).toBeDisabled();
+  expect(turn).not.toHaveBeenCalled();
+});
+
+it('stops an active turn on device removal and never restarts it with the default mic', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
+    key === 'jarvis.voice.input-device' ? 'headset' : null,
+  );
+  const fallback = { device_id: 'default', name: 'Default input' };
+  const report = vi.spyOn(api, 'audioDevices').mockResolvedValue({
+    devices: [fallback, { device_id: 'headset', name: 'Headset' }], preferred_input: fallback.device_id,
+  });
+  const turn = vi.spyOn(api, 'geminiTurn').mockImplementation(() => new Promise(() => undefined));
+  const cancel = vi.spyOn(api, 'cancelGemini').mockResolvedValue({ closed: true });
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  const media = new EventTarget();
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: media });
+  try {
+    const view = render(<VoiceDialog enabled geminiReady stopped={false} stopPending={false} />);
+    const mic = screen.getByRole('button', { name: 'Mic' });
+    await waitFor(() => expect(mic).toBeEnabled());
+    fireEvent.click(mic);
+    expect(turn).toHaveBeenCalledExactlyOnceWith('', 'headset', expect.any(String), true);
+    report.mockResolvedValue({ devices: [fallback], preferred_input: fallback.device_id });
+    act(() => media.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(cancel).toHaveBeenCalledExactlyOnceWith(turn.mock.calls[0][2]));
+    expect(mic).toBeDisabled();
+    expect(turn).toHaveBeenCalledTimes(1);
+    view.unmount();
+  } finally {
+    if (descriptor) Object.defineProperty(navigator, 'mediaDevices', descriptor);
+    else Reflect.deleteProperty(navigator, 'mediaDevices');
+  }
 });
