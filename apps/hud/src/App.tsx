@@ -65,6 +65,7 @@ export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [connected, setConnected] = useState(false);
+  const [newsOpen, setNewsOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
@@ -774,7 +775,8 @@ export default function App() {
           animated={look.motion !== 'still' && !prefersReducedMotion}
         />
 
-        <section className="panel prime-assistant" aria-label="JARVIS assistant">
+        <section className="panel prime-assistant" aria-label="JARVIS assistant"
+          data-news-open={newsOpen && moduleOn(look.modules, 'news')}>
           <CorePanel
             voiceAvailable={devicesAvailable && geminiReady}
             state={devicesAvailable && voicePhase ? voicePhase : core.state}
@@ -784,6 +786,18 @@ export default function App() {
             voicePhase={devicesAvailable ? voicePhase : null}
             centre={look.centre}
           />
+          {moduleOn(look.modules, 'news') && (
+            <div className="core-news">
+              <button type="button" className="btn small core-news-toggle"
+                aria-expanded={newsOpen} aria-controls="core-news-content"
+                onClick={() => setNewsOpen((open) => !open)}>
+                {newsOpen ? 'Hide news' : 'Show news'}
+              </button>
+              <div id="core-news-content" className="core-news-content" hidden={!newsOpen}>
+                <NewsPanel enabled={newsOpen && connected && status?.stopped === false && !stopPending} />
+              </div>
+            </div>
+          )}
           <Notice notice={notice} />
         </section>
 
@@ -914,11 +928,9 @@ export default function App() {
           />
           </section>
           )}
-          {moduleOn(look.modules, 'news') && (
-          <details className="workspace-inspector"><summary>News and camera</summary><NewsPanel enabled={connected && status?.stopped === false && !stopPending} />
-          <LocalDevices enabled={cameraEnabled} workspace />
+          <details className="workspace-inspector"><summary>Camera</summary>
+            <LocalDevices enabled={cameraEnabled} workspace />
           </details>
-          )}
           {moduleOn(look.modules, 'activity') && (
           <RightPanel
             audit={audit?.events ?? []}

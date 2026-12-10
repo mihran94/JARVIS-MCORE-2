@@ -645,3 +645,18 @@ it('opens Dot Handoff from Plugins and clears the local draft when closed', asyn
   expect(within(settings).getByLabelText('Private ChatGPT conversation link')).toHaveValue('');
   expect(calls.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/dot/preview']);
 });
+
+it('opens and closes the news tray without losing the core or execution controls', async () => {
+  const request = stubFetch({});
+  render(<App />);
+  const core = screen.getByRole('region', { name: 'JARVIS assistant' });
+  expect(within(core).queryByRole('heading', { name: 'World News' })).not.toBeInTheDocument();
+  expect(request.mock.calls.some(([url]) => String(url).includes('/api/news'))).toBe(false);
+  fireEvent.click(within(core).getByRole('button', { name: 'Show news' }));
+  expect(core).toHaveAttribute('data-news-open', 'true');
+  expect(within(core).getByRole('heading', { name: 'World News' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Emergency stop' })).toBeInTheDocument();
+  fireEvent.click(within(core).getByRole('button', { name: 'Hide news' }));
+  expect(core).toHaveAttribute('data-news-open', 'false');
+  expect(within(core).queryByRole('heading', { name: 'World News' })).not.toBeInTheDocument();
+});

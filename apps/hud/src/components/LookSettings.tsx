@@ -13,13 +13,11 @@ import {
   type Look,
 } from '../design/look';
 
-// Original Mark LVIII accent names and values, FatihMakes © 2026, CC BY-NC 4.0.
-// Adapted from gui/look.py into M-CORE's existing contrast-checked LOOK editor.
-// https://github.com/FatihMakes/Mark-LVIII/blob/87ae1c6c50acbbee19020fe646b0f04512a70635/gui/look.py#L437-L439
-// https://creativecommons.org/licenses/by-nc/4.0/
-const MARK_ACCENTS = [
-  ['Cyan', '#00d4ff'], ['Ice', '#8fe3ff'], ['Emerald', '#00ffa3'],
-  ['Gold', '#ffc233'], ['Crimson', '#ff3b5c'], ['Violet', '#a879ff'], ['White', '#d8e6ee'],
+// Colours for the M-CORE identity. These affect appearance, not task-state colours.
+const MCORE_ACCENTS = [
+  ['Ion Blue', '#6bbaff'], ['Arctic Mist', '#b6e4f0'], ['Pulse Mint', '#64ecc2'],
+  ['Signal Amber', '#f4cc72'], ['Solar Rose', '#ff8eaa'], ['Orbit Lilac', '#c19aff'],
+  ['Lunar Silver', '#d2dce8'],
 ] as const;
 
 interface LookSettingsProps {
@@ -127,9 +125,9 @@ export function LookSettings({ look, prefersReducedMotion, onChange }: LookSetti
       </fieldset>
 
       <fieldset className="look-field">
-        <legend>Mark 58 accents</legend>
+        <legend>M-CORE accents</legend>
         <div className="chip-row">
-          {MARK_ACCENTS.map(([label, colour]) => (
+          {MCORE_ACCENTS.map(([label, colour]) => (
             <button type="button" className="chip" key={colour}
               aria-pressed={look.palette === 'custom' && look.accent.toLowerCase() === colour}
               disabled={!checkAccent(colour).ok}
@@ -139,7 +137,7 @@ export function LookSettings({ look, prefersReducedMotion, onChange }: LookSetti
             </button>
           ))}
         </div>
-        <p className="muted">Original accents by FatihMakes · CC BY-NC 4.0</p>
+        <p className="muted">Changes appearance only. Task and safety colours stay the same.</p>
       </fieldset>
 
       <fieldset className="look-field">

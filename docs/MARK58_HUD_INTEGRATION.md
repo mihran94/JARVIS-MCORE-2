@@ -1,24 +1,26 @@
-# Mark 58 HUD integration
+# M-CORE HUD integration
 
 The existing M-CORE app remains the runtime. No Mark launcher, Python modules,
 provider code, models, or account/runtime data is loaded.
 
-- **LOOK → Mark 58 accents** adds the seven original swatches. Selecting one
-  uses the existing local custom-colour preference and contrast check. It
-  does not alter status or Emergency Stop semantics.
+- **LOOK → M-CORE accents** adds seven independently selected swatches. They use
+  the existing local preference and contrast check and do not alter status or
+  Emergency Stop colours.
+- **Core → Show news** opens the local cached headlines under the hologram.
+  Hide news returns that space to the hologram. Network refresh still needs
+  a distinct button press, and the camera remains on its own control.
 - **Tasks → Main Agent** shows the next task that needs attention from the
   existing task feed. Inspect selects the existing task; only those existing
   controls can approve or act. The card reports actual specialist names and
   recorded evidence, and hides stale task data when disconnected or stopped.
 
-## Credit and license
+## Reference and provenance
 
-The seven accent names and RGB values come from [Mark LVIII by
-FatihMakes, pinned source](https://github.com/FatihMakes/Mark-LVIII/blob/87ae1c6c50acbbee19020fe646b0f04512a70635/gui/look.py#L437-L439),
-copyright © 2026 FatihMakes, under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
-The names' capitalization and the integration into React are adapted; RGB values
-are unchanged. That material is for non-commercial use under its original terms;
-this notice is not a license grant for unrelated M-CORE code.
+[Mark LVIII by FatihMakes](https://github.com/FatihMakes/Mark-LVIII) served as a
+behavioral reference. Its license is [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+An earlier preview used seven attributed Mark accent values; its original
+notice remains in that version. This update replaces those values with M-CORE
+selections. It does not change rights in any past version or third-party code.
 
 See [the parity matrix](MARK58_PARITY_MATRIX.md) for the broader comparison.
 These changes do not port Mark's PyQt entry point or establish full parity

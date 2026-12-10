@@ -5,13 +5,14 @@ import { LookSettings } from '../components/LookSettings';
 import { DEFAULT_LOOK, lookColours, readLook } from '../design/look';
 import { COLOR, contrastRatio } from '../design/tokens';
 
-it('applies all seven original Mark swatches through the existing LOOK preference', () => {
+it('applies all seven M-CORE swatches through the existing LOOK preference', () => {
   const change = vi.fn();
   render(<LookSettings look={DEFAULT_LOOK} prefersReducedMotion={false} onChange={change} />);
-  const group = within(screen.getByRole('group', { name: 'Mark 58 accents' }));
+  const group = within(screen.getByRole('group', { name: 'M-CORE accents' }));
   const accents = [
-    ['Cyan', '#00d4ff'], ['Ice', '#8fe3ff'], ['Emerald', '#00ffa3'], ['Gold', '#ffc233'],
-    ['Crimson', '#ff3b5c'], ['Violet', '#a879ff'], ['White', '#d8e6ee'],
+    ['Ion Blue', '#6bbaff'], ['Arctic Mist', '#b6e4f0'], ['Pulse Mint', '#64ecc2'],
+    ['Signal Amber', '#f4cc72'], ['Solar Rose', '#ff8eaa'], ['Orbit Lilac', '#c19aff'],
+    ['Lunar Silver', '#d2dce8'],
   ];
   for (const [label, colour] of accents) {
     const button = group.getByRole('button', { name: label });
