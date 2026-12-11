@@ -51,22 +51,33 @@ def attach_local_voice(parent, root, client, request, enabled, active, review,
         state['ready'] = False
         state['mic'] = False
         state['busy'] = False
+        devices.clear()
+        selected_device.set('')
+        device_picker.configure(values=())
+        label.set('Check the local speech engine before choosing a WAV.')
+        mic_status.set('Mic off. No cloud requests.')
         sync()
 
     def refresh():
         invalidate()
         generation = state['generation']
+        label.set('Checking the local speech engine…')
+        mic_status.set('Checking local microphone readiness…')
+
+        def current():
+            return generation == state['generation'] and active()
+
         def loaded(payload):
-            if generation != state['generation'] or not active():
+            if not current():
                 return
             state['ready'] = payload.get('configured') is True
             label.set(str(payload.get('reason') or 'Local engine unavailable.'))
             sync()
         request(lambda: client.call(PATH), loaded,
-                lambda error: label.set(error) if generation == state['generation'] else None)
+                lambda error: label.set(error) if current() else None)
 
         def loaded_mic(result):
-            if generation != state['generation'] or not active():
+            if not current():
                 return
             preference, inventory = result
             devices.clear()
@@ -77,20 +88,42 @@ def attach_local_voice(parent, root, client, request, enabled, active, review,
             preferred = inventory.get('preferred_input')
             selected_device.set(next((k for k, v in devices.items() if v == preferred), next(iter(devices), '')))
             state['mic'] = preference.get('active_this_launch') is True
-            mic_status.set('Mic off. Click once to listen for 3 seconds.' if state['mic'] else
-                           'Local microphone is off. Enable it for the next launch.')
+            if not state['mic']:
+                mic_status.set('Local microphone is off. Enable it for the next launch.')
+            elif not devices:
+                mic_status.set('No compatible local microphone found.')
+            else:
+                mic_status.set('Mic off. Click once to listen for 3 seconds.')
             sync()
 
-        request(lambda: (client.call('/api/voice/local-audio'), client.call('/api/voice/devices')), loaded_mic)
+        def mic_unavailable(_error):
+            if current():
+                mic_status.set('Local microphone could not be checked. Try Check local readiness again.')
+                sync()
+
+        request(lambda: (client.call('/api/voice/local-audio'), client.call('/api/voice/devices')),
+                loaded_mic, mic_unavailable)
 
     def enable_mic():
-        if not (active() and enabled()) or not messagebox.askyesno(
+        generation = state['generation']
+
+        def current():
+            return generation == state['generation'] and active() and enabled()
+
+        if not current() or not messagebox.askyesno(
                 'Enable local microphone?', 'Allow manual local mic capture after restart? No audio leaves this PC.',
-                parent=root):
+                parent=root) or not current():
             return
+
+        def saved(data):
+            if current():
+                if data.get('restart_required'):
+                    mic_status.set('Saved. Restart JARVIS to use the local microphone.')
+                else:
+                    refresh()
+
         request(lambda: client.call('/api/voice/local-audio', {'enabled': True}, method='PUT'),
-                lambda data: mic_status.set('Saved. Restart JARVIS to use the local microphone.')
-                if data.get('restart_required') else refresh(), mic_status.set)
+                saved, lambda error: mic_status.set(error) if current() else None)
 
     def record_mic():
         device = devices.get(selected_device.get())
@@ -158,12 +191,13 @@ def attach_local_voice(parent, root, client, request, enabled, active, review,
     def transcribe():
         if not (active() and enabled() and state['ready'] and not state['busy']):
             return
+        generation = state['generation']
         path = filedialog.askopenfilename(parent=root, title='Choose a local WAV',
                                          filetypes=(('PCM WAV', '*.wav'),))
-        if not path or not active() or not enabled():
+        if (not path or generation != state['generation'] or not active()
+                or not enabled() or not state['ready'] or state['busy']):
             return
         selected = language.get()
-        generation = state['generation']
         state['busy'] = True
         label.set('Transcribing locally…')
         sync()
